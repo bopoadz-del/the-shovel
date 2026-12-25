@@ -101,12 +101,12 @@ def test_no_pairwise_working_is_built_on_a_refusal(weights, total, pair, _none):
     assert report["figures_unsourced"] == [f"{pair}%"]
 
 
-# Successful runs: credited exactly as on main (these pass on main too).
+# Successful runs: credited with the figures they returned.
 SUCCEEDED = [(_weights(50, 30, 20), "73", "74.5"), (_weights(40, 40, 20), "72", "77")]
 
 
 @pytest.mark.parametrize("weights, a_total, b_total", SUCCEEDED)
-def test_a_successful_calculator_turn_is_credited_as_before(weights, a_total, b_total):
+def test_a_successful_calculator_turn_is_credited_with_what_it_returned(weights, a_total, b_total):
     msgs = _calc_turn(weights)
     result = json.loads(msgs[-1]["content"])["result"]
     assert result["status"] == "success"
@@ -114,10 +114,10 @@ def test_a_successful_calculator_turn_is_credited_as_before(weights, a_total, b_
     out, trail, report = loop.exit_check(answer, msgs)
     assert f"{a_total}%" in out and f"{b_total}%" in out and report["figures_unsourced"] == []
     assert {e["figure"] for e in trail if e.get("source") == "calculator"} >= {f"{a_total}%", f"{b_total}%"}
-    # Working on a result is still allowed there: the two totals' sum.
+    # The two totals' sum is shown and has no source: no calculation gave it.
     both = f"{float(a_total) + float(b_total):g}"
     kept, _t, kept_report = loop.exit_check(f"Together they make {both}%.", msgs)
-    assert f"{both}%" in kept and kept_report["figures_unsourced"] == []
+    assert f"{both}%" in kept and kept_report["figures_unsourced"] == [f"{both}%"]
 
 
 # Where the credit must not fire. Hand-built envelopes: the real calculators
@@ -301,6 +301,6 @@ def test_a_bool_argument_is_no_given_figure(arguments, kept):
     env = {"status": "error", "calculation": CALC, "error": "The weights add to 1, not 100."}
     msgs = _messages("Rank the bidders.", "construction_calc", {}, {"ok": False, "result": env})
     msgs[1]["tool_calls"][0]["function"]["arguments"] = arguments
-    out, _trail, report = loop.exit_check("The weights add to 1%. Bidder A has 777%.", msgs)
-    assert out == "The weights add to 1%. Bidder A has 777%."
-    assert ("1%" not in report["figures_unsourced"]) is kept and "777%" in report["figures_unsourced"]
+    out, _trail, report = loop.exit_check("The weights add to 1.00%. Bidder A has 777%.", msgs)
+    assert out == "The weights add to 1.00%. Bidder A has 777%."
+    assert ("1.00%" not in report["figures_unsourced"]) is kept and "777%" in report["figures_unsourced"]

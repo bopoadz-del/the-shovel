@@ -198,7 +198,7 @@ test('a user figure reads "From your message", a document figure names the file'
   assert.doesNotMatch(text, KEY_VALUE)
 })
 
-test('a document figure shows its credited tier, sentence, and competing figures when present', () => {
+test('a document figure shows its credited tier, page, sentence, and who else holds the figure', () => {
   const html = render([
     {
       figure: '28 days',
@@ -206,13 +206,18 @@ test('a document figure shows its credited tier, sentence, and competing figures
       doc_name: 'FIDIC Red Book.pdf',
       page_or_section: 'cl. 8.1',
       sentence: 'The commencement deadline is 28 days.',
-      competing: ['42 days', '7 days'],
+      also: [
+        { id: 'g2', source: 'user_input' },
+        { id: 'g3', source: 'user_input' },
+        { id: 's4', source: 'calculator', step: 's4' },
+        { id: 'g5', source: 'project_corpus', doc_id: 'd_7', doc_name: 'Appendix A.pdf', page: 4 },
+      ],
     },
     {
       figure: '7 days',
       source: 'general_knowledge',
-      doc_name: 'DD-2023-118.pdf',
-      page_or_section: 'p. 2',
+      doc_name: 'Site handbook.pdf',
+      page: 2,
       sentence: 'The notice deadline is 7 days.',
     },
   ])
@@ -225,9 +230,10 @@ test('a document figure shows its credited tier, sentence, and competing figures
   // The chunk's own sentence is shown for each figure.
   assert.match(text, /The commencement deadline is 28 days\./)
   assert.match(text, /The notice deadline is 7 days\./)
-  // Competing figures are listed only for the entry that carries them.
-  assert.equal(text.split('Also in this source').length, 2)
-  assert.match(text, /Also in this source: 42 days, 7 days/)
+  assert.match(text, /Site handbook\.pdf · p\. 2/)
+  // The other holders are named once each, only for the entry that carries them.
+  assert.equal(text.split('Also:').length, 2)
+  assert.match(text, /Also: your words; a calculation; Appendix A\.pdf, p\. 4/)
   assert.doesNotMatch(text, SNAKE)
   assert.doesNotMatch(text, KEY_VALUE)
 })
@@ -305,9 +311,20 @@ test('a figure shows the step it traces to, or that no step result holds it', ()
   const html = renderToStaticMarkup(React.createElement(WhyThisAnswer, { entries: [
     { figure: '79.87 m per week', source: 'calculator', formula: 'arithmetic_step', inputs: {},
       step: 's3', traces_to: 's3', flag: 'traces to s3' },
-    { figure: '412 m', source: null, traces_to: null, flag: 'no step result holds this figure' },
+    { figure: '412 m', source: null, traces_to: null, flag: 'no source found' },
     { figure: '9 m', source: null },
   ] }))
-  assert.match(html, /79\.87 m per week[\s\S]*traces to s3[\s\S]*412 m[\s\S]*no step result holds this figure/)
+  assert.match(html, /79\.87 m per week[\s\S]*traces to s3[\s\S]*412 m[\s\S]*no source found/)
   assert.ok(!html.includes('9 m<')) // an older stored entry with neither is left out
+})
+
+test('a figure the user gave in words says so; one the working misplaces says what it names', () => {
+  const words = 'from your message, not written there in these digits'
+  const text = visibleText(render([
+    { figure: '0.5 m', source: 'user_input', flag: words },
+    { figure: '2.57 m', source: null, traces_to: null, flag: 'the working says: bill p. 9; not found there' },
+  ]))
+  assert.match(text, /0\.5 m[\s\S]*from your message, not written there in these digits/)
+  assert.doesNotMatch(text, /From your message/)
+  assert.match(text, /2\.57 m[\s\S]*the working says: bill p\. 9; not found there/)
 })

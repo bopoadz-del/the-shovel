@@ -16,7 +16,6 @@ from app.agents import provenance_trail as pt
 from app.agents.citation_provenance import (
     EvidenceRecord,
     _answer_cites_record,
-    _subject_score,
     figure_provenance,
 )
 from app.lib.construction_formulas import run_calculation
@@ -54,21 +53,13 @@ HANDBOOK = ("d_hand", "general_knowledge", 17, "Waterproofing Handbook.pdf",
 
 
 #: The mark of a figure that is no step's or run's result.
-UNHELD = {"traces_to": None, "flag": "no step result holds this figure"}
-
-
-#: The mark of a figure that is no step's or run's result.
-UNHELD = {"traces_to": None, "flag": "no step result holds this figure"}
-
-
-#: The mark of a figure that is no step's or run's result.
-UNHELD = {"traces_to": None, "flag": "no step result holds this figure"}
+UNHELD = {"traces_to": None, "flag": "no source found"}
 
 
 def test_user_value_is_credited_to_the_user():
     _out, prov = figure_provenance("With a 120 mm lap you need more rolls.", None,
                                    _user("Using a 120 mm lap, how many rolls?"))
-    assert prov == [{"figure": "120 mm", "source": pt.SOURCE_USER, **UNHELD}]
+    assert prov == [{"figure": "120 mm", "source": pt.SOURCE_USER, "traces_to": None, "flag": ""}]
 
 
 def test_calculator_result_is_credited_with_formula_and_inputs():
@@ -314,204 +305,37 @@ def test_a_sentence_naming_the_subject_keeps_the_project_tier(
         assert w in low
 
 
-@pytest.mark.parametrize(
-    "chunk,question,answer,figure,competing",
-    [
-        (
-            (
-                "The initial setting period is 7 days. The final setting period is 28 days. "
-                "The hardening period is 42 days."
-            ),
-            "What is the hardening period?",
-            "The final setting period is 28 days.",
-            "28 days",
-            {"7 days", "42 days"},
-        ),
-        (
-            "The curing time is 2 hours. The curing depth is 150 mm. The drying time is 4 hours.",
-            "What is the curing time?",
-            "The drying time is 4 hours.",
-            "4 hours",
-            {"2 hours"},
-        ),
-    ],
-)
-def test_a_sentence_not_naming_the_subject_caps_to_general_and_lists_competing(
-    chunk, question, answer, figure, competing,
-):
-    """A chunk holding competing figures is capped to the general tier and
-    lists the competing figures when the cited sentence names another (or no)
-    subject (B11 sentence-level grounding).
-
-    The sentence carrying the stated figure names a different subject, so the
-    ambiguity is surfaced instead of one figure being silently asserted.
-    """
-    ctx = _excerpts(("d_spec", "own", 5, "Specification.pdf", chunk))
-    _out, prov = figure_provenance(answer, ctx, _user(question))
-    (entry,) = prov
-    assert entry["source"] == pt.SOURCE_GENERAL
-    assert entry["figure"] == figure
-    assert set(entry["competing"]) == competing
-
-
-@pytest.mark.parametrize(
-    "question,answer,expected_source",
-    [
-        # The cited sentence names the asked deadline: the project tier is
-        # kept. ``competing`` is still listed (attached whenever a same-unit
-        # competitor exists, regardless of the subject test).
-        (
-            "What is the initial commencement deadline?",
-            "The initial commencement deadline is 28 days.",
-            pt.SOURCE_PROJECT,
-        ),
-        # The cited sentence names the OTHER deadline: the credit is capped
-        # to the general tier and the competitor is listed.
-        (
-            "What is the final claim deadline?",
-            "The initial commencement deadline is 28 days.",
-            pt.SOURCE_GENERAL,
-        ),
-    ],
-)
-def test_deadline_sentence_names_subject_by_majority(question, answer, expected_source):
-    """B11 majority rule: a sentence naming the asked deadline keeps the
-    project tier; the other deadline's sentence is capped and lists the
-    competitor. The subject test is at least half the content tokens, not all."""
-    chunk = (
-        "The initial commencement deadline is 28 days. "
-        "The final claim deadline is 42 days."
-    )
-    ctx = _excerpts(("d_spec", "own", 5, "Specification.pdf", chunk))
-    _out, prov = figure_provenance(answer, ctx, _user(question))
-    (entry,) = prov
-    assert entry["source"] == expected_source
-    assert entry["figure"] == "28 days"
-    assert set(entry["competing"]) == {"42 days"}
-
-
-@pytest.mark.parametrize(
-    "chunk,question,answer,expected_score",
-    [
-        # The cited sentence names the whole ask: full score, project tier kept.
-        (
-            "The initial setting period is 7 days. The final setting period is 28 days.",
-            "What is the final setting period?",
-            "The final setting period is 28 days.",
-            1.0,
-        ),
-        # The cited sentence names none of the ask: score 0.0, capped and
-        # the competitor is surfaced.
-        (
-            "The curing time is 2 hours. The drying time is 4 hours.",
-            "What is the curing time?",
-            "The drying time is 4 hours.",
-            0.0,
-        ),
-    ],
-)
-def test_chunk_credited_entries_record_the_subject_score(
-    chunk, question, answer, expected_score,
-):
-    """B11 score: every chunk-credited figure records the share of the ask's
-    content tokens its sentence names, not only when competitors exist."""
-    ctx = _excerpts(("d_spec", "own", 5, "Specification.pdf", chunk))
-    _out, prov = figure_provenance(answer, ctx, _user(question))
-    (entry,) = prov
-    assert entry["subject_score"] == expected_score
-
-
-@pytest.mark.parametrize(
-    "chunk,question,answer,surfaced_figure,stated_figure",
-    [
-        (
-            "The curing time is 2 hours. The drying time is 4 hours.",
-            "What is the curing time?",
-            "The drying time is 4 hours.",
-            "2 hours",
-            "4 hours",
-        ),
-        (
-            "The initial commencement deadline is 28 days. "
-            "The final claim deadline is 42 days.",
-            "What is the final claim deadline?",
-            "The initial commencement deadline is 28 days.",
-            "42 days",
-            "28 days",
-        ),
-    ],
-)
-def test_a_strictly_better_named_competitor_is_surfaced_in_the_answer(
-    chunk, question, answer, surfaced_figure, stated_figure,
-):
-    """B11: when a competing figure's sentence names the ask's subject
-    strictly better than the stated figure's, the finding is kept in the
-    provenance entry (clause_figure) and nothing is appended to the answer --
-    the stated figure keeps its citation and the tier is capped."""
+@pytest.mark.parametrize("chunk,question,answer,figure", [
+    ("The initial setting period is 7 days. The final setting period is 28 days. The hardening period is 42 days.",
+     "What is the hardening period?", "The final setting period is 28 days.", "28 days"),
+    ("The curing time is 2 hours. The curing depth is 150 mm. The drying time is 4 hours.",
+     "What is the curing time?", "The drying time is 4 hours.", "4 hours"),
+    ("The initial commencement deadline is 28 days. The final claim deadline is 42 days.",
+     "What is the initial commencement deadline?", "The initial commencement deadline is 28 days.", "28 days"),
+    ("The initial commencement deadline is 28 days. The final claim deadline is 42 days.",
+     "What is the final claim deadline?", "The initial commencement deadline is 28 days.", "28 days"),
+    ("The contract notice period is 28 days. The contractor execution period is 42 days.",
+     "What is the contract execution period?", "The contract notice period is 28 days.", "28 days"),
+])
+def test_a_documents_figure_is_that_documents_whatever_was_asked(chunk, question, answer, figure):
+    """The source of a figure is where it stands, with its own sentence shown.
+    The words of the question never move it to another tier: whether the right
+    clause was read is for the reader, who sees the sentence."""
     ctx = _excerpts(("d_spec", "own", 5, "Specification.pdf", chunk))
     out, prov = figure_provenance(answer, ctx, _user(question))
     (entry,) = prov
-    assert entry["source"] == pt.SOURCE_GENERAL
-    assert entry["figure"] == stated_figure
-    assert surfaced_figure not in out
-    assert "clause's figure" not in out
-    assert entry["clause_figure"] == surfaced_figure
     assert out == answer
+    assert (entry["figure"], entry["source"], entry["doc_id"], entry["page"]) == (
+        figure, pt.SOURCE_PROJECT, "d_spec", 5)
+    assert figure in entry["sentence"] and entry["sentence"] in chunk
+    assert not {"competing", "subject_score", "clause_figure"} & set(entry)
 
 
-@pytest.mark.parametrize(
-    "sentence,subject",
-    [
-        # No content token is at least 4 letters, so nothing is verifiable:
-        # the score is 0.0 (the ambiguity stays surfaced), never a division
-        # by an empty denominator.
-        ("The max lap is 150 mm.", {"max", "lap", "the"}),
-        ("The dry mix is 200 mm.", {"dry", "mix", "the"}),
-    ],
-)
-def test_subject_score_is_zero_when_no_token_is_verifiable(sentence, subject):
-    """B11 score: an ask whose content tokens are all shorter than the
-    verifiable length scores 0.0 rather than dividing by zero, so weak
-    grounding is surfaced instead of hidden."""
-    assert _subject_score(sentence, subject) == 0.0
-
-
-@pytest.mark.parametrize(
-    "chunk,question,answer,surfaced_figure,stated_figure",
-    [
-        (
-            "The contract notice period is 28 days. "
-            "The contractor execution period is 42 days.",
-            "What is the contract execution period?",
-            "The contract notice period is 28 days.",
-            "42 days",
-            "28 days",
-        ),
-        (
-            "The commence notice is 14 days. "
-            "The commencement date is 28 days.",
-            "What is the commence date?",
-            "The commence notice is 14 days.",
-            "28 days",
-            "14 days",
-        ),
-    ],
-)
-def test_a_derived_form_of_the_subject_names_it_and_surfaces_the_competitor(
-    chunk, question, answer, surfaced_figure, stated_figure,
-):
-    """B11: a sentence word that is a derived form of the ask's subject token
-    ("contractor" for "contract", "commencement" for "commence") still names
-    it. When the stated figure's sentence names the subject only by the base
-    form while a competitor's sentence names it by the derived form, the
-    competitor scores strictly higher and is surfaced; exact-token matching
-    would tie them and silently keep the weaker figure."""
-    ctx = _excerpts(("d_spec", "own", 5, "Specification.pdf", chunk))
-    out, prov = figure_provenance(answer, ctx, _user(question))
-    (entry,) = prov
-    assert entry["figure"] == stated_figure
-    assert entry["source"] == pt.SOURCE_GENERAL
-    assert surfaced_figure not in out
-    assert "clause's figure" not in out
-    assert entry["clause_figure"] == surfaced_figure
-    assert out == answer
+@pytest.mark.parametrize("figure,held", [("28 days", True), ("35 days", False)])
+def test_a_figure_two_sentences_state_is_credited_without_a_quotation(figure, held):
+    """Two sentences state it: the document is known, which sentence is not."""
+    chunk = "Notice of a claim is given in 28 days. Payment falls due in 28 days."
+    ctx = _excerpts(("d_gc", "own", 9, "General Conditions.pdf", chunk))
+    _out, (entry,) = figure_provenance(f"It is {figure}.", ctx, _user("How long?"))
+    assert entry["source"] == (pt.SOURCE_PROJECT if held else None)
+    assert "sentence" not in entry

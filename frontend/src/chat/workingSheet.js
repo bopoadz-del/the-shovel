@@ -13,9 +13,10 @@
 //     the model, so it is not put on screen;
 //   * givens -- the model wrote the value; a given's own `source` field is
 //     the model's label, so it is NEVER shown as a source. What is shown is
-//     the given's `checked` mark, which only code writes (sheet.mark_given
-//     with citation_provenance.given_check): who gave that quantity in the
-//     turn. A given with no mark is shown as not checked;
+//     what only code writes (sheet.mark_given): the `origin` its label was
+//     confirmed to be -- the document and page, the user, a step -- else the
+//     `checked` mark, who gave that quantity in the turn. A given with
+//     neither is shown as not checked;
 //   * plan inputs -- references the model wrote; the value shown is resolved
 //     here from the sheet, the same way resolve_inputs does. A literal the
 //     model wrote in the plan is shown as text in each shape the backend
@@ -61,18 +62,34 @@ export function readSheet(raw) {
 /** Code's mark on a given (`checked`, written by sheet.mark_given) as words:
  *  who gave the quantity in the turn. '' when code did not mark it. A mark
  *  code wrote without naming who (true, or a kind this view does not know)
- *  is shown as checked, never as a named source. */
+ *  is shown as a checked value, never as a named source. */
 export function checkedWord(checked) {
   if (checked === 'user') return 'your words'
   if (checked === 'calculator') return 'a calculation'
   if (checked === 'passage') return 'a retrieved passage'
-  if (checked === true || (typeof checked === 'string' && checked.trim())) return 'checked'
+  if (checked === 'tool') return 'a platform look-up'
+  if (checked === true || (typeof checked === 'string' && checked.trim())) return 'a checked value'
   return ''
 }
 
-/** The source shown for a given: its `checked` mark and nothing else. */
+/** A source code settled (a given's `origin`, a figure's other holder) as
+ *  words: the document and its page by name, else who it was. '' when it was
+ *  not confirmed. An id is never shown. */
+export function originWords(origin) {
+  if (!isObject(origin) || !origin.source) return ''
+  if (origin.source === 'user_input') {
+    return origin.in_words ? 'your words (not written in these digits)' : 'your words'
+  }
+  if (origin.source === 'calculator') return origin.kind === 'tool' ? 'a platform look-up' : 'a calculation'
+  const page = Number.isInteger(origin.page) ? `p. ${origin.page}` : ''
+  return [String(origin.doc_name ?? '').trim() || 'a retrieved passage', page].filter(Boolean).join(', ')
+}
+
+/** The source shown for a given: its confirmed origin, else its `checked`
+ *  mark; never the label the model wrote. */
 export function givenSource(given) {
-  return isObject(given) ? checkedWord(given.checked) : ''
+  if (!isObject(given)) return ''
+  return originWords(given.origin) || checkedWord(given.checked)
 }
 
 /** A catalogue entry as words: "formula:pile_volume" -> "pile volume". */
