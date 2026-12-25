@@ -279,6 +279,7 @@ def _origin(claim, value, unit, msgs):
 
 @pytest.mark.parametrize("total", [42, 16.5])
 def test_the_weakest_claim_gives_way_to_whoever_states_the_quantity(total):
+    """``_weakest``: the user, a run or the one document that states the quantity makes it theirs."""
     worked = _own({"n": 1}, total)
     passage = _ran("search_project_documents", {"query": "x"}, {"ok": True, "result": {"results": [
         {"text": f"The volume is {total} m3.", "doc_name": "spec.pdf", "page": 4}]}}, "c2")
