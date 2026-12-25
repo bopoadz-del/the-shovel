@@ -357,16 +357,17 @@ def test_a_brief_is_read_by_whole_words(brief, kind):
 # ── L2-093, L2-062, L2-078: no project's own wording in a keyword list ──────
 
 
-@pytest.mark.parametrize("function", [ConstructionContainer._detect_project_type_from_brief])
-def test_a_brief_type_is_read_from_kinds_of_work_only(function):
+@pytest.mark.parametrize("brief", ["Access-gated works, stage 1", "Milestone 1 of the scheme", "Zone 4 enabling"])
+def test_a_brief_type_is_read_from_kinds_of_work_only(brief):
     """Every phrase of the list is a kind of work: none holds a number (a
     milestone or station code is a project's own)."""
+    function = ConstructionContainer._detect_project_type_from_brief
     listed = [w for const in function.__code__.co_consts if isinstance(const, tuple) for w in const
               if isinstance(w, str)]
     assert "tunnel" in listed and "hospital" in listed
     assert [w for w in listed if any(ch.isdigit() for ch in w)] == []
     # a phrase with no kind of work in it falls to the general building type
-    assert function("Access-gated works, stage 1") == "building"
+    assert function(brief) == "building"
 
 
 @pytest.mark.parametrize("action, subjects", [
