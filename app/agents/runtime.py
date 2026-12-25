@@ -11972,6 +11972,9 @@ def _build_exports_from_audit(
 DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions"
 #: The least output allowance a DeepSeek request is sent with: reasoning plus reply.
 DEEPSEEK_REASONING_MIN_TOKENS = 32768
+#: The same at the highest reasoning effort, where the reasoning alone can
+#: spend the ordinary allowance and leave nothing for the reply.
+DEEPSEEK_MAX_REASONING_MIN_TOKENS = 131072
 DEEPSEEK_DEFAULT_MODEL = "deepseek-chat"
 
 # OpenRouter — OpenAI-compatible chat-completions, the platform fallback.
@@ -12249,8 +12252,9 @@ def _openrouter_max_tokens_ceiling() -> int:
     return value
 
 
-def _provider_max_tokens(cfg: dict[str, Any], configured: int) -> int:
-    """Adjust the agent's ``max_tokens`` for this provider.
+def _provider_max_tokens(cfg: dict[str, Any], configured: int, effort: str = "") -> int:
+    """Adjust the agent's ``max_tokens`` for this provider. ``effort`` is the
+    reasoning effort the request asks for, when it asks for one.
 
     A provider may declare ``reasoning_min_tokens`` (generic hook): the shared
     budget is spent on chain-of-thought first, so a configured cap below the
@@ -12267,7 +12271,7 @@ def _provider_max_tokens(cfg: dict[str, Any], configured: int) -> int:
     tokens = int(configured)
     floor = cfg.get("reasoning_min_tokens")
     if floor is not None:
-        tokens = max(tokens, int(floor))
+        tokens = max(tokens, int(floor), DEEPSEEK_MAX_REASONING_MIN_TOKENS if effort == "max" else 0)
     if cfg.get("provider") == "openrouter":
         tokens = min(tokens, _openrouter_max_tokens_ceiling())
     return tokens
