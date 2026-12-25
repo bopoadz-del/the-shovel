@@ -133,12 +133,19 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
     results = await search_project_documents(
         project_id, query, top_k, trace_path="tool", turn=turn,
         conversation_id=getattr(call, "conversation_id", None),
+        # The model asked for these words: it gets what they find, and asks
+        # again in other words when that is not it.
+        subject_passes=False,
         **scope,
     )
     from app.agents.runtime import _effective_tool_result_max_chars
 
     skipped = turn.last_skipped if turn is not None else 0
-    extra: dict = {}
+    extra: dict = {
+        "searched": f"the document {document_id}" if document_id else
+        "every indexed document of this project, the company's library and the platform's general knowledge",
+        "passages_found": len(results) if turn is None else turn.last_handed,
+    }
     if skipped:
         extra["already_handed"] = skipped
         if not results:

@@ -5104,6 +5104,7 @@ async def search_project_documents(
     turn: Any = None,
     conversation_id: str | None = None,
     document_id: str | None = None,
+    subject_passes: bool = True,
 ) -> list[dict[str, Any]]:
     """Search indexed documents for ``query``, returning up to ``top_k`` results.
 
@@ -5125,6 +5126,10 @@ async def search_project_documents(
     ``turn`` (a ``handed_set.SearchTurn``) set: chunks already handed to the
     model this turn are not handed again, and the chunks this call hands are
     added to the turn's handed set.
+
+    ``subject_passes=False`` (the agent tool): the search ranks by the words
+    and the meaning of the query alone; nothing recognises its subject
+    (``retriever.retrieve_with_filter``).
     """
     from app.core.rag import retrieval_worker
 
@@ -5134,6 +5139,8 @@ async def search_project_documents(
     # argument is appended only when one is given, so the whole-project search
     # (and any stand-in for these functions) is called with its old arguments.
     scope = () if document_id is None else (document_id,)
+    if not subject_passes:
+        scope = (document_id, False)
     if retrieval_worker.enabled():
         # Retrieval's CPU work runs in the worker process (its own GIL).
         from app.core.privileges import caller_role
@@ -5276,6 +5283,7 @@ def _search_project_documents_traced(
     top_k: int = 5,
     exclude_chunk_ids: frozenset[str] | set[str] = frozenset(),
     document_id: str | None = None,
+    subject_passes: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search indexed documents for ``query``: ``(result rows, trace)``.
 
@@ -5337,9 +5345,11 @@ def _search_project_documents_traced(
         over_fetch = max(over_fetch, _reranker.candidate_depth(top_k))
     over_fetch += len(exclude_chunk_ids)
 
+    passes = {} if subject_passes else {"subject_passes": False}
+
     def _query() -> list[Any]:
         try:
-            chunks, _noise = retrieve_with_filter(query, project_id, k=over_fetch)
+            chunks, _noise = retrieve_with_filter(query, project_id, k=over_fetch, **passes)
             return chunks
         except Exception:
             logger.warning(
