@@ -23,8 +23,8 @@ from app.agents.driver import loop, trace_record
 from app.core import llm_client
 from tests._dev_key import DEV_KEY
 
-EN = computed_answer.LABELS["en"]["incomplete"]
-AR = computed_answer.LABELS["ar"]["incomplete"]
+EN = computed_answer.LABELS["en"]["incomplete"].split("{why}")[0]  # then the reason
+AR = computed_answer.LABELS["ar"]["incomplete"].split("{why}")[0]  # then the reason
 
 
 # -- turn_complete, the one decision ------------------------------------------

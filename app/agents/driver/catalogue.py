@@ -236,7 +236,7 @@ def _workflow_entries() -> List[Dict[str, Any]]:
     for name in routes.catalogue():
         card = declared.get(name) or {}
         entry = _entry(
-            "workflow", name, name=name.replace("_", " ").capitalize(),
+            "workflow", name, name=routes.display_name(name),
             inputs=[{"name": k, "label": str(v), "type": "", "unit": "", "range": None,
                      "required": False, "basis": ""} for k, v in (card.get("inputs") or {}).items()],
             outputs=[{"name": "deliverable", "unit": "", "main": True}] if card.get("produces") else [],

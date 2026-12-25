@@ -2,12 +2,9 @@
 the converter knows both."""
 from __future__ import annotations
 
-import pytest
-
 from tests.lane5_core_support import Param, registered
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 19 schema_gaps asks a dimensionless input to declare count/ratio; the converter knows neither")
 def test_a_dimensionless_input_declares_count_or_ratio():
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
     from app.lib.formula_registry import schema_gaps

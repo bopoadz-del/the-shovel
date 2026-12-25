@@ -47,16 +47,21 @@ def test_unclosed_markdown_does_not_reach_the_answer():
     assert paren.count("(") == paren.count(")")
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 30 raw (source: -1) marker and a false Unverified attribution removed note")
-def test_a_raw_source_marker_and_a_false_note_do_not_reach_the_answer(monkeypatch):
+@pytest.mark.parametrize("written, noted", [
+    ("The stored total is 42 per ZZ-9090-7 (source: -1).", True),   # a named source nothing read was taken out
+    ("The stored total is 42 per QX-1177-3 (source: -1).", True),
+    ("The stored total is 42 (source: -1).", False),                # no source was named: nothing to tell
+    ("The stored total is 57 [source: -1].", False),
+])
+def test_a_page_that_is_no_page_never_reaches_the_answer(monkeypatch, written, noted):
     events, _seen = drive(
         monkeypatch,
         "State the stored total.",
-        [{"content": "The stored total is 42 per ZZ-9090-7 (source: -1)."}],
+        [{"content": written}],
     )
     text = answer_text(events)
-    assert "(source: -1)" not in text
-    assert "Unverified attribution removed" not in text
+    assert "-1" not in text and "source:" not in text
+    assert ("Unverified attribution removed" in text) is noted
 
 
 def test_a_chunk_marker_is_not_visible_in_the_stream(monkeypatch):

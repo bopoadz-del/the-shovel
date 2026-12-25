@@ -355,7 +355,8 @@ def test_the_quantitys_lower_bound_is_zero_inclusive(item, qty, ok):
 ])
 def test_param_gaps_reads_a_unit_named_by_a_sibling_input(param, gap):
     gaps = fr._param_gaps("formula:x.q", "number", param, True)
-    assert ("formula:x.q:unit" in gaps) is gap
+    said = "formula:x.q:unit" + (" (a pure number is a count or a ratio)" if param.unit else "")
+    assert [g for g in gaps if g.startswith("formula:x.q:unit")] == ([said] if gap else [])
     assert "formula:x.q:range" not in gaps and "formula:x.q:label" not in gaps
 
 
@@ -364,7 +365,7 @@ def test_param_gaps_names_a_missing_label_beside_a_sibling_unit(label, gap):
     param = fr.Param("-", lo=0.0, hi=1.0, label=label, unit_from="q_unit")
     gaps = fr._param_gaps("formula:x.q", "number", param, True)
     assert ("formula:x.q:label" in gaps) is gap
-    assert "formula:x.q:unit" not in gaps
+    assert not any(g.startswith("formula:x.q:unit") for g in gaps)
 
 
 def _sheet_step(given_value, given_unit, inputs):

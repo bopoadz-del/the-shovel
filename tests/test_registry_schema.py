@@ -52,7 +52,7 @@ def test_a_new_formula_missing_a_label_or_unit_is_a_gap():
     _synthetic(width_m=fr.Param(unit="m", lo=0.01, hi=100.0), count="-")
     gaps = [g for g in fr.schema_gaps() if g.startswith("formula:syn_schema_probe")]
     assert "formula:syn_schema_probe.width_m:label" in gaps
-    assert "formula:syn_schema_probe.count:unit" in gaps
+    assert "formula:syn_schema_probe.count:unit (a pure number is a count or a ratio)" in gaps
     assert "formula:syn_schema_probe.count:range" in gaps
     assert sorted(set(gaps) - _baseline()) == gaps  # never covered by the baseline
 

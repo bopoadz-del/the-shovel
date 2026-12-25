@@ -523,6 +523,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     withheld_out = False  # that line was the incomplete line (a reply withheld or wordless)
     cut_off = False  # the provider said the reply did not finish: the cut-short line was added
 
+    from app.agents import citation_provenance as cp
+
+    # What this turn's own pieces lose: a delegated turn starts with a copy of
+    # the count of the turn that asked for it, and must not tell it as its own.
+    cp._REMOVED_IN_PIECE.set((False, 0))
+
     def _trail() -> List[Dict[str, Any]]:
         whole = iter(evidence)  # same order as the tool messages in msgs
         return [next(whole) if m.get("role") == "tool" else m for m in msgs]
@@ -828,6 +834,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 _add_offers(exports, result_of_call.get("exports"))
                 if result_of_call.get("ok"):
                     refused.pop(workflow, None)
+                    ran.append((name, args))
                 elif result_of_call.get("missing"):
                     refused[workflow] = result_of_call
             elif not_offered:
@@ -1034,6 +1041,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             sent.append(("\n\n" if written.strip() else "") + line + "\n")
             yield {"type": "token", "content": sent[-1]}
             written = "".join(sent)
+    #: The defaults a result block of this answer states: said once.
+    said_defaults: List[tuple] = []
     if model_answered:
         # A result the platform computed reaches the user even when the
         # model's words stop short of it: under a heading left empty, or
@@ -1051,6 +1060,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             block = "\n".join(render.result_lines(envelope, inputs, _TOOL_RESULT_CHARS))
             if not block:
                 continue
+            # The words are the platform's, and the reader is told so.
+            lab = computed_answer.labels_for(computed_answer.question_language(user_message))
+            block = lab["by_platform"] + "\n" + block
+            said_defaults.extend(render.defaults_taken(envelope))
             if _HEADING.match(last):
                 piece = ("" if written.endswith("\n") else "\n") + block + "\n"
             else:
@@ -1074,15 +1087,20 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
 
         recovered = await off_loop(_recover_answer_from_tool_messages, "", _trail())
         if has_words(recovered):
-            event = await off_loop(_release, recovered.rstrip() + "\n", model_text=False)
+            # In the language of the text it stands over: an error is English
+            # whatever the question's language is.
+            lab = computed_answer.labels_for(computed_answer.question_language(recovered))
+            event = await off_loop(_release, lab["from_tools"] + "\n\n" + recovered.rstrip() + "\n",
+                                   model_text=False)
             if event:
                 yield event
     if model_answered and not has_words("".join(sent)):
         # Nothing above stood in for a reply that was withheld or carried no
-        # words: say the reply was incomplete, in the question's language --
+        # words: say the reply was incomplete and why, in the question's language --
         # never "not found", which only a search that found nothing may say.
-        lab = computed_answer.labels_for(computed_answer.question_language(user_message))
-        event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
+        line = computed_answer.incomplete_line(computed_answer.question_language(user_message),
+                                               str(withheld.get("finish") or finish))
+        event = await off_loop(_release, line + "\n", model_text=False)
         if event:
             stood_in = withheld_out = True
             yield event
@@ -1094,7 +1112,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # the last thing added to the answer, after every check above that
         # reads what the answer carried, so none of them reads a line as the
         # answer.
-        for line in sheet.assumed_lines(work):
+        for line in sheet.assumed_lines(work, said_defaults):
             written = "".join(sent)
             piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
             before = len(sent)
@@ -1102,13 +1120,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             assumed_pieces.update(range(before, len(sent)))
             if event:
                 yield event
-    from app.agents import citation_provenance as cp
-
     # Once, at the end: the calculator credit the answer does not carry, and
     # the note if any piece lost an unbacked attribution.
     notes = cp.closing_notes("".join(sent), _trail(), tool_passages=True,
-                             removed=cp._REMOVED_IN_PIECE.get())
-    credit = sources.tool_credit_lines(ran)
+                             removed=cp._REMOVED_IN_PIECE.get(), said=said_defaults + sheet.defaults_stated(work))
+    credit = sources.tool_credit_lines(ran, "".join(sent) + notes)
     if credit and credit not in "".join(sent):
         notes = "\n\n" + credit + notes
     if notes.strip():
