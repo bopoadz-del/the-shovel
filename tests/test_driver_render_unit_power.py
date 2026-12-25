@@ -92,9 +92,9 @@ def test_a_long_answer_is_read_in_linear_time(unit, rows):
 
     text = _period_table(rows, unit)
     assert len(text) > 100_000
-    began = time.perf_counter()
+    began = time.thread_time()  # this thread's own work: a busy machine does not lengthen it
     figures = render._numbers(text)
-    took = time.perf_counter() - began
+    took = time.thread_time() - began
     assert len(figures) == 3 * rows
     assert 2 not in figures[2::3] and 3 not in figures[2::3]
     assert took < 2.0, took
@@ -155,8 +155,8 @@ def _boq(rows):
 def test_render_numbers_reads_a_long_bill_quickly(text, count):
     import time
 
-    began = time.perf_counter()
+    began = time.thread_time()  # this thread's own work: a busy machine does not lengthen it
     figures = render._numbers(text)
-    took = time.perf_counter() - began
+    took = time.thread_time() - began
     assert len(figures) == count
     assert took < 0.5, took
