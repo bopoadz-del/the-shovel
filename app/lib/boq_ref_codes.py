@@ -61,13 +61,12 @@ _CLAUSE_END_RE = re.compile(r"[;\n|]|\.\s")
 def _is_strength(text: str, m: re.Match[str], numbered: set[str]) -> bool:
     """Whether a code ending in a half is a strength class in ``text``.
 
-    A code that opens a row, alone or in a list, is its label, whatever the
-    row is about. Inside
-    the text the nearest words decide: the word before it, then other items
-    numbered under its letter, then the word after it. A code in a list ("M7.5
-    and M12.5") is read by the words around the list. With none of these it is
-    a strength only when its letter is one classes are written with, in a
-    clause about something that has one."""
+    A code that opens a row, alone or in a list, is its label, whatever the row
+    is about. Inside the text the nearest words decide: the word before it, then
+    other items numbered under its letter, then the word after it. A code in a
+    list ("M7.5 and M12.5") is read by the words around the list. With none of
+    these it is a strength only when its letter is one classes are written with,
+    in a clause about something that has one."""
     before, after = text[:m.start()], text[m.end():]
     if _OPENS_ROW_RE.search(_LIST_BEFORE_RE.sub("", before)):
         return False
