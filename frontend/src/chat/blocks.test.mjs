@@ -3,6 +3,7 @@
 // the chat body, the delete question says what else ends. With nothing on, the
 // body and the question are what they were.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import {
@@ -90,3 +91,19 @@ test('isOn reads only a list', () => {
   assert.equal(isOn('earlier_chats', EARLIER_CHATS), false)
   assert.equal(isOn(null, EARLIER_CHATS), false)
 })
+
+// The functions above do nothing unless the page calls them with what the
+// server listed: each use, as the page writes it.
+const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
+const workspace = source('../pages/ProjectWorkspace.tsx')
+const sessions = source('../layout/LeftPanel.tsx')
+for (const [what, held, words] of [
+  ['the blocks are asked for with the user\'s own token', workspace, 'fetchBlocksOn(API_BASE, getToken())'],
+  ['a turn carries the time zone', workspace, 'time_zone: zoneToSend(blocksOnRef.current)'],
+  ['the turn reads the blocks the server listed', workspace, 'blocksOnRef.current = on'],
+  ['the session list is handed the blocks', workspace, 'blocksOn={blocksOn}'],
+  ['the delete question is handed the blocks', sessions, 'deleteSessionQuestion(c.title, blocksOn)'],
+  ['an earlier chat opens as a session does', workspace, 'onOpenChat={handleSelectConversation}'],
+]) {
+  test(`on the page, ${what}`, () => assert.ok(held.includes(words), words))
+}

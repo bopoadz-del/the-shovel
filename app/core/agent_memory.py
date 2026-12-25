@@ -629,7 +629,12 @@ def append_message(
     if role == "assistant":
         holder = _STORED_ANSWER.get()
         if holder is not None:
-            holder["message_id"] = mid
+            from app.agents import answer_exit
+
+            # With the turn that made it: the agent of a page turn runs in a
+            # task of its own, so the frame that later reads what the turn
+            # read cannot see it from outside.
+            holder.update(message_id=mid, turn=answer_exit.current_turn())
     with SessionLocal() as session:
         message = session.get(Message, mid)
     return _message_as_dict(message)  # type: ignore[arg-type]

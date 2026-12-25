@@ -513,6 +513,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: newest write or step. A turn has one sheet, never a copy for every step.
     sheet_held: Dict[str, Any] = {}
     exports: List[Dict[str, Any]] = []
+    from app.agents import answer_exit
+
+    answer_exit.note_every_call()  # each one below, run or refused
     yield {"type": "start", "mode": "driver", "agent": agent.name}
     yield turn_progress.event("writing")
     answer_done = False

@@ -21,6 +21,7 @@ came from as recorded at the time.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import unicodedata
@@ -44,6 +45,8 @@ PASSAGE_WORDS = 60
 READ_CHARS = 15000         # characters of one read
 RECENT_TITLES = 8
 MAX_MESSAGE_NUMBER = 100000  # the highest message number a read may start from
+MAX_START = 10_000_000     # the furthest into one message a read may start
+WRAPPING = 1000            # characters of a tool's reply around the result itself
 
 NOT_RECORDED = "not recorded"
 
@@ -134,11 +137,36 @@ def _day(stamp: Any) -> str:
     return str(stamp or "")[:10]
 
 
-def _until(day_or_stamp: Optional[str]) -> str:
-    """``until`` as a bound on stored timestamps: a bare date includes its
-    whole day; "" is no bound."""
-    text = (day_or_stamp or "").strip()
-    return text + "T99" if len(text) == 10 else text
+def _date(asked: Optional[str], name: str) -> Tuple[str, str]:
+    """``asked`` as a date chats can be bounded by, and why it is not one:
+    ``("", "")`` when no date was asked. A date that cannot be read is said to
+    be unread, so an empty result is never taken for "nothing was said then"."""
+    text = (asked or "").strip()
+    try:
+        return (datetime.date.fromisoformat(text[:10]).isoformat() if text else ""), ""
+    except ValueError:
+        return "", f"{name} is not a date this search can read: give it as YYYY-MM-DD."
+
+
+# ── what one result may hold ────────────────────────────────────────────────
+
+def _fits(result: Dict[str, Any]) -> bool:
+    """Whether ``result`` reaches the model whole. A longer tool result is cut
+    on its way there, so what it holds is measured as it is sent: an Arabic
+    letter is six characters of that, a Latin one is one."""
+    from app.agents.driver.loop import _TOOL_RESULT_CHARS
+    from app.core import document_ref
+
+    return document_ref.size(result) <= _TOOL_RESULT_CHARS - WRAPPING
+
+
+def _longest(text: str, fits: Any) -> int:
+    """How many characters of ``text``, from its start, ``fits`` accepts."""
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if fits(text[:middle]) else (low, middle - 1)
+    return low
 
 
 # ── find ────────────────────────────────────────────────────────────────────
@@ -161,9 +189,15 @@ def find(project_id: Optional[str], user_id: Optional[str], query: str = "", *,
     from app.core.doc_index import _matching_passage
 
     out: Dict[str, Any] = {"chats": [], "note": NOTE}
+    first, unread = _date(since, "since")
+    last, unread_too = _date(until, "until")
+    if unread or unread_too:
+        out["error"] = unread or unread_too
+        return out
     ids = _scope(project_id, user_id, leave_out)  # none: own_messages gives none
-    rows = agent_memory.own_messages(ids, user_id, leave_out, (since or "").strip() or None,
-                                     _until(until), limit=MAX_MESSAGES + 1)
+    # Stamps are ISO text: "T99" is after every time of the day ``last``.
+    rows = agent_memory.own_messages(ids, user_id, leave_out, first, last and last + "T99",
+                                     limit=MAX_MESSAGES + 1)
     if len(rows) > MAX_MESSAGES:
         rows = rows[:MAX_MESSAGES]
         out["not_searched"] = (f"Only the newest {MAX_MESSAGES} messages were searched; "
@@ -182,7 +216,6 @@ def find(project_id: Optional[str], user_id: Optional[str], query: str = "", *,
         chat["score"] = max(chat["score"], score)
         chat["hits"].append((score, row))
     ranked = sorted(chats.values(), key=lambda c: -c["score"])[:MAX_CHATS]  # stable: newest first among equals
-    known = True
     for chat in ranked:
         best = sorted(chat.pop("hits"), key=lambda hit: -hit[0])[:MAX_PASSAGES]
         chat["passages"] = []
@@ -193,11 +226,21 @@ def find(project_id: Optional[str], user_id: Optional[str], query: str = "", *,
             if row["role"] == "assistant":
                 doc_ids, complete = _document_ids(row)
                 passage["documents"] = [{"id": doc_id} for doc_id in doc_ids]
-                known = known and complete is True
+                passage[DOCUMENTS_KNOWN] = complete is True
             chat["passages"].append(passage)
         del chat["score"]
     out["chats"] = ranked
-    out[DOCUMENTS_KNOWN] = known
+    # The least of what was found gives way first: second passages from the
+    # last chat up, then whole chats.
+    for chat in ranked[::-1]:
+        while len(chat["passages"]) > 1 and not _fits(out):
+            chat["passages"].pop()
+    while len(ranked) > 1 and not _fits(out):
+        ranked.pop()
+    if len(ranked) < len(chats):
+        out["more_chats"] = (f"{len(chats)} chats match; these are the first {len(ranked)}. "
+                             "Use more exact words or narrower dates to reach the others.")
+    out[DOCUMENTS_KNOWN] = all(p.get(DOCUMENTS_KNOWN, True) for chat in ranked for p in chat["passages"])
     return out
 
 
@@ -247,15 +290,20 @@ def _document_ids(row: Dict[str, Any]) -> Tuple[List[str], Optional[bool]]:
 
 
 def document_states(doc_ids: Iterable[str], project_ids: Iterable[str]) -> List[Dict[str, str]]:
-    """Each document as it stands today, as fact: in the project, superseded,
-    attached only to the chat it was sent in, or no longer there."""
+    """Each document as it stands today, as fact: in the project, in a library
+    the project reads, superseded, attached only to the chat it was sent in,
+    or no longer there."""
+    from app.agents.runtime import _fetch_corpora
     from app.core import projects as store
 
-    inside = set(project_ids)
+    inside, asked = list(project_ids), list(dict.fromkeys(doc_ids))
+    # The libraries a turn of this project reads beside its own documents.
+    libraries = {owner for pid in inside for owner, _layer in _fetch_corpora(pid)} if asked else set()
     out = []
-    for doc_id in dict.fromkeys(doc_ids):
+    for doc_id in asked:
         doc = store.get_document(doc_id)
-        if doc is None or doc.get("project_id") not in inside:
+        owner = doc.get("project_id") if doc else None
+        if owner not in inside and owner not in libraries:
             out.append({"id": doc_id, "state": "no longer there"})
             continue
         name = str(doc.get("original_name") or doc.get("filename") or "")
@@ -264,19 +312,52 @@ def document_states(doc_ids: Iterable[str], project_ids: Iterable[str]) -> List[
             state = "superseded by a newer version"
         elif meta.get("session_id"):
             state = "attached only to the chat it was sent in, not a project document"
+        elif owner in libraries:
+            state = "in the approved library"
         else:
             state = "in the project"
         out.append({"id": doc_id, "name": name, "state": state})
     return out
 
 
+def _entry(number: int, message: Dict[str, Any], text: str, ids: List[str]) -> Dict[str, Any]:
+    """One stored message as a read hands it over."""
+    entry: Dict[str, Any] = {"number": number, "who": USER if message["role"] == "user" else SHOVEL,
+                             "date": _day(message.get("created_at")), "text": text}
+    if message["role"] == "assistant":
+        entry["figures_from"] = _figures_from(message.get("provenance"))
+        doc_ids, complete = _document_ids(message)
+        entry["documents"] = document_states(doc_ids, ids)
+        if complete is not True:
+            entry["documents_note"] = ("The record of which documents this answer was made from "
+                                       "is not known to be whole.")
+    return entry
+
+
+def _leave_room(entry: Dict[str, Any], fits: Any) -> None:
+    """Shorten what is said about an answer's figures, then about its
+    documents, until ``fits`` says there is room for its words. How many were
+    left out is said beside them."""
+    for key in ("figures_from", "documents"):
+        whole = entry.get(key)
+        shown = len(whole) if isinstance(whole, list) else 0
+        while shown and not fits():
+            shown //= 2
+            entry[key] = whole[:shown]
+            entry[f"{key}_not_shown"] = len(whole) - shown
+
+
 def read(project_id: Optional[str], user_id: Optional[str], chat_id: str,
-         from_message: Optional[int] = None, *, current: Optional[str] = None) -> Dict[str, Any]:
+         from_message: Optional[int] = None, start: Optional[int] = None, *,
+         current: Optional[str] = None) -> Dict[str, Any]:
     """One of the user's own chats of this project, oldest message first, from
     message number ``from_message`` (1 is the first). ``next`` is the number to
-    read on from when the chat is longer than one read. ``current`` is the
-    chat being written now, which decides as in ``find`` whether there is
-    anything to read at all."""
+    read on from when the chat is longer than one read; when one message is
+    longer than a read by itself, ``next`` is that message again and
+    ``next_start`` where to begin in it (``start``). Following them reads the
+    whole chat: nothing between two reads is left out. ``current`` is the chat
+    being written now, which decides as in ``find`` whether there is anything
+    to read at all."""
     from app.core import agent_memory
 
     out: Dict[str, Any] = {"chat": str(chat_id or ""), "messages": [], "note": NOTE}
@@ -290,32 +371,37 @@ def read(project_id: Optional[str], user_id: Optional[str], chat_id: str,
     out["title"] = row.get("title") or ""
     rows = agent_memory.own_messages(ids, user_id, None, limit=None, only=row["id"])
     rows.reverse()  # oldest first
-    start = max(int(from_message or 1), 1)
-    used = 0
-    out[DOCUMENTS_KNOWN] = True
-    for number, message in enumerate(rows, start=1):
-        if number < start:
+    first = max(int(from_message or 1), 1)
+    begin = max(int(start or 0), 0)
+    kept = out["messages"]
+    left = READ_CHARS
+    for number, message in enumerate(rows[first - 1:], start=first):
+        text = str(message.get("content") or "")[begin if number == first else 0:]
+        entry = _entry(number, message, text, ids)
+        kept.append(entry)
+        if len(text) <= left and _fits(out):
+            left -= len(text)
             continue
-        text = str(message.get("content") or "")
-        if out["messages"] and used + len(text) > READ_CHARS:
-            out["next"] = number
+        out["next"] = number
+        if len(kept) > 1:
+            kept.pop()
             break
-        if len(text) > READ_CHARS:
-            text = text[:READ_CHARS] + " ... (cut: this one message is longer than a read)"
-        used += len(text)
-        entry: Dict[str, Any] = {"number": number, "who": USER if message["role"] == "user" else SHOVEL,
-                                 "date": _day(message.get("created_at")), "text": text}
-        if message["role"] == "assistant":
-            entry["figures_from"] = _figures_from(message.get("provenance"))
-            doc_ids, complete = _document_ids(message)
-            entry["documents"] = document_states(doc_ids, ids)
-            if complete is not True:
-                out[DOCUMENTS_KNOWN] = False
-                entry["documents_note"] = ("The record of which documents this answer was made from "
-                                           "is not known to be whole.")
-        out["messages"].append(entry)
-    if not out["messages"]:
-        out["error"] = f"This chat has {len(rows)} messages; there is none from number {start} on."
+        # This one message is longer than a read: its own part, then the rest.
+        entry["text"] = ""
+        _leave_room(entry, lambda: _fits({**out, "messages": [entry, entry]}))
+        length = _longest(text[:left], lambda part: _fits({**out, "next_start": MAX_START,
+                                                           "messages": [{**entry, "text": part}]}))
+        entry["text"] = text[:length]
+        if length == len(text):  # it was its figures that did not fit
+            out["next"] = number + 1
+            if number == len(rows):
+                del out["next"]
+        else:
+            out["next_start"] = (begin if number == first else 0) + length
+        break
+    out[DOCUMENTS_KNOWN] = not any("documents_note" in entry for entry in kept)
+    if not kept:
+        out["error"] = f"This chat has {len(rows)} messages; there is none from number {first} on."
     return out
 
 

@@ -144,8 +144,14 @@ def test_the_chat_door_sets_the_zone_the_browser_named(client, monkeypatch, sent
     assert [(f.channel, f.zone, f.present) for f in seen] == [(turn_facts.PAGE, held, True)]
 
 
-@pytest.mark.parametrize("doc,switch", [("specdoc1", "true"), ("notedoc2", "false")])
-def test_an_answer_records_the_documents_its_turn_read_with_the_block_on_or_off(monkeypatch, doc, switch):
+@pytest.mark.parametrize("doc,made_by,held", [
+    ("specdoc1", "driver", {"ids": ["specdoc1"], "complete": True}),
+    ("notedoc2", "older path", {"ids": ["notedoc2"], "complete": False}),
+    ("specdoc1", "workflow", None)])
+def test_an_answer_is_recorded_from_the_turn_that_made_it(doc, made_by, held):
+    """An agent's turn runs in a task of its own. The driver notes every call;
+    the older path may not, so its list is never called whole; an answer a
+    workflow stored has no turn to read, and nothing is claimed for it."""
     import asyncio
     import json
 
@@ -154,16 +160,25 @@ def test_an_answer_records_the_documents_its_turn_read_with_the_block_on_or_off(
     from app.routers.exit_frames import with_answer_exit
     from app.routers.hat_frames import _decode, _encode
 
-    monkeypatch.setenv(earlier_chats.FEATURE.switch, switch)
     chat_id = f"feat-{uuid.uuid4().hex}"
     agent_memory.get_or_create_conversation(chat_id, "project-assistant", owner_id=chat_id, project_id="p1")
 
-    async def frames():
+    async def agents_turn(stores):
+        answer_exit.open_turn("Where is it?")
+        if made_by == "driver":
+            answer_exit.note_every_call()
         answer_exit.note_tool_message(
             {"id": "c1", "function": {"name": "search_project_documents", "arguments": "{}"}},
             {"role": "tool", "name": "search_project_documents", "tool_call_id": "c1", "content": json.dumps(
                 {"ok": True, "result": {"results": [{"document_id": doc, "snippet": "x"}]}})})
-        agent_memory.append_message(chat_id, "assistant", "It is set out there.")
+        if stores:
+            agent_memory.append_message(chat_id, "assistant", "It is set out there.")
+
+    async def frames():
+        # A turn given up for a workflow ran first: what it read is not the workflow's.
+        await asyncio.create_task(agents_turn(stores=made_by != "workflow"))
+        if made_by == "workflow":
+            agent_memory.append_message(chat_id, "assistant", "It is set out there.")
         yield _encode({"type": "token", "content": "It is set out there."})
         yield _encode({"type": "end"})
 
@@ -173,7 +188,7 @@ def test_an_answer_records_the_documents_its_turn_read_with_the_block_on_or_off(
     end = [e for e in asyncio.run(go()) if e and e.get("type") == "end"][0]
     assert end["message_id"] and "read_documents" not in end
     (row,) = agent_memory.own_messages(["p1"], chat_id)
-    assert row["read_documents"] == {"ids": [doc], "complete": True}
+    assert row["read_documents"] == held
 
 
 @pytest.mark.parametrize("role", ["user", None])

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from app.agents.base.bill_rows import whole
 from app.agents.core.tool_registry import ToolCall, tool
 from app.core import earlier_chats, features
 from app.core.offload import off_loop
@@ -53,7 +54,8 @@ READ_SCHEMA = {
             "Read one of this user's own earlier chats in this project, message by message: "
             "who said it, the date, the words, where each figure of an answer came from as "
             "recorded then (figures_from), and what state each document it used is in today "
-            "(documents). A long chat comes in parts: read on from the number in next. "
+            "(documents). A long chat comes in parts: read on with from_message set to the "
+            "number in next, and start to next_start when it is given. "
             + earlier_chats.NOTE),
         "parameters": {
             "type": "object",
@@ -61,6 +63,8 @@ READ_SCHEMA = {
                 "chat": {"type": "string", "description": "The chat's id, from search_earlier_chats."},
                 "from_message": {"type": "integer",
                                  "description": "The message number to read from; 1 is the first."},
+                "start": {"type": "integer",
+                          "description": "Where to begin in that message: next_start of the read before."},
             },
             "required": ["chat"],
             "additionalProperties": False,
@@ -72,6 +76,13 @@ _WHEN = ("The user refers to an earlier chat, or to something that was said, agr
          "or found before, and this chat does not hold it.")
 _WHEN_NOT = ("As the source of a figure or a fact: open the document the chat names, or run the "
              "calculation again. Not for the project's documents themselves, and not for this chat.")
+
+
+#: A specialist's turn (delegate_to_agent) is not told which chat is being
+#: written, and its reply reaches the user's turn as its own work: what it took
+#: from an earlier chat could not be left out, nor marked as said there.
+NOT_FOR_A_SPECIALIST = ("Earlier chats are read only by the assistant the user is writing to. "
+                        "Say in your reply what is needed from them; that assistant can look it up.")
 
 
 def _result(call: ToolCall, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -88,6 +99,8 @@ def _result(call: ToolCall, result: Dict[str, Any]) -> Dict[str, Any]:
           "until": Param(label="latest date", kind="text", required=False),
       })
 async def handle_search_earlier_chats(call: ToolCall) -> Dict[str, Any]:
+    if call.depth:
+        return _result(call, {"error": NOT_FOR_A_SPECIALIST})
     args = call.args or {}
     found = await off_loop(
         earlier_chats.find, call.project_id, caller_user(), str(args.get("query") or ""),
@@ -103,12 +116,15 @@ async def handle_search_earlier_chats(call: ToolCall) -> Dict[str, Any]:
           "chat": Param(label="the chat's id", kind="text", required=True),
           "from_message": Param("nr", 1, earlier_chats.MAX_MESSAGE_NUMBER, label="message number to read from",
                                 kind="integer", required=False),
+          "start": Param("nr", 0, earlier_chats.MAX_START, label="character of that message to read from",
+                         kind="integer", required=False),
       })
 async def handle_read_earlier_chat(call: ToolCall) -> Dict[str, Any]:
+    if call.depth:
+        return _result(call, {"error": NOT_FOR_A_SPECIALIST})
     args = call.args or {}
-    number = args.get("from_message")
     read = await off_loop(
         earlier_chats.read, call.project_id, caller_user(), str(args.get("chat") or ""),
-        int(number) if isinstance(number, (int, float)) and not isinstance(number, bool) else None,
+        whole(args.get("from_message")), whole(args.get("start")),
         current=call.conversation_id)
     return _result(call, read)

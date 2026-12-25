@@ -103,6 +103,9 @@ class Turn:
     #: the stream dropped): its end says why it stops, so it is not a
     #: finished answer and is read whole (answer contract, rule 5).
     cut: bool = False
+    #: True when whoever runs the turn notes every tool call in
+    #: ``tool_messages``: only then can a list read from them be the whole.
+    every_call_noted: bool = False
 
 
 _TURN: contextvars.ContextVar[Turn | None] = contextvars.ContextVar("answer_exit_turn", default=None)
@@ -117,6 +120,14 @@ def open_turn(question: str = "") -> Turn:
 
 def current_turn() -> Turn | None:
     return _TURN.get()
+
+
+def note_every_call() -> None:
+    """The current turn's engine notes each tool call it makes
+    (see ``Turn.every_call_noted``)."""
+    turn = _TURN.get()
+    if turn is not None:
+        turn.every_call_noted = True
 
 
 def note_cut() -> None:
@@ -1583,39 +1594,60 @@ def _strings(value: Any) -> Iterable[str]:
             yield from _strings(inner)
 
 
+def _tool_results(turn: Turn | None) -> Iterable[tuple[str, Any]]:
+    """Each tool result of the turn: (tool name, its payload). A call's own
+    message, which ``note_tool_message`` keeps without words, gives ("", "")."""
+    names: dict[str, str] = {}
+    for message in (turn.tool_messages if turn else []):
+        for call in message.get("tool_calls") or []:
+            names[str(call.get("id") or "")] = str((call.get("function") or {}).get("name") or "")
+        try:
+            payload = json.loads(message.get("content") or "")
+        except (TypeError, ValueError):
+            payload = str(message.get("content") or "")
+        yield str(message.get("name") or names.get(str(message.get("tool_call_id") or "")) or ""), payload
+
+
 def _private_notes(turn: Turn | None) -> str:
     """Every word a private tool handed this turn (the user's own earlier
     chats), as one text."""
     from app.agents.core import tool_registry
 
-    names: dict[str, str] = {}
-    held: list[str] = []
-    for message in (turn.tool_messages if turn else []):
-        for call in message.get("tool_calls") or []:
-            names[str(call.get("id") or "")] = str((call.get("function") or {}).get("name") or "")
-        name = str(message.get("name") or names.get(str(message.get("tool_call_id") or "")) or "")
-        if not tool_registry.is_private(name):
-            continue
-        try:
-            held.extend(_strings(json.loads(message.get("content") or "")))
-        except (TypeError, ValueError):
-            held.append(str(message.get("content") or ""))
-    return "\n".join(held)
+    return "\n".join(word for name, payload in _tool_results(turn) if tool_registry.is_private(name)
+                     for word in _strings(payload))
+
+
+def _opened_names(turn: Turn | None) -> list[str]:
+    """The documents this turn's tools handed the model something of: those
+    of its passages, and the one document a result says it is about. A list
+    of the project's files opens none of them, and nor does a failed read."""
+    from app.agents import citation_provenance as cp
+
+    names = [rec.source_name for rec in cp._tool_passage_records(turn.tool_messages if turn else [])]
+    for _tool, payload in _tool_results(turn):
+        result = payload.get("result") if isinstance(payload, dict) and payload.get("ok") else None
+        if isinstance(result, dict) and result.get("document_id"):
+            names.append(str(result.get("filename") or ""))
+    return [name for name in names if name]
 
 
 def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationIndex) -> str:
     """A source mark naming a document this turn did not read, whose name the
     turn's private notes hold, was copied from them. What was said in an
     earlier chat is never a source, so the mark goes; the sentence stays. A
-    document the turn opened again is one of its places and keeps its mark."""
+    document the turn opened again keeps its mark."""
     from app.lib.citation_spans import NAMED_CITE_RE
 
-    notes, known = _private_notes(turn).casefold(), index.known_names()
+    notes = _private_notes(turn).casefold()  # "" for a turn that read no earlier chat
     kept: list[str] = []
     start = 0
     for m in NAMED_CITE_RE.finditer(text):
         named = _parse_cite(m.group(1) or m.group(2) or "", index, labelled=True).name
-        if named and named.casefold() in notes and not any(_names_match(name, named) for name in known):
+        # What follows a file's own name (", clause 3.2") is a place in it.
+        named = next((named[:at.start()] for at in re.finditer("[,;]", named)
+                      if _EXT_RE.search(named[:at.start()])), named)
+        if named and named.casefold() in notes and not any(
+                _names_match(name, named) for name in index.known_names() + _opened_names(turn)):
             kept += [text[start:m.start()], _MARK]
             start = m.end()
     return "".join(kept) + text[start:]

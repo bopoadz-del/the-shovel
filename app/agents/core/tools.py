@@ -734,8 +734,6 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
     from app.agents import driver
     from app.agents.core import tool_registry
 
-    # A tool whose block is switched off is offered on no path.
-    tools = [t for t in tools if not tool_registry.unavailable_refusal((t.get("function") or {}).get("name"))]
     if driver.enabled():
         # A driven turn, or a turn it started: what the driver path does not
         # offer (each tool's own declaration) is not offered here either.

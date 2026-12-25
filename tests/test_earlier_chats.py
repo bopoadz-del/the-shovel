@@ -834,6 +834,7 @@ def test_the_loops_own_tools_leave_the_stored_list_of_documents_whole(doc):
         chat = _chat(pid, owner, ("q", "It is set out there."))
         answer = agent_memory.get_messages(chat)[-1]["id"]
         turn = _exit_turn(*search, *more)
+        turn.every_call_noted = True
         assert _store_read_documents(answer, turn) is True
         assert _store_read_documents("no-such-answer", turn) is False
         return agent_memory.own_messages([pid], owner, only=chat)[0]["read_documents"]
@@ -842,3 +843,320 @@ def test_the_loops_own_tools_leave_the_stored_list_of_documents_whole(doc):
     for name in driver_tools.own():
         assert stored(*_chat_call(name, {}, {"done": True}, "c2")) == {"ids": [doc], "complete": True}
     assert stored(*_chat_call("a_tool_that_does_not_say", {}, {}, "c2")) == {"ids": [doc], "complete": False}
+
+
+# -- what holds each limit and each rule of matching ------------------------------
+
+@pytest.mark.parametrize("stored,asked", [
+    ("صب ٤٠ متر", "40"), ("Cast 40 metres", "٤٠"), ("صب ۱۸ متر", "18"),       # digits, each way
+    ("مراجعة الأساسات", "الاساسات"), ("خطة الصيانة", "الصيانه"), ("مبنى سكني", "مبني"),  # two ways to write a letter
+    ("الخَرَسانة جاهزة", "الخرسانة"), ("حديد التسليح", "حـديد"),                # diacritics, the stroke
+])
+def test_one_word_written_two_ways_is_one_word(stored, asked):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, (stored, "Recorded."))
+    _chat(project, owner, ("Something else entirely.", "Recorded."))
+    assert _found(earlier_chats.find(project, owner, asked, leave_out=None)) == [chat]
+
+
+def _written_on(chat, *days):
+    """Set the days the messages of ``chat`` were written, oldest first."""
+    from sqlalchemy import select
+
+    from app.core.db import SessionLocal
+    from app.core.models import Message
+
+    with SessionLocal() as session:
+        rows = session.scalars(select(Message).where(Message.conversation_id == chat)
+                               .order_by(Message.created_at)).all()
+        for row, day in zip(rows, days):
+            row.created_at = f"{day}T10:00:00+00:00"
+        session.commit()
+
+
+@pytest.mark.parametrize("since,until,want", [
+    ("2026-03-02", None, ["b"]), (None, "2026-03-01", ["a"]), ("2026-03-01", "2026-03-02", ["b", "a"]),
+    ("2026-03-03", None, []), (None, "2026-02-28", [])])
+def test_each_date_bounds_its_own_side(since, until, want):
+    owner = _user()
+    project = _project(owner)
+    chats = {name: _chat(project, owner, (f"Matter {name}", "Recorded.")) for name in ("a", "b")}
+    _written_on(chats["a"], "2026-03-01", "2026-03-01")
+    _written_on(chats["b"], "2026-03-02", "2026-03-02")
+    found = _found(earlier_chats.find(project, owner, "matter", leave_out=None, since=since, until=until))
+    assert found == [chats[name] for name in want]
+
+
+@pytest.mark.parametrize("asked", ["last week", "03/12/2026", "2026-13-01"])
+def test_a_date_that_cannot_be_read_is_said_and_never_an_empty_result(asked):
+    owner = _user()
+    project = _project(owner)
+    _chat(project, owner, SUBJECTS[0][:2])
+    for bound in ("since", "until"):
+        result = earlier_chats.find(project, owner, "", leave_out=None, **{bound: asked})
+        assert result["chats"] == [] and bound in result["error"] and "YYYY-MM-DD" in result["error"]
+    set_caller_user(owner)
+    tool = _run_tool(chat_tools.handle_search_earlier_chats, "search_earlier_chats", {"since": asked}, project)
+    assert tool["ok"] is False and tool["result"]["status"] == "error"
+
+
+@pytest.mark.parametrize("more", [1, 3])
+def test_a_search_gives_eight_chats_and_says_how_many_matched(more):
+    owner = _user()
+    project = _project(owner)
+    stored = [_chat(project, owner, (f"Quarry {i} " + "stone " * 200, "Quarry noted.", None),
+                    ("Quarry again", "Quarry third.")) for i in range(8 + more)]
+    result = earlier_chats.find(project, owner, "quarry", leave_out=None)
+    assert _found(result) == stored[::-1][:8]
+    assert f"{8 + more} chats match" in result["more_chats"]
+    assert all(len(c["passages"]) == 2 for c in result["chats"])
+    assert max(len(p.split()) for p in _passages(result)) <= 60 + 2  # and the marks where it was cut
+    listed = earlier_chats.recent_block(project, owner, None)
+    assert sum(chat in listed for chat in stored) == 8 and stored[0] not in listed
+    fewer = earlier_chats.find(project, owner, "third", leave_out=stored[0], since="2000-01-01")
+    assert "more_chats" in fewer or len(fewer["chats"]) == 7 + more
+
+
+@pytest.mark.parametrize("word,filler", [("الجسر", "الخرسانة المسلحة للقواعد "), ("quarry", "الاعمدة والبلاطات ")])
+def test_a_search_result_reaches_the_model_whole(word, filler):
+    from app.agents.driver import loop as driver_loop
+
+    owner = _user()
+    project = _project(owner)
+    stored = [_chat(project, owner, (f"{word} {i} " + filler * 40, f"{word} " + filler * 40)) for i in range(9)]
+    result = earlier_chats.find(project, owner, word, leave_out=None)
+    sent = driver_loop._shown_to_model(json.dumps(chat_tools._result(
+        ToolCall(agent=None, name="search_earlier_chats", args={}, project_id=project), result)))
+    assert json.loads(sent)["result"]["chats"] == result["chats"]
+    # What did not fit is said, and what was kept is the best of it.
+    assert 1 <= len(result["chats"]) < 9 and _found(result) == stored[::-1][:len(result["chats"])]
+    assert "9 chats match" in result["more_chats"]
+
+
+FILL = {"latin": "The bearing layer was agreed on site. ", "arabic": "تم الاتفاق على طبقة التأسيس في الموقع. "}
+
+
+@pytest.mark.parametrize("words", ["latin", "arabic"])
+@pytest.mark.parametrize("turns,repeat,figures", [(12, 20, 0), (3, 700, 0), (6, 10, 40), (1, 5, 900)])
+def test_following_next_gives_the_model_every_word_of_the_chat(words, turns, repeat, figures):
+    from app.agents.driver import loop as driver_loop
+
+    owner = _user()
+    project = _project(owner)
+    trail = [{"figure": f"{n}.5 m", "source": pt.SOURCE_PROJECT, "doc_id": "d1", "doc_name": "Levels Register.pdf",
+              "page": n} for n in range(figures)]
+    texts = [(f"Question {i} " + FILL[words] * repeat, f"Answer {i} " + FILL[words] * repeat) for i in range(turns)]
+    chat = _chat(project, owner, *[(said, answer, trail) for said, answer in texts])
+    held = {m["id"]: m["content"] for m in agent_memory.get_messages(chat, limit=None)}
+    set_caller_user(owner)
+    got, args = {}, {"chat": chat}
+    for _ in range(200):
+        reply = _run_tool(chat_tools.handle_read_earlier_chat, "read_earlier_chat", args, project)
+        sent = json.loads(driver_loop._shown_to_model(json.dumps(reply)))
+        assert sent == reply  # whole, never cut on the way to the model
+        part = sent["result"]
+        assert sum(len(m["text"]) for m in part["messages"]) <= earlier_chats.READ_CHARS
+        for message in part["messages"]:
+            got[message["number"]] = got.get(message["number"], "") + message["text"]
+            if figures and message["who"] == earlier_chats.SHOVEL:
+                assert len(message["figures_from"]) + message.get("figures_from_not_shown", 0) == figures
+        if "next" not in part:
+            break
+        args = {"chat": chat, "from_message": part["next"], "start": part.get("next_start")}
+    assert "".join(got[n] for n in sorted(got)) == "".join(held.values())
+
+
+@pytest.mark.parametrize("asked,first", [("2", 2), (2, 2), (None, 1), ("two", 1), (True, 1)])
+def test_a_message_number_sent_as_text_is_the_number(asked, first):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, SUBJECTS[0][:2])
+    set_caller_user(owner)
+    reply = _run_tool(chat_tools.handle_read_earlier_chat, "read_earlier_chat",
+                      {"chat": chat, "from_message": asked}, project)
+    assert reply["result"]["messages"][0]["number"] == first
+
+
+@pytest.mark.parametrize("source", ["general_knowledge", "master_corpus"])
+def test_a_library_document_an_answer_used_is_in_the_library(monkeypatch, source):
+    from app.agents import runtime
+
+    owner = _user()
+    project, library, elsewhere = _project(owner), _project(owner), _project(owner)
+    monkeypatch.setattr(runtime, "_fetch_corpora", lambda pid: [(library, source)])
+    held, other = _document(library, "Code of Practice.pdf"), _document(elsewhere, "Another Project.pdf")
+    states = earlier_chats.document_states([held, other], [project])
+    assert [s["state"] for s in states] == ["in the approved library", "no longer there"]
+    assert states[0]["name"] == "Code of Practice.pdf" and "name" not in states[1]
+
+
+# -- who may read: each guard on its own -------------------------------------------
+
+@pytest.mark.parametrize("said,answer,word,figure", SUBJECTS)
+def test_a_user_who_can_no_longer_open_the_project_has_no_chats_there(said, answer, word, figure):
+    from app.core.db import SessionLocal
+    from app.core.models import Project
+
+    first, second = _user(), _user()
+    shared = _project(first, origin="system_seed")
+    chat = _chat(shared, second, (said, answer))
+    assert _found(earlier_chats.find(shared, second, word, leave_out=None)) == [chat]
+    with SessionLocal() as session:
+        session.get(Project, shared).is_approved = False
+        session.commit()
+    assert not store.can_access_project(shared, user_id=second, include_admin_approved=True)
+    _nothing_for(shared, second, chat, word)
+
+
+@pytest.mark.parametrize("said,answer,word,figure", SUBJECTS)
+def test_the_tools_hand_on_the_chat_being_written(said, answer, word, figure):
+    owner, other = _user(), _user()
+    project = _project(owner, origin="system_seed")
+    chat, theirs = _chat(project, owner, (said, answer)), _chat(project, other, ("Mine.", "Noted."))
+    set_caller_user(owner)
+    for current, reads in ((theirs, False), ("ws-new", True)):
+        read = _run_tool(chat_tools.handle_read_earlier_chat, "read_earlier_chat", {"chat": chat}, project, current)
+        found = _run_tool(chat_tools.handle_search_earlier_chats, "search_earlier_chats", {"query": word}, project, current)
+        assert (read["ok"], bool(found["result"]["chats"])) == (reads, reads)
+
+
+@pytest.mark.parametrize("mine,theirs", [("site_a", "siteXa"), ("p%1", "pZZ1")])
+def test_a_project_id_is_matched_as_written(mine, theirs):
+    owner = _user()
+    for pid in (mine, theirs):
+        store.create_project(f"Synthetic {pid}", user_id=owner, project_id=pid)
+    _chat(theirs, owner, ("The quarry haul road.", "Noted."))
+    assert earlier_chats.find(mine, owner, "quarry", leave_out=None)["chats"] == []
+    assert len(earlier_chats.find(theirs, owner, "quarry", leave_out=None)["chats"]) == 1
+
+
+@pytest.mark.parametrize("tool,args", [("search_earlier_chats", {"query": "abutment"}), ("read_earlier_chat", {})])
+def test_the_path_without_the_driver_runs_neither_tool_while_the_block_is_off(monkeypatch, tool, args):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, SUBJECTS[0][:2])
+    set_caller_user(owner)
+    agent, call = _agent(), _call(tool, {**args, **({"chat": chat} if "read" in tool else {})}, "c1")
+    for value, ok in (("true", True), ("false", False)):
+        monkeypatch.setenv(SWITCH, value)
+        reply = asyncio.run(agent._run_tool_call(call, None, project, "ws-new"))
+        assert reply["ok"] is ok and ("18.5" in json.dumps(reply)) is ok
+
+
+# -- figures: small rules ----------------------------------------------------------
+
+@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
+def test_a_figure_the_user_said_and_an_answer_repeated_is_the_users(chat, on, figure, doc, name, passage):
+    messages = [{"role": "user", "content": "And before?"}] + _chat_call("read_earlier_chat", {"chat": chat}, {
+        "chat": chat, "messages": [
+            {"number": 1, "who": "the Shovel", "date": "2026-10-01", "text": f"It is {figure}."},
+            {"number": 2, "who": "user", "date": on, "text": f"Yes, use {figure}."}]}, "c1")
+    (entry,) = cp.figure_marks([f"It was {figure}."], messages, None)
+    assert (entry["source"], entry["said_in"]) == (pt.SOURCE_USER, {"chat": chat, "on": on})
+
+
+@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
+def test_only_a_read_that_handed_something_over_opens_a_document(chat, on, figure, doc, name, passage):
+    from app.agents import answer_exit
+
+    old = _chat_call("read_earlier_chat", {"chat": chat}, _read_result(chat, on, "q", f"{figure} (see {name})."), "c1")
+    answer = f"It is {figure} [source: {name}]."
+
+    def kept(tool, payload):
+        call = [{"role": "assistant", "content": "", "tool_calls": [_call(tool, {}, "c2")]},
+                {"role": "tool", "name": tool, "tool_call_id": "c2", "content": json.dumps(payload)}]
+        return name in answer_exit.check_text(answer, turn=_exit_turn(*old, *call), sources=[])
+
+    row = {"document_id": doc, "filename": name}
+    assert kept("fetch_document", {"ok": True, "result": {**row, "content": passage}})
+    assert kept("search_project_documents", _doc_hit(doc, name, passage))
+    assert not kept("list_project_documents", {"ok": True, "result": {"documents": [row]}})
+    assert not kept("fetch_document", {"ok": False, "result": {**row, "error": "could not be read"}})
+    assert not kept("fetch_document", {"ok": True, "result": {**row, "filename": "Another File.pdf"}})
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_a_search_says_whether_the_documents_behind_it_are_known(complete):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, SUBJECTS[0][:2])
+    answer = agent_memory.get_messages(chat)[-1]["id"]
+    find = lambda: earlier_chats.find(project, owner, "abutment", leave_out=None)  # noqa: E731
+    assert find()[earlier_chats.DOCUMENTS_KNOWN] is False  # nothing recorded yet
+    agent_memory.attach_read_documents(answer, ["d1"], complete)
+    assert find()[earlier_chats.DOCUMENTS_KNOWN] is complete
+
+
+# -- nothing here may break a turn --------------------------------------------------
+
+@pytest.mark.parametrize("failure", [RuntimeError("down"), ValueError("bad row")])
+def test_a_recent_list_that_fails_leaves_the_turn_as_it_was(monkeypatch, failure):
+    owner = _user()
+    project = _project(owner)
+    plain = context.messages("What now?", None, project, owner, None, "ws-new")
+    _chat(project, owner, SUBJECTS[0][:2])
+
+    def broken(*_a, **_k):
+        raise failure
+
+    monkeypatch.setattr(agent_memory, "own_sessions", broken)
+    assert context.messages("What now?", None, project, owner, None, "ws-new") == plain
+
+
+@pytest.mark.parametrize("word,filler", [("quarry", "stone"), ("المحجر", "حجر")])
+def test_a_passage_is_a_part_of_a_long_message(word, filler):
+    owner = _user()
+    project = _project(owner)
+    _chat(project, owner, (f"{filler} " * 300 + word + f" {filler}" * 300, "Recorded."))
+    (passage,) = _passages(earlier_chats.find(project, owner, word, leave_out=None))
+    assert word in passage and len(passage.split()) <= 60 + 2  # and the marks where it was cut
+
+
+@pytest.mark.parametrize("word", ["الجسر", "quarry"])
+def test_second_passages_give_way_before_a_whole_chat_does(word):
+    owner = _user()
+    project = _project(owner)
+    text = word + " " + "الخرسانة المسلحة " * 14
+    stored = [_chat(project, owner, (text, text)) for _ in range(8)]
+    result = earlier_chats.find(project, owner, word, leave_out=None)
+    shown = [len(c["passages"]) for c in result["chats"]]
+    assert _found(result) == stored[::-1] and "more_chats" not in result
+    assert shown == sorted(shown, reverse=True) and shown[0] == 2 and shown[-1] == 1
+
+
+@pytest.mark.parametrize("where", ["", ", page 7", " p. 7", ", clause 3.2", ", section 4", "; Table 2"])
+@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
+def test_a_copied_mark_goes_with_whatever_place_it_names(chat, on, figure, doc, name, passage, where):
+    from app.agents import answer_exit
+
+    old = _chat_call("read_earlier_chat", {"chat": chat}, _read_result(chat, on, "q", f"{figure} (see {name})."), "c1")
+    for mark in (f"[source: {name}{where}]", f"(source: {name}{where})"):
+        checked = answer_exit.check_text(f"It is {figure} {mark}.", turn=_exit_turn(*old), sources=[])
+        assert checked == f"It is {figure}."
+        other = f"It is {figure} {mark.replace(name, 'Some Other Register.pdf')}."
+        assert "Some Other Register" in answer_exit.check_text(other, turn=_exit_turn(*old), sources=[])
+
+
+@pytest.mark.parametrize("tool,args", [("search_earlier_chats", {"query": "abutment"}), ("read_earlier_chat", {})])
+def test_a_specialist_the_assistant_handed_work_to_reads_no_earlier_chat(tool, args):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, SUBJECTS[0][:2])
+    set_caller_user(owner)
+    agent, call = _agent(), _call(tool, {**args, **({"chat": chat} if "read" in tool else {})}, "c1")
+    for depth, ok in ((0, True), (1, False), (2, False)):
+        reply = asyncio.run(agent._run_tool_call(call, None, project, None, _depth=depth))
+        assert reply["ok"] is ok and ("18.5" in json.dumps(reply)) is ok
+        assert (reply["result"].get("error") == chat_tools.NOT_FOR_A_SPECIALIST) is (not ok)
+
+
+@pytest.mark.parametrize("again", [0, 1])
+def test_a_chat_written_in_again_is_the_latest(again):
+    owner = _user()
+    project = _project(owner)
+    chats = [_chat(project, owner, (f"Matter {i}", "Recorded.")) for i in range(3)]
+    listed = lambda: [c["id"] for c in agent_memory.own_sessions([project], owner)]  # noqa: E731
+    assert listed() == chats[::-1]
+    agent_memory.append_message(chats[again], "user", "And one more thing.")
+    assert listed() == [chats[again]] + [c for c in chats[::-1] if c != chats[again]]
