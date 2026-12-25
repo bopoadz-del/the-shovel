@@ -492,10 +492,12 @@ def _best_document(claim: str, holding: list[Holder], figure: Figure, signed: bo
 def source_of_input(value: Any, unit: str, texts: list[Holder]) -> str:
     """Where a direct calculator's input was read, as its row says it: the
     user's words, or the one document that holds it; "" when neither."""
-    try:
-        figure = _figure_given(float(value), unit)
-    except (TypeError, ValueError):
+    from app.lib.formula_registry import figure_value
+
+    number = figure_value(value)
+    if number is None:
         return ""
+    figure = _figure_given(number, unit)
     if _first([h for h in texts if h.kind == "user"], figure) is not None:
         return "user_text"
     own = _best_document("", [h for h in texts if h.kind == "passage" and h.holds(figure, signed=True)], figure)

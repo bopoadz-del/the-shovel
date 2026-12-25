@@ -321,3 +321,12 @@ def test_a_figure_read_from_an_encoded_entry_names_the_entry(title, said):
     work = _sheet(messages, [_given(float(number), unit, f"knowledge rule_x1, {title}")])
     mark = _one(f"Take {said}.", messages, work)
     assert (mark["source"], mark["doc_name"]) == (pt.SOURCE_GENERAL, title)
+
+
+@pytest.mark.parametrize("value, unit, source", [
+    (640, "mm", "user_text"), ("640", "mm", "user_text"), (2.75, "m", "document:d7#4"), (81, "m", ""),
+    ("poured by crane", "m", ""), (True, "m", ""), (float("nan"), "m", "")])
+def test_a_calculators_input_is_the_users_or_a_documents_or_nobodys(value, unit, source):
+    texts = [fs.Holder("user", {}, text="the slab is 640 mm thick"),
+             fs.Holder("passage", {"doc_id": "d7", "chunk_index": 4}, text="cover the pipe with 2.75 m of fill")]
+    assert fs.source_of_input(value, unit, texts) == source
