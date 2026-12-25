@@ -591,12 +591,14 @@ class ConstructionBoqMixin:
         currencies = set()
         unpriced_items = []
         for item_name, qty_data in quantities.items():
+            # A quantity given with no unit is priced in the unit the benchmark
+            # holds for the item, and the line says which; no unit is assumed.
             if isinstance(qty_data, dict):
                 quantity = _safe_float(qty_data.get("quantity", 0))
-                unit = qty_data.get("unit", "ea")
+                unit = qty_data.get("unit") or ""
             else:
                 quantity = _safe_float(qty_data)
-                unit = "ea"
+                unit = ""
                 # extract unit from key suffix e.g. concrete_m3 → m3
                 for suffix, u in _UNIT_SUFFIXES.items():
                     if item_name.endswith(suffix):
@@ -616,6 +618,7 @@ class ConstructionBoqMixin:
             if not isinstance(result, dict) or result.get("status") != "success":
                 # No benchmark for this item — record honestly, do not fabricate a rate.
                 unpriced_items.append(item_name)
+                reason = result.get("error") if isinstance(result, dict) else None
                 line_items.append({
                     "item": item_name,
                     "quantity": quantity,
@@ -624,7 +627,7 @@ class ConstructionBoqMixin:
                     "adjusted_rate": None,
                     "location_factor": None,
                     "total": None,
-                    "note": "no benchmark rate found — excluded from totals",
+                    "note": (reason or "no benchmark rate found") + " — excluded from totals",
                 })
                 continue
 
@@ -642,7 +645,7 @@ class ConstructionBoqMixin:
             line_items.append({
                 "item": item_name,
                 "quantity": quantity,
-                "unit": unit,
+                "unit": unit or result.get("unit"),
                 "base_rate": base_rate,
                 "adjusted_rate": adjusted_rate,
                 "currency": rates.get("currency"),

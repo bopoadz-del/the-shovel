@@ -136,27 +136,65 @@ def _module_source_path() -> str:
 
 
 def _normalize(text: str) -> str:
-    return (
-        (text or "")
-        .lower()
-        .replace("/", " ")
-        .replace("-", " ")
-        .replace("_", " ")
-        .replace("  ", " ")
-        .strip()
+    """Lower case; '/', '-' and '_' read as spaces; runs of spaces as one."""
+    return " ".join(str(text or "").lower().replace("/", " ").replace("-", " ").replace("_", " ").split())
+
+
+def _same_word(a: str, b: str) -> bool:
+    """One word in two forms: 'beam' and 'beams', 'box' and 'boxes', 'paint'
+    and 'painting', 'tile' and 'tiling', 'quarry' and 'quarries'."""
+    short, long = sorted((a, b), key=len)
+    forms = {short}
+    if len(short) >= 3:
+        forms |= {short + "s", short + "es", short + "ing"}
+        forms |= {short[:-1] + "ing"} if short.endswith("e") else set()
+        forms |= {short[:-1] + "ies"} if short.endswith("y") else set()
+    return long in forms
+
+
+def _holds_words(name_words: list, key_words: list) -> bool:
+    """True when ``key_words`` stand in ``name_words`` as a run of whole words."""
+    n = len(key_words)
+    return any(
+        all(_same_word(a, b) for a, b in zip(name_words[i:i + n], key_words))
+        for i in range(len(name_words) - n + 1)
     )
 
 
-def _match_item(name: str) -> Optional[str]:
-    norm = _normalize(name)
-    # Exact key match first.
-    if norm in _BASE_RATES:
-        return norm
-    # Substring match: item name contains a known key.
-    for key in _BASE_RATES:
-        if key in norm or norm in key:
-            return key
-    return None
+def _match_item(name: str) -> list:
+    """The table rows a name could mean.
+
+    A row is found when its words stand in the name as whole words (so
+    'steel' is not found inside another word). A row whose words sit inside a
+    longer row also found is dropped, so 'structural steel beams' is the
+    structural steel row and not the plain steel one. Rows holding one and
+    the same rate count once. More than one row left means the name alone
+    does not say which: the caller decides by the unit asked, or refuses."""
+    words = _normalize(name).split()
+    found = {key: _normalize(key).split() for key in _BASE_RATES}
+    found = {key: kw for key, kw in found.items() if _holds_words(words, kw)}
+    rows: list = []
+    rates: list = []
+    for key, kw in found.items():
+        inside_longer = any(len(other) > len(kw) and _holds_words(other, kw) for other in found.values())
+        rate = [_BASE_RATES[key][field] for field in ("unit", "base", "basis")]
+        if not inside_longer and rate not in rates:
+            rows.append(key)
+            rates.append(rate)
+    return rows
+
+
+def _held_units_per(asked_unit: Optional[str], held_unit: str) -> Optional[float]:
+    """How many of the table's unit make one of the unit asked for: 1.0 when
+    none was asked or both are one unit, None when the unit converter cannot
+    turn one into the other (a rate per m3 has no rate per m2)."""
+    from app.agents.base.formulas.construction_formulas_planning import convert_units
+    from app.lib.boq_units import canon_unit
+
+    asked = str(asked_unit or "").strip()
+    if not asked or canon_unit(asked) == canon_unit(held_unit):
+        return 1.0
+    return convert_units(1.0, asked, held_unit).get("value_out")
 
 
 def _location_factor(location: Optional[str]) -> tuple[float, bool]:
@@ -177,8 +215,24 @@ def _location_note(location: Optional[str], matched: bool) -> str:
             "average) with no location factor applied. Name a location to apply its factor.")
 
 
-def _project_factor(project_type: str) -> float:
-    return _PROJECT_TYPE_FACTORS.get(_normalize(project_type), 1.0)
+def _project_factor(project_type: Optional[str]) -> tuple[float, bool]:
+    """Return (factor, matched). A project type the table does not hold ->
+    (1.0, False): no project-type factor is applied and the answer says so.
+    The name is read the same way on both sides ('data center', 'data-center'
+    and 'data_center' are one type)."""
+    held = {_normalize(key): factor for key, factor in _PROJECT_TYPE_FACTORS.items()}
+    norm = _normalize(project_type or "")
+    if norm in held:
+        return held[norm], True
+    return 1.0, False
+
+
+def _project_note(project_type: Optional[str], matched: bool) -> str:
+    """What the answer says when the project type named is not one held."""
+    if matched or not project_type:
+        return ""
+    return (f" NOTE: '{project_type}' is not a project type the benchmark holds, so no "
+            f"project-type factor was applied. It holds: {', '.join(sorted(_PROJECT_TYPE_FACTORS))}.")
 
 
 def supported_locations() -> list:
@@ -227,19 +281,52 @@ class HistoricalBenchmarkBlock(UniversalBlock):
         location = params.get("location") or (input_data.get("location") if isinstance(input_data, dict) else None)
         project_type = params.get("project_type") or (input_data.get("project_type") if isinstance(input_data, dict) else "general_building")
 
-        key = _match_item(item)
-        if not key:
+        rows = _match_item(item)
+        if not rows:
             return {
                 "status": "error",
                 "action": "lookup",
                 "item": item,
                 "error": f"No benchmark rate available for '{item}'. Provide a supplier quote or add a custom rate.",
             }
+        # The unit asked decides between rows and is honoured: the rate comes
+        # back per that unit, or the lookup refuses and names the unit held.
+        held = {row: _BASE_RATES[row]["unit"] for row in rows}
+        priced = {row: _held_units_per(unit, held[row]) for row in rows}
+        priced = {row: per for row, per in priced.items() if per is not None}
+        held_words = ", ".join(f"'{row}' per {held[row]}" for row in rows)
+        if not priced:
+            return {
+                "status": "error",
+                "action": "lookup",
+                "item": item,
+                "unit": unit,
+                "held_units": held,
+                "error": (f"The benchmark holds {held_words}; a rate per {unit} cannot be worked "
+                          "from that. Ask for the rate in the unit held."),
+            }
+        if len(priced) > 1:
+            return {
+                "status": "error",
+                "action": "lookup",
+                "item": item,
+                "candidates": sorted(priced),
+                "held_units": held,
+                "error": (f"'{item}' could mean more than one benchmark row: {held_words}. "
+                          "Name the row meant, or the unit the rate is wanted in."),
+            }
+        key, per_asked = next(iter(priced.items()))
 
         base = _BASE_RATES[key]
         loc_factor, loc_matched = _location_factor(location)
-        proj_factor = _project_factor(project_type)
-        adjusted = round(base["base"] * loc_factor * proj_factor, 2)
+        proj_factor, proj_matched = _project_factor(project_type)
+        converted = per_asked != 1.0
+        base_rate = base["base"] * per_asked
+        adjusted = base_rate * loc_factor * proj_factor
+        # A rate turned into another unit keeps its significant figures (a
+        # rate per gram is not rounded away to 0.00).
+        base_rate = float(f"{base_rate:.10g}") if converted else base["base"]
+        adjusted = float(f"{adjusted:.10g}") if converted else round(adjusted, 2)
         basis = base.get("basis", "all_in")
 
         return {
@@ -251,8 +338,16 @@ class HistoricalBenchmarkBlock(UniversalBlock):
             "basis_note": _BASIS_NOTE.get(basis, ""),
             "location_matched": loc_matched,
             "unit": unit or base.get("unit"),
+            "held_unit": base.get("unit"),
+            # Every row the name matched: when more than one, the unit asked chose.
+            "rows_named": rows,
+            "unit_conversion": {
+                "held_rate": base["base"],
+                "held_unit": base.get("unit"),
+                "held_units_per_unit_asked": per_asked,
+            } if converted else None,
             "rates": {
-                "base": base["base"],
+                "base": base_rate,
                 "adjusted": adjusted,
                 "currency": BENCHMARK_CURRENCY,
             },
@@ -260,6 +355,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
                 "location_factor": loc_factor,
                 "location_matched": loc_matched,
                 "project_type_factor": proj_factor,
+                "project_type_matched": proj_matched,
                 "location": location,
                 "project_type": project_type,
             },
@@ -267,6 +363,7 @@ class HistoricalBenchmarkBlock(UniversalBlock):
             "source_note": (
                 self.config.get("source_note")
                 + _location_note(location, loc_matched)
+                + _project_note(project_type, proj_matched)
             ),
             "confidence": self.config.get("confidence"),
             # The rate is this block's encoded table, not a document: a line
