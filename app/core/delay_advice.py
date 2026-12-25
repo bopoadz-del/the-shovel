@@ -80,7 +80,9 @@ _EXPLICIT_CLAIM = re.compile(
 _CLAIM_SUBJECT = (
     r"(?:delays?|eot|extensions?\s+of\s+time|time\s+extensions?|prolongation|disruption|acceleration"
     r"|loss\s+and\s+expense|(?:additional|extra|more)\s+(?:time|days|weeks)|\d+\s+(?:days|weeks))")
-_WORDS = r"(?:[\w'\u2019/&-]+\s+){0,%d}?"
+#: Words between two parts of a request; a joining word starts another thing
+#: ("prepare a table of delays and claims" asks for a table).
+_WORDS = r"(?:(?!(?:of|on|about|with|and|or|from)\b)[\w'\u2019/&-]+\s+){0,%d}?"
 _MAKE = (r"(?:build|fil|prepar|draft|rais|submit|mak|lodg|compil|writ|assembl|pursu|issu|put\s+together|produc|creat"
          r"|work\s+up|develop)(?:e|t?ing)?")
 _WANT = r"(?:want|need|wish|intend|plan|like|going|decided|ready|have|help\s+(?:me|us))"

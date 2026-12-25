@@ -724,6 +724,16 @@ def test_estimate_costs_says_what_is_missing(quantities, rates, said):
     assert said in ConstructionContainer()._estimate_costs(quantities, rates)["error"]
 
 
+@pytest.mark.parametrize("rates, total", [
+    ({"concrete_usd_per_m3": 90, "steel_usd_per_kg": 0}, 450.0),       # 5 x 90 + 70 x 0
+    ({"concrete_usd_per_m3": 0, "steel_usd_per_kg": 2}, 140.0),        # 5 x 0 + 70 x 2
+])
+def test_a_rate_of_zero_is_a_rate_given(rates, total):
+    estimate = ConstructionContainer()._estimate_costs({"concrete_volume_m3": 5.0, "steel_weight_kg": 70.0}, rates)
+    assert estimate["total"] == total
+    assert estimate["rates_used"] == rates
+
+
 def _stated(text):
     return [(r["material"], r["quantity"], r["unit"]) for r in stated_quantities.stated_quantities(text)]
 
@@ -735,6 +745,21 @@ def _stated(text):
     ("PUMP CONCRETE 40 m3/h; REBAR 120 kg/m3", []),
     ("VOLUME 9 m3", [("", 9.0, "m3")]),
     ("CEMENT 400 kg", []),
+    # the unit before its figure, and a figure on each side of it
+    ("CONCRETE (m3): 36", [("concrete", 36.0, "m3")]),
+    ("CONCRETE m3 8.5\nEXCAVATION m3 20", [("concrete", 8.5, "m3"), ("other", 20.0, "m3")]),
+    ("CONCRETE GRADE 30 m3 36", [("concrete", None, "m3")]),
+    ("REBAR T 16", []),
+    ("PROVIDE 36 m3 OF C35 CONCRETE", [("concrete", 36.0, "m3")]),
+    ("RAFT: 40.5 m3 (CONCRETE)", [("concrete", 40.5, "m3")]),
+    ("36 m3 CONCRETE AND 4.1 t REBAR", [("concrete", 36.0, "m3"), ("steel", 4100.0, "kg")]),
+    ("SLAB 9 m3 CONCRETE 5 m3", [("other", 9.0, "m3"), ("concrete", 5.0, "m3")]),
+    ("CONCRETE COLUMN 0.4 m3 EACH", [("concrete", None, "m3")]),
+    ("CONCRETE TANK 40 m3", [("other", 40.0, "m3")]),
+    ("TANK BASE CONCRETE 8 m3", [("concrete", 8.0, "m3")]),
+    ("DEMOLISHED CONCRETE 7 m3", [("other", 7.0, "m3")]),
+    ("CONCRETE 36 m3\n4200\nkg REBAR", [("concrete", 36.0, "m3"), ("steel", 4200.0, "kg")]),
+    ("1\nSLAB CONCRETE\n36\nm3\n2\nWALL CONCRETE\n6\nm3", [("concrete", 36.0, "m3"), ("concrete", 6.0, "m3")]),
 ])
 def test_stated_quantities_reads_figures_with_their_material(text, rows):
     assert _stated(text) == rows
@@ -745,11 +770,25 @@ def test_stated_quantities_reads_figures_with_their_material(text, rows):
     (["CONCRETE 3 m3", "CONCRETE 4,5 m3"], None, None),       # a sum with an unread part would be short
     (["TOTAL CONCRETE LEVEL 1 = 20 m3\nTOTAL CONCRETE LEVEL 2 = 26 m3\nTOTAL CONCRETE = 46 m3"], 46.0, None),
     (["REBAR 100 kg", "REBAR 250 kg"], None, 350.0),
+    (["TOTAL SLAB CONCRETE 36 m3\nWALL CONCRETE 6 m3"], 42.0, None),          # a total of one part
+    (["TOTAL CONCRETE 46 m3\nRAFT CONCRETE 40 m3\nWALL CONCRETE 6 m3"], 46.0, None),
+    (["RAFT CONCRETE 5 m3\nWALL CONCRETE 15 m3\nTOTAL CONCRETE LEVEL 1 = 20 m3", "WALL CONCRETE 6 m3"], 26.0, None),
+    (["TOTAL CONCRETE 20 m3", "TOTAL CONCRETE 26 m3"], 46.0, None),
+    (["RAFT CONCRETE 40 m3\nWALL CONCRETE 16 m3\nTOTAL CONCRETE 46 m3"], None, None),  # they disagree
 ])
 def test_quantities_to_price_adds_each_quantity_once(pages, volume, weight):
     got = stated_quantities.quantities_to_price(pages)
     assert (got["concrete_volume_m3"], got["steel_weight_kg"]) == (volume, weight)
     assert stated_quantities._once([]) == []
+
+
+@pytest.mark.parametrize("label, everything", [
+    ("TOTAL CONCRETE", True), ("TOTAL OF CONCRETE C30/37", True), ("TOTAL CONCRETE LEVEL 1", False), ("CONCRETE", False)])
+def test_is_of_everything_reads_a_bare_total(label, everything):
+    row = stated_quantities.stated_quantities(label + " = 9 m3")[0]
+    assert stated_quantities._is_of_everything(row) is everything
+    assert stated_quantities._sum([row, row]) == 18.0
+    assert stated_quantities._figure_of("no figure m3", stated_quantities._UNIT.search("no figure m3")) is None
 
 
 @pytest.mark.parametrize("text, number", [
@@ -763,7 +802,7 @@ def test_plain_number_never_reads_a_decimal_comma_as_thousands(text, number):
 def test_thing_is_what_a_label_names(label, thing):
     assert stated_quantities._thing(label).strip() == thing
     assert stated_quantities._says_something(label) is bool(thing)
-    assert stated_quantities._label(label + " 5 m3", len(label) + 1, len(label) + 5, 0).strip() == label
+    assert stated_quantities._label(label + " 5 m3", len(label) + 1, len(label) + 5, 0)[0].strip() == label
 
 
 @pytest.mark.parametrize("rates, read, refused", [
@@ -1042,6 +1081,9 @@ def test_reliability_is_weighed_as_stated(errors, uptime, latency, score):
     ("The design package is issued to all\nreviewers at least 11\nworking days before the review.", (11, "working")),
     ("Design drawings are issued at least 9 days before the review and at least 4 days before the workshop.",
      (9, "calendar")),
+    ("Design reviews: the distribution period is 7 days before the workshop.", (7, "calendar")),
+    ("The design package must reach all reviewers at least 13 days before the review.", (13, "calendar")),
+    ("Design notes. The agenda is issued 3 days before the progress meeting.", None),
     # another notice is not the review period, however it is worded and wherever it stands
     ("The Contractor shall submit each invoice not later than 28 days before the end of the quarter.", None),
     ("Design reviews are monthly. Invoices are submitted at least 28 days before the end of the quarter.", None),
@@ -1221,6 +1263,7 @@ def test_sentences_joins_wrapped_lines(text, count):
     ("we need a prolongation claim", True),
     ("write up our claim for the late access delay", True),
     ("prepare the claim", False),
+    ("prepare a table of delays and claims", False),
     ("what is a prolongation cost", False),
     ("do not submit a prolongation claim", False),
 ])

@@ -160,10 +160,10 @@ _PERIOD_BEFORE_RE = re.compile(
 #: What is done to a review package when it goes out.
 _SENT_OUT_RE = re.compile(
     r"\b(?:distribut\w*|circulat\w*|issu(?:e|es|ed|ing)|submit\w*|submission|sent|send(?:s|ing)?|provided|delivered"
-    r"|uploaded|shared|forwarded)\b", re.IGNORECASE)
+    r"|uploaded|shared|forwarded|reach(?:es)?|received)\b", re.IGNORECASE)
 _REVIEW_EVENT_RE = re.compile(r"\b(?:review\w*|meetings?|workshops?|sessions?)\b", re.IGNORECASE)
 _REVIEW_THING_RE = re.compile(
-    r"\b(?:designs?|drawings?|packages?|documents?|models?|submissions?|submittals?|review)\b", re.IGNORECASE)
+    r"\b(?:designs?|drawings?|packages?|documents?|models?|submissions?|submittals?|reviews?|workshops?)\b", re.IGNORECASE)
 _COMPARED_RE = re.compile(r"\b(less|fewer|later|more|greater|longer|earlier|sooner)\s+than\s*$", re.IGNORECASE)
 _NOT_RE = re.compile(r"\b(?:not?|never|cannot|nor)\b|n['\u2019]t\b", re.IGNORECASE)
 _AT_MOST_RE = re.compile(r"\b(?:within|at\s+most|up\s+to|(?:a\s+)?maximum(?:\s+of)?)(?:\s+the)?\s*$", re.IGNORECASE)
