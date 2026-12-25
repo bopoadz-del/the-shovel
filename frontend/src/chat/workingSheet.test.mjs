@@ -79,6 +79,7 @@ test("each check code records is shown as what code recorded, two givens each", 
     ['user', 'your words'],
     ['calculator', 'a calculation'],
     ['passage', 'a retrieved passage'],
+    ['own_working', 'own working'],
     [true, 'checked'],
     ['a_kind_added_later', 'checked'],
   ]
@@ -112,6 +113,7 @@ test('checkedWord on its own, two inputs per word', () => {
   assert.equal(checkedWord('user'), 'your words')
   assert.equal(checkedWord('calculator'), 'a calculation')
   assert.equal(checkedWord('passage'), 'a retrieved passage')
+  assert.equal(checkedWord('own_working'), 'own working')
   assert.equal(checkedWord(true), 'checked')
   assert.equal(checkedWord('later'), 'checked')
   assert.equal(checkedWord(undefined), '')

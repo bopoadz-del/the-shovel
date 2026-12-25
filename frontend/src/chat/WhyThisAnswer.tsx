@@ -90,12 +90,21 @@ const BADGE: Record<string, { label: string; tone: string }> = {
   improvised: { label: 'Estimated', tone: 'warn' },
 }
 
+/** A figure whose weakest source is the model's own working, or a general
+ *  figure it assumed: said on the figure, whatever calculation it went
+ *  through after. */
+const WEAKER: Record<string, { label: string; tone: string }> = {
+  own_working: { label: 'Own working', tone: 'warn' },
+  assumption: { label: 'Assumption', tone: 'warn' },
+}
+
 /** "Certified" means verified (KS-1): only a kernel run the backend marks
  *  certified (declared standard AND hand values reproduced) says so; a kernel
  *  that is not verified is a plain platform calculation. */
 const CERTIFIED_BADGE = { label: 'Certified calculation', tone: 'ok' }
 
-function badgeFor(e: { provenance?: string; certified?: boolean }) {
+function badgeFor(e: { source?: string | null; provenance?: string; certified?: boolean }) {
+  if (e.source && WEAKER[e.source]) return WEAKER[e.source]
   if (!e.provenance) return null
   if (e.provenance === 'kernel' && e.certified === true) return CERTIFIED_BADGE
   return BADGE[e.provenance] || null
@@ -110,6 +119,7 @@ function sourceWord(source?: string): string {
   if (source === 'project_data') return 'project data'
   if (source.startsWith('document:')) return 'document' // chunk id never shown
   if (source === 'unresolved') return 'unresolved'
+  if (WEAKER[source]) return WEAKER[source].label.toLowerCase()
   return source
 }
 
@@ -202,7 +212,7 @@ function CalcRow({
   const standard = e.standard && e.standard !== 'none declared' ? e.standard : null
   const inputs = Array.isArray(e.inputs) ? e.inputs : []
   return (
-    <li className="why-row" data-source="calculator">
+    <li className="why-row" data-source={e.source ?? 'calculator'}>
       <Calculator className="why-row__icon" aria-hidden />
       <div className="why-row__body">
         <div className="why-row__head">
@@ -299,7 +309,7 @@ export default function WhyThisAnswer({ entries, sources, streaming, onOpenSourc
       <h3 className="why-panel__title">Why this answer</h3>
       <ul className="why-panel__list">
         {rows.map((e, i) =>
-          e.source === 'calculator' ? (
+          e.source === 'calculator' || (e.source && WEAKER[e.source]) ? (
             <CalcRow key={i} e={e} sources={sources} onOpenSource={onOpenSource} />
           ) : e.source ? (
             <SimpleRow key={i} e={e} />

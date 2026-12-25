@@ -215,12 +215,19 @@ def _build_calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
     }
 
 
-def unsupported_calculation(calculation: Any) -> Optional[str]:
-    """The plan-time refusal for a calculation the formula registry does not
-    hold, else None. Fail-closed: no execution path permits an improvised
-    formula, so a name the registry does not hold is UNSUPPORTED and nothing
-    runs. A missing or blank name is None here -- the calculator's own
-    missing-input ask answers that, not this refusal."""
+def no_such_calculator(name: str) -> Dict[str, Any]:
+    """What a call or a plan step on a name the formula registry does not hold
+    is answered with: that it is no calculator, and what can be called."""
+    from app.agents.base.code_runner import NAME
+
+    return {"status": "no_such_calculator", "error": f"{name} is not a platform calculator", "use": NAME}
+
+
+def unsupported_calculation(calculation: Any) -> Optional[Dict[str, Any]]:
+    """The plan-time answer for a calculation the formula registry does not
+    hold (``no_such_calculator``), else None: nothing runs under that name. A
+    missing or blank name is None here -- the calculator's own missing-input
+    ask answers that, not this one."""
     from app.lib import formula_registry
 
     if not isinstance(calculation, str) or not calculation.strip():
@@ -228,9 +235,7 @@ def unsupported_calculation(calculation: Any) -> Optional[str]:
     name = calculation.strip()
     if formula_registry.get(name) is not None:
         return None
-    return (f"UNSUPPORTED: no registered formula named {name!r}. No execution path permits an "
-            "improvised formula: say that no registered formula covers this and ask what is missing, "
-            "or check the table of contents for a formula that does.")
+    return {"ok": False, "result": no_such_calculator(name)}
 
 
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).

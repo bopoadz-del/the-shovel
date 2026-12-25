@@ -66,6 +66,7 @@ export function checkedWord(checked) {
   if (checked === 'user') return 'your words'
   if (checked === 'calculator') return 'a calculation'
   if (checked === 'passage') return 'a retrieved passage'
+  if (checked === 'own_working') return 'own working'
   if (checked === true || (typeof checked === 'string' && checked.trim())) return 'checked'
   return ''
 }

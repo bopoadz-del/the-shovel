@@ -18,6 +18,10 @@ SOURCE_USER = "user_input"
 SOURCE_PROJECT = "project_document"
 SOURCE_GENERAL = "general_knowledge"
 SOURCE_CALCULATOR = "calculator"
+#: A figure of a tool registered ``own_working``: code the model wrote for this
+#: ask worked it out. No checked calculator did, and the reader is told so.
+SOURCE_OWN = "own_working"
+OWN_LABEL = "own working"
 #: A figure the user told in an earlier chat, read back this turn from a
 #: project note that the note itself marks as told by the user. Never a
 #: verified source: shown with what it is, as a document figure is shown

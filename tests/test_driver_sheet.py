@@ -330,8 +330,8 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
 
 
 @pytest.mark.parametrize("plan,fragment,status", [
-    ({"id": "s1", "entry": "formula:no_such_formula", "inputs": {}}, "not a registered formula", "failed"),
-    ({"id": "s1", "entry": "arithmetic", "inputs": {}}, "formula:<name>", "failed"),
+    ({"id": "s1", "entry": "formula:no_such_formula", "inputs": {}}, "no_such_formula is not a platform calculator", "failed"),
+    ({"id": "s1", "entry": "arithmetic_step", "inputs": {}}, "formula:<name>", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "zz": 1}},
      "zz", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "b": "g2"}},

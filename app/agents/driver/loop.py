@@ -758,16 +758,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if unreadable:
                 result_of_call: Dict[str, Any] = {"ok": False, "error": unreadable}
             elif unsupported:
-                # Plan-time rejection, fail-closed: the registry holds no
-                # formula by this name, so nothing runs and nothing is
-                # improvised; the model is told to say so and ask. The
-                # refusal is shaped like the calculator's own error envelope
-                # (the reason nested under "result"), so every reader of a
-                # failed run -- the trace verdict, the exit's failure
-                # rendering, the localized stand-in -- treats it exactly as
-                # a refusal the calculator itself returned.
-                result_of_call = {"ok": False, "result": {
-                    "status": "error", "unsupported": True, "error": unsupported}}
+                # The registry holds no formula by this name, so nothing runs;
+                # the model is told what it can call instead. The reason is
+                # nested under "result", as in the calculator's own error
+                # envelope, for every reader of a failed run.
+                result_of_call = unsupported
             elif name == tools.SELECT_HAT:
                 chosen = str(args.get("hat") or "")
                 if chosen in disciplines:
@@ -796,6 +791,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 result_of_call = {"ok": entry.get("status") == "done", "step": entry}
                 if entry.get("status") == "waiting_input":
                     result_of_call["needs_input"] = True
+                elif entry.get("use"):  # no calculator by that name: what can be called instead
+                    result_of_call["result"] = tools.no_such_calculator(sheet.entry_name(entry.get("entry")))
                 elif entry.get("status") != "done":
                     result_of_call["error"] = entry.get("error") or "the step did not run"
             elif name == catalogue.LOOKUP:

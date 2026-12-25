@@ -161,6 +161,9 @@ class ToolSpec:
     #: The tool writes, replaces or deletes something saved. A call to it
     #: that leaves out a required argument is refused before it runs.
     stores: bool = False
+    #: The figures this computed tool returns are the model's own working (code
+    #: it wrote for this ask), never a checked calculator's: marked as such.
+    own_working: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -174,7 +177,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
          when_to_use: str = "", when_not: str = "",
          examples: Tuple[Dict[str, Any], ...] = (),
          driver: bool = True, driver_instead: str = "",
-         error_language: str = "") -> Callable[[Handler], Handler]:
+         error_language: str = "",
+         own_working: bool = False) -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -185,6 +189,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
         raise ValueError(f"tool {name!r}: unknown result kind {kind!r}; one of {RESULT_KINDS}")
     if (kind == "computed") != (statement is not None):
         raise ValueError(f"tool {name!r}: a computed tool, and only a computed tool, declares a statement")
+    if own_working and kind != "computed":
+        raise ValueError(f"tool {name!r}: only a computed tool returns the model's own working")
     if driver and driver_instead:
         raise ValueError(f"tool {name!r}: only a tool not offered on the driver path names one instead")
     if not isinstance(stores, bool):
@@ -209,7 +215,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
                                 kind, statement, codes,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
                                 bool(driver), (driver_instead or "").strip(),
-                                (error_language or "").strip(), stores)
+                                (error_language or "").strip(), stores, own_working)
         return fn
     return register
 
