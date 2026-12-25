@@ -534,7 +534,9 @@ def _coerce_date_safe(token: str) -> str | None:
 def _hours_said(calendars: Dict[str, Dict[str, Any]]) -> str:
     """The working day the head counts were worked on: each calendar's own,
     and 8 hours named as an assumption where the file states none."""
-    given = "; ".join(f"{c['name'] or cid} {c['hours_per_day']:g} h a day"
+    from app.lib.formula_registry import written_in_full
+
+    given = "; ".join(f"{c['name'] or cid} {written_in_full(c['hours_per_day'])} h a day"
                       for cid, c in calendars.items() if c["hours_given"])
     if calendars and all(c["hours_given"] for c in calendars.values()):
         return f"People are the man-hours over each activity's own calendar day ({given})."
