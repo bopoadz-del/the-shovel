@@ -36,8 +36,6 @@ def _groups_thousands(text: str, mark: str) -> bool:
 
 def read_number(value: Any, *, point_groups: bool = False) -> Optional[float]:
     """``value`` as a finite float, or None when it is not one number."""
-    if value is None:
-        return None
     if isinstance(value, (int, float)):
         return float(value) if math.isfinite(value) else None
     text = str(value).strip().replace("\u2212", "-")

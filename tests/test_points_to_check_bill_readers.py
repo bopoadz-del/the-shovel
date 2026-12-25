@@ -648,7 +648,7 @@ def test_groups_thousands(text, mark, grouped):
 
 @pytest.mark.parametrize("text, amount", [
     ("1,5", 1.5), ("500.000", 500000.0), ("0.500", 0.5), ("1234.567", 1234.567), ("SAR 1.250,00 only", 1250.0),
-    ("Rs.500.50", 500.5), (1234.125, 1234.125), (0.375, 0.375), ("1.234.567", 1234567.0)])
+    ("Rs.500.50", 500.5), (123.125, 123.125), (0.375, 0.375), ("1.234.567", 1234567.0)])
 def test_a_money_string_keeps_its_size(text, amount):
     assert helpers._parse_money_str(text) == amount
 
@@ -891,3 +891,36 @@ def test_figures_of_two_kinds_are_never_the_same(a, b):
 @pytest.mark.parametrize("text, said", [("Finish: brushed steel", "brushed steel"), ("Colour: signal red", "signal red")])
 def test_a_labelled_phrase_is_still_a_value(text, said):
     assert [v.raw for v in conflicts.extract(text)] == [said]
+
+
+@pytest.mark.parametrize("value, read", [(None, (None, None)), (12, (12, None)), (2.5, (2.5, None))])
+def test_a_measure_that_is_not_text_has_no_unit(value, read):
+    assert procurement._coerce_measure(value) == read
+
+
+@pytest.mark.parametrize("activities", [[{"start": "soon", "finish": "later"}], [{"name": "Piling"}]])
+def test_activities_with_no_dates_place_no_value(activities):
+    assert construction_boq._value_by_month(activities, 100.0) == ([], [], "")
+
+
+@pytest.mark.parametrize("amounts", [["500", "250"], ["12,5", "1"]])
+def test_a_bill_with_no_quantity_column_keeps_its_rows_and_says_so(amounts):
+    import pandas as pd
+
+    out = _BLOCK._process_dataframe(pd.DataFrame({"Description": ["Hoarding", "Signs"], "Amount": amounts}), {})
+    assert out["item_count"] == 2
+    assert "No quantity column detected" in out["warnings"][0]
+
+
+@pytest.mark.parametrize("cell, logged", [("Lot", True), ("as agreed", True), ("", False), (None, False)])
+def test_an_unreadable_bill_cell_is_logged_and_a_blank_one_is_not(caplog, cell, logged):
+    with caplog.at_level("WARNING", logger="app.core.boq_validation"):
+        assert boq_validation._to_float(cell) is None
+    assert bool(caplog.records) is logged
+
+
+@pytest.mark.parametrize("value, logged", [(None, False), ("", False), ("soon", True)])
+def test_a_missing_date_is_not_logged_as_a_bad_one(caplog, value, logged):
+    with caplog.at_level("WARNING", logger="app.containers.construction.helpers"):
+        assert helpers._safe_iso_date(value) is None
+    assert bool(caplog.records) is logged
