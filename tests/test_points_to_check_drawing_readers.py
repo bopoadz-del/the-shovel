@@ -977,3 +977,21 @@ def test_a_provider_never_called_keeps_its_score(known):
     monitor.reliability_scores[provider] = known
     asyncio.run(monitor._calculate_reliability(provider))
     assert monitor.reliability_scores[provider] == known
+
+
+@pytest.mark.parametrize("context, found", [("a permit is needed first", True), ("the wall is painted", False)])
+def test_a_date_that_waits_on_a_permit_is_a_risk(context, found):
+    risks = DocumentReasoner(_ENGINE)._identify_risks("", [], [{"milestone": "M", "context": context}])
+    assert bool([r for r in risks if r["type"] == "schedule_dependency"]) is found
+
+
+@pytest.mark.parametrize("held", [{"total_pages": 3}, {"total_pages": 8}])
+def test_a_document_read_before_is_answered_from_what_was_kept(tmp_path, monkeypatch, held):
+    class _Kept:
+        async def execute(self, _input, params):
+            return {"cached": True, "value": dict(held)} if params.get("action") == "get" else {}
+
+    monkeypatch.setitem(BLOCK_REGISTRY, "cache_manager", _Kept)
+    path = str(_pdf_line(tmp_path / "slab.pdf", 200))
+    out = asyncio.run(ConstructionContainer().process_document({}, {"file_path": path, "doc_type": "drawing"}))
+    assert (out["_source"], out["total_pages"]) == ("cache", held["total_pages"])
