@@ -532,3 +532,68 @@ def test_opening_a_rule_leaves_the_listed_entry_and_other_kinds_alone(kind):
     # A rule the file no longer holds is opened as it is listed.
     gone = dict(rule, code={"tool": "construction_advisor", "rule_id": "zz.not_held"})
     assert ck.with_own_text(gone) == gone
+
+
+# -- an opened knowledge file carries its own text ---------------------------------------
+
+def _opened_whole(entry_id):
+    """Every part of a knowledge file, asked for the way ``next`` says."""
+    ask, parts, asked = {"ids": [entry_id]}, [], 0
+    while ask:
+        got = catalogue.lookup(ask["ids"], from_part=ask.get("from_part"))
+        assert len(json.dumps(got, default=str)) <= catalogue._result_limit()
+        parts += got["entries"][0]["states"]
+        ask, asked = got.get("next"), asked + 1
+    return parts, asked, got["entries"][0]["parts_total"]
+
+
+@pytest.mark.parametrize("stem, figure, under", [
+    ("cost_buildup_norms", "| Bulking factor, excavated soil | 1.25 ", "6. Earthworks"),
+    ("cost_buildup_norms", "| Waste | 3% ", "3. Structural concrete, per m3"),
+    ("osha_1926_excavations", "", ""), ("ksa_saudi_building_code", "", "")])
+def test_an_opened_knowledge_file_gives_its_text_with_every_figure(stem, figure, under):
+    """The rules say to open an entry before relying on it; opened, a file
+    gave its headings and none of its figures, so a truck was filled with
+    soil as it lies in the ground while the file held the bulking factor."""
+    whole = pathlib.Path(catalogue.knowledge_dir(), stem + ".md").read_text(encoding="utf-8")
+    parts, asked, total = _opened_whole("knowledge:" + stem)
+    assert parts == ck.markdown_parts(whole) and len(parts) == total
+    assert asked == 1 or len(whole) > catalogue.LOOKUP_CHARS - catalogue.LOOKUP_MARGIN - 2000
+    said = " ".join(p["section"] + " " + p["text"] for p in parts).split()
+    assert said == " ".join(l.lstrip("#") if l.startswith("#") else l for l in whole.splitlines()).split()
+    if figure:
+        assert figure in next(p["text"] for p in parts if p["section"] == under)
+
+
+@pytest.mark.parametrize("text, want", [
+    ("lead\n# T\n\na 1\n## S ##\nb 2\n", [("", "lead"), ("T", "a 1"), ("S", "b 2")]),
+    ("# T\n```\n# not one\n```\n### U\n", [("T", "```\n# not one\n```"), ("U", "")]),
+    ("", []), ("only\nlines", [("", "only\nlines")])])
+def test_a_text_is_split_at_its_headings_and_nothing_is_left_out(text, want):
+    assert [(p["section"], p["text"]) for p in ck.markdown_parts(text)] == want
+
+
+@pytest.mark.parametrize("ids", [["knowledge:cost_buildup_norms", "knowledge:osha_1926_excavations", "knowledge:us_nfpa_101",
+                                  "knowledge:uae_al_safat"], ["knowledge:uae_al_safat", "knowledge:ksa_saudi_building_code"]])
+def test_files_asked_together_come_whole_or_are_named_as_still_to_ask(ids):
+    got = catalogue.lookup(ids)
+    assert len(json.dumps(got, default=str)) <= catalogue._result_limit()
+    came = [e["id"] for e in got["entries"]]
+    assert came + got.get("not_returned", []) == ids
+    cut = [e["id"] for e in got["entries"] if e["parts_from"] + e["parts_returned"] - 1 < e["parts_total"]]
+    assert cut == (got["next"]["ids"] if "next" in got else [])
+
+
+@pytest.mark.parametrize("entry_id, figure, name", [
+    ("knowledge:cost_buildup_norms", 1.25, "cost_buildup_norms.md"),
+    ("knowledge:earthworks.production_rates", 260.0, "Earthmoving equipment production rates and specs")])
+def test_a_figure_read_from_an_opened_entry_is_the_knowledges(entry_id, figure, name):
+    from app.agents import citation_provenance as cp
+
+    said = [{"role": "user", "content": "how many loads?"},
+            {"role": "tool", "name": "catalogue_lookup", "content": json.dumps(catalogue.lookup([entry_id]))}]
+    found = cp._tool_passage_records(said)
+    assert found and {(r.source_name, r.source_class) for r in found} == {(name, "general_knowledge")}
+    check = cp.given_check(said)
+    assert check(figure) == "passage" and check(77123.0) == ""
+    assert cp._tool_passage_records([{"role": "tool", "content": json.dumps({"entries": [{"kind": "formula"}, "x"]})}]) == []

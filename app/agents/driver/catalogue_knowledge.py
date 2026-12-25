@@ -47,30 +47,40 @@ _CLOSING = re.compile(r"(?:^|[ 	])#+[ 	]*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-def markdown_headings(text: str) -> List[str]:
-    """Every ATX heading (``#`` to ``######``) of a markdown text that has
-    text, in order, outside fenced code blocks. The one reading of a
-    knowledge file's headings: its name is the first, its sections the
-    rest. A code block ends only at a fence of the character that opened
-    it, at least as long, with nothing after it. Setext headings (a line
-    underlined with ``===`` or ``---``) are not read."""
-    out: List[str] = []
+def markdown_parts(text: str) -> List[Dict[str, str]]:
+    """A markdown text in its own parts, in order: each heading (``section``,
+    "" for text before the first) with the text under it up to the next one
+    (``text``, as written). ATX headings (``#`` to ``######``) that have text
+    count, outside fenced code blocks: a code block ends only at a fence of
+    the character that opened it, at least as long, with nothing after it.
+    Setext headings (a line underlined with ``===`` or ``---``) are not
+    read. Nothing is left out."""
+    parts: List[Dict[str, Any]] = [{"section": "", "text": []}]
     fence = ""  # the fence that opened the code block being passed over
     for line in (text or "").splitlines():
         f = _FENCE.match(line)
+        heading = ""
         if fence:
             if f and f.group(1).startswith(fence) and not f.group(2).strip():
                 fence = ""
-            continue
         # A backtick fence cannot carry a backtick after it (inline code).
-        if f and not (f.group(1)[0] == "`" and "`" in f.group(2)):
+        elif f and not (f.group(1)[0] == "`" and "`" in f.group(2)):
             fence = f.group(1)
-            continue
-        m = _HEADING.match(line)
-        heading = _CLOSING.sub("", (m.group(1) or "").strip(" 	")).strip(" 	") if m else ""
+        else:
+            m = _HEADING.match(line)
+            heading = _CLOSING.sub("", (m.group(1) or "").strip(" \t")).strip(" \t") if m else ""
         if heading:
-            out.append(heading)
-    return out
+            parts.append({"section": heading, "text": []})
+        else:
+            parts[-1]["text"].append(line)
+    out = [{"section": p["section"], "text": "\n".join(p["text"]).strip()} for p in parts]
+    return [p for p in out if p["section"] or p["text"]]
+
+
+def markdown_headings(text: str) -> List[str]:
+    """Every heading of a markdown text, in order (``markdown_parts``): a
+    knowledge file's name is the first, its sections the rest."""
+    return [p["section"] for p in markdown_parts(text) if p["section"]]
 
 
 def markdown_sections(text: str) -> List[str]:
@@ -129,6 +139,11 @@ def kb_entry(entry: Dict[str, Any], file: str) -> Dict[str, Any]:
     return out
 
 
+def is_file(entry: Dict[str, Any]) -> bool:
+    """Whether the entry is a knowledge file (``docs/knowledge/*.md``)."""
+    return entry.get("kind") == "knowledge" and str((entry.get("source") or {}).get("file") or "").endswith(".md")
+
+
 def with_own_text(entry: Dict[str, Any]) -> Dict[str, Any]:
     """An entry as it is opened: a knowledge base entry with ``states``, its
     own content whole, as the tool returns it (``kb_sections``: the
@@ -138,9 +153,18 @@ def with_own_text(entry: Dict[str, Any]) -> Dict[str, Any]:
     The catalogue's own lines are a short purpose; the figures an entry
     gives (speeds, rates, limits) stand in its statement. Added when the
     entry is opened, not when the list is built: the facts a pack line is
-    stamped against stay the same."""
+    stamped against stay the same.
+
+    A knowledge file is opened the same way: ``states`` is its text part by
+    part (``markdown_parts``), each figure beside its own heading."""
     from app.blocks import _knowledge
 
+    if is_file(entry):
+        from app.agents.driver import catalogue
+
+        path = os.path.join(catalogue.knowledge_dir(), os.path.basename(entry["source"]["file"]))
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return dict(entry, states=markdown_parts(f.read()))
     rule_id = (entry.get("code") or {}).get("rule_id") if entry.get("kind") == "knowledge" else None
     held = _knowledge.get_rule(rule_id) if rule_id else None
     if not held:

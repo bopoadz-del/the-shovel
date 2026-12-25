@@ -35,7 +35,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.driver.catalogue_knowledge import (
-    kb_entries, markdown_headings, markdown_sections, with_own_text,
+    is_file, kb_entries, markdown_headings, markdown_sections, with_own_text,
 )
 
 #: Every kind an entry may have, in index order.
@@ -669,25 +669,25 @@ def sheet_entries() -> List[Dict[str, Any]]:
     return out
 
 
-def _fit_teaching(entry: Dict[str, Any], start: int, room: int) -> Tuple[Dict[str, Any], int]:
-    """A copy of ``entry`` holding its teaching items from ``start`` on, as
+def _fit_teaching(entry: Dict[str, Any], start: int, room: int, key: str = "teaching") -> Tuple[Dict[str, Any], int]:
+    """A copy of ``entry`` holding its ``key`` items from ``start`` on, as
     many whole items as fit in ``room`` characters of JSON (at least one,
     so a lookup always moves on), with ``parts_from`` (1-based),
     ``parts_returned`` and ``parts_total`` stated. Returns the copy and the
     index of the first item not returned. No item is ever cut."""
     import json
 
-    items = list(entry.get("teaching") or [])
+    items = list(entry.get(key) or [])
     start = max(0, min(start, len(items)))
     out = dict(entry)
-    out["teaching"] = []
+    out[key] = []
     out.update(parts_from=start + 1, parts_returned=0, parts_total=len(items))
     at = start
     while at < len(items):
-        out["teaching"].append(items[at])
+        out[key].append(items[at])
         out["parts_returned"] += 1
         if out["parts_returned"] > 1 and len(json.dumps(out, default=str)) > room:
-            out["teaching"].pop()
+            out[key].pop()
             out["parts_returned"] -= 1
             break
         at += 1
@@ -729,7 +729,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     ``LOOKUP_CHARS`` characters of them; the rest are named under
     ``not_returned`` and ids the catalogue does not hold under ``unknown``.
     Never the whole catalogue. An encoded rule comes with its own full text
-    (``catalogue_knowledge.with_own_text``).
+    (``catalogue_knowledge.with_own_text``), a knowledge file with its text,
+    in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``.
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -764,11 +765,13 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     following: Optional[Dict[str, Any]] = None
     size = 0
     for n, entry in enumerate(with_own_text(e) for e in found[:MAX_LOOKUP]):
-        if entry.get("kind") in PAGED_KINDS and entry.get("teaching"):
-            room = max(limit - LOOKUP_MARGIN - size, 0)
-            if returned and room < len(json.dumps(dict(entry, teaching=[]), default=str)) + 200:
+        key = "states" if is_file(entry) else "teaching"
+        if (key == "states" or entry.get("kind") in PAGED_KINDS) and entry.get(key):
+            most = min(limit, LOOKUP_CHARS) if key == "states" else limit
+            room = max(most - LOOKUP_MARGIN - size, 0)
+            if returned and room < len(json.dumps(dict(entry, **{key: []}), default=str)) + 200:
                 break
-            part, at = _fit_teaching(entry, first_part if n == 0 else 0, room)
+            part, at = _fit_teaching(entry, first_part if n == 0 else 0, room, key)
             returned.append(part)
             size += len(json.dumps(part, default=str))
             if at < part["parts_total"]:
