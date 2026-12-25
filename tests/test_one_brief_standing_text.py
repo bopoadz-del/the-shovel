@@ -44,7 +44,7 @@ def test_sections_arrive_whole_and_in_order(project):
     "project document, cited, when the question is about the project; the result of an earlier "
     "step; a total a row tool returned.",
     "Read an item in full with catalogue_lookup and its id before you rely on it.",
-    "every arithmetic step, even one division, is run.",
+    "Arithmetic and unit changes no calculator covers are worked in one run_code run",
     "A calculated figure always comes from the tools at answer time, never from a note.",
 ])
 def test_new_rules_reach_the_model(sentence):

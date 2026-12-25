@@ -153,7 +153,7 @@ def test_the_standing_rules_send_computed_figures_to_the_calculator():
     from pathlib import Path
 
     rules = (Path(__file__).resolve().parents[1] / "config" / "driver_standing_rules.md").read_text(encoding="utf-8")
-    assert "A figure a platform calculator computes comes from that calculator" in rules
+    assert "When a platform calculator fits, run it." in rules
     assert "then general knowledge, then a calculation" not in rules
 
 

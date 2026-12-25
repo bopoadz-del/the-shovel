@@ -259,7 +259,10 @@ def sheet_schemas() -> List[Dict[str, Any]]:
                                                   "input takes it in the calculator list (a percentage "
                                                   "is %, whatever period the document says it runs "
                                                   "over); '-' for a pure number; 'date' for a date"},
-        "source": {"type": "string", "description": "user, or the document and page it was read from"}},
+        "source": {"type": "string", "description": (
+            "user; the document and page it was read from; own_working for a run_code result; "
+            "assumption for a general factor neither the project nor the platform gives "
+            "(the reason goes in `what`)")}},
         "required": ["id", "value", "unit"]}
     step = {"type": "object", "properties": {
         "id": {"type": "string", "description": "s1, s2, ..."},
@@ -295,7 +298,7 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "name": RUN_STEP,
             "description": ("Run one plan step. Code resolves its inputs from the sheet, converts them to "
                             "the formula's units, runs the formula and writes the result on the sheet. "
-                            "Every arithmetic step, even one division, is a step (formula:arithmetic_step). A step "
+                            "A step "
                             "keeps single values: a calculator whose result is a table is called directly."),
             "parameters": {"type": "object", "properties": {"step": {"type": "string"}},
                            "required": ["step"]}}},
