@@ -148,3 +148,50 @@ def test_hours_that_are_no_number_are_not_stated_and_the_log_says_so(written, da
     with caplog.at_level("WARNING", logger="app.blocks.primavera_parser"):
         assert _stated_days(written, 10.0) == days
     assert [str(written) in r.getMessage() for r in caplog.records] == ([True] if warned else [])
+
+
+@pytest.mark.parametrize("hours", ["10", "12.5"])
+def test_a_file_with_calendars_and_no_activity_gives_its_calendars_and_no_rows(hours):
+    from app.lib.pm_computations import parse_xer_full
+
+    # An assignment of work the file does not hold is no row of it.
+    left_over = "%T\tTASKRSRC\n%F\ttask_id\trsrc_id\ttarget_qty\n%R\t100\tL\t40\n%E\n"
+    out = parse_xer_full(_xer([], hours=hours).replace("%E\n", left_over))
+    assert out["calendars_parsed"]["C1"]["hours_per_day"] == float(hours)
+    assert {k: v for k, v in out.items() if k != "calendars_parsed"} == {
+        "activities": [], "task_resources": [], "resources": {}}
+
+
+@pytest.mark.parametrize("calendars, said", [
+    ({"C1": {"name": "Site", "hours_per_day": 10.0, "hours_given": True}},
+     "People are the man-hours over each activity's own calendar day (Site 10 h a day)."),
+    ({"C1": {"name": "Site", "hours_per_day": 10.0, "hours_given": True},
+      "C2": {"name": "Yard", "hours_per_day": 8.0, "hours_given": False}},
+     "People are worked on 8 hours a day where the file states no working day; the file states Site 10 h a day."),
+    ({}, "People are worked on 8 hours a day where the file states no working day.")])
+def test_the_working_day_of_a_head_count_is_the_files_or_is_said_to_be_assumed(calendars, said):
+    from app.containers.construction.schedule import _hours_said
+
+    assert _hours_said(calendars) == said
+
+
+@pytest.mark.parametrize("average, risks", [(1.5, 1), (0.0, 1), (2.0, 0), (None, 0)])
+def test_only_a_low_float_that_is_known_is_a_risk(average, risks):
+    from app.containers.construction import ConstructionContainer
+
+    assert len(ConstructionContainer()._analyze_schedule_risks({"average_float": average})) == risks
+
+
+@pytest.mark.parametrize("floats, given", [((30, 0), [3.0, 0.0]), (("", 45), [None, 4.5])])
+def test_the_programme_reader_hands_on_the_floats_the_file_states(tmp_path, monkeypatch, floats, given):
+    from app.containers.construction import ConstructionContainer
+
+    box = ConstructionContainer()
+    path = tmp_path / "p.xer"
+    path.write_text(_xer([("A", 100, floats[0]), ("B", 50, floats[1])]), encoding="cp1252")
+    out = asyncio.run(box._parse_xer_file(str(path)))
+    assert [a["total_float"] for a in out["activities"]] == given
+    assert [a["is_critical"] for a in out["activities"]] == [None if g is None else g <= 0 for g in given]
+    monkeypatch.setattr(box, "_get_primavera_parser_block", lambda: None)
+    refused = asyncio.run(box._parse_xer_file(str(path)))
+    assert refused["status"] == "error" and refused["error"].startswith("primavera_parser block unavailable")
