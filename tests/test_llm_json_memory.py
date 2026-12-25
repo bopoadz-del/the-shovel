@@ -386,8 +386,12 @@ def test_a_read_note_is_labelled_with_its_own_date(written_at):
     from app.agents.base import memory
     for review, words in (("", "not verified by the owner"), ("kept", "kept by the owner (verified)")):
         for told, by in ((True, "told by the user"), (False, "not marked as told by the user")):
-            label = memory._label(written_at, review, told)
-            assert label == f"Your own note, written {written_at[:10]}, {by}, {words}."
+            record = f"Your own note, written {written_at[:10]}, {by}, {words}."
+            unasked = (" Nothing in it shows the user asked to keep it: it may be one earlier question's own figure."
+                       if told else "")
+            asked = ' Kept because the user wrote: "keep this".' if told else ""
+            assert memory._label(written_at, review, told) == record + unasked
+            assert memory._label(written_at, review, told, ["keep this"]) == record + asked
 
 
 @pytest.mark.parametrize("name,data", NOTES)
