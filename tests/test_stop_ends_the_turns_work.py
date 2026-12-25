@@ -30,7 +30,12 @@ from app.main import app
 from tests._fixture_values import PW_10
 from tests.lane5_core_support import call, install_driver_stream
 
-_HELD_S = 4.0
+#: The held call never answers on its own while a test runs: only the stop can
+#: end it. At 4 seconds a busy machine sent the stop after the call had answered.
+_HELD_S = 120.0
+#: How long the stop has to reach the call, and how long after it the test
+#: watches for work that starts anyway.
+_LANDS_S, _WATCH_S = 15, 1.5
 
 
 def _assert_no_ordinary_end_record(records, conv):
@@ -116,10 +121,8 @@ def test_stop_cancels_the_in_flight_model_call_and_no_more_work_starts(client, m
 
         asker.join(15)
         assert not asker.is_alive(), "the stream did not end after the stop"
-        # Past the moment the held call would have answered on its own.
-        time.sleep(_HELD_S + 1.5)
-
-        assert cancelled.is_set(), "the in-flight model call ran on after the stop"
+        assert cancelled.wait(_LANDS_S), "the in-flight model call ran on after the stop"
+        time.sleep(_WATCH_S)
         assert [t for t in calls if t > stopped_at] == [], "a model call started after the stop"
         assert len(calls) == tool_rounds + 1, calls
         assert '"type": "token"' not in out["body"], out["body"][-400:]
@@ -330,9 +333,8 @@ def test_stop_ends_a_provider_stream_held_open_on_the_products_own_egress(client
 
         asker.join(15)
         assert not asker.is_alive(), "the stream did not end after the stop"
-        time.sleep(_HELD_S + 1.5)
-
-        assert cancelled.is_set(), "the open provider stream ran on after the stop"
+        assert cancelled.wait(_LANDS_S), "the open provider stream ran on after the stop"
+        time.sleep(_WATCH_S)
         assert [t for t in requests if t > stopped_at] == [], "a provider request started after the stop"
         assert len(requests) == tool_rounds + 1, requests
         assert '"type": "token"' not in out["body"], out["body"][-400:]
