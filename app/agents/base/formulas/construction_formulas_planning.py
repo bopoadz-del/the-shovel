@@ -425,7 +425,11 @@ def pe_unit_convert(value: float, from_unit: str, to_unit: str,
             "required": ["value", "from_unit", "to_unit"],
             "supported": sorted(_FAMILIES),
         }
-    out = convert_units(value, src, dst, crew_size=crew_size,
+    # A percentage as a plain number, or a plain number as a percentage: a
+    # plain number ("-", a ratio) is the fraction itself.
+    read = ["fraction" if u.lower() in ("-", "ratio") and unit_dimension(other) == "fraction" else u
+            for u, other in ((src, dst), (dst, src))]
+    out = convert_units(value, *read, crew_size=crew_size,
                         hours_per_day=hours_per_day, days_per_week=days_per_week)
     if "needs_input" in out:
         return out

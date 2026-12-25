@@ -62,6 +62,7 @@ def _whole(amount: Any) -> Tuple[Optional[int], Optional[Dict[str, Any]]]:
 
 def _period(unit: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     name = str(unit or "").strip().lower()
+    name = name[:-1] if name[:-1] in _PERIODS and name.endswith("s") else name
     if name not in _PERIODS:
         return None, _refusal("unknown_unit", "period_unit")
     return name, None

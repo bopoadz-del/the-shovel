@@ -39,6 +39,9 @@ BARE_NUMBER = "ratio"
 #: arithmetic on figures that already passed their own formula's checks.
 _LIMIT = 1e15
 
+#: Three names of one thing, a plain number: 0.0041, whichever is written.
+_PLAIN_NUMBER = frozenset({"-", "ratio", "fraction"})
+
 
 def finite_number(value: Any) -> Optional[float]:
     """``value`` as a finite float -- a number, or text such as "3,000" --
@@ -79,6 +82,8 @@ def _into_unit(value: float, unit: str, target: str) -> Tuple[Optional[float], s
     from app.agents.base.formulas.construction_formulas_planning import normalise_rate
 
     refused = "they are not the same kind of quantity"
+    if {unit.lower(), target.lower()} <= _PLAIN_NUMBER:
+        return value, ""
     src, dst = _table_unit(unit), _table_unit(target)
     if src is None or dst is None or src.dimension != dst.dimension:
         return None, refused
