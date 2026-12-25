@@ -783,6 +783,53 @@ def _output_of(spec: Any, chosen: str, result: Any = None, supplied: Any = None)
     return own[0] if len(own) == 1 else ""
 
 
+#: The word the unit table reads as money in no currency named.
+_ANY_CURRENCY = "currency"
+
+
+def _currencies(unit: str) -> set:
+    """The currencies a unit names, by the unit table ("SAR/m3" -> SAR); the
+    generic word is itself, no unit and any other unit name none."""
+    from app.agents.base.formulas import unit_tokens
+    from app.agents.base.formulas.construction_formulas_planning import unit_dimension, unit_key
+
+    token = unit_tokens.read(unit)
+    return {_ANY_CURRENCY if unit_key(n) == _ANY_CURRENCY else n
+            for n in (*token.of, *token.per) if unit_dimension(n) == _ANY_CURRENCY}
+
+
+def _one_currency(sheet: Dict[str, Any], step_id: str, spec: Any) -> str:
+    """The one currency every money quantity the step rests on names, or ""
+    when they name none, more than one, or one of them names none (a bare
+    figure given to an input declared in money, the generic word)."""
+    from app.lib import formula_registry
+
+    named = {c for unit in input_units(sheet, step_id) for c in _currencies(unit)}
+    params = formula_registry.parameters(spec)
+    givens = {g["id"]: g for g in sheet.get("givens") or []}
+    inputs = next((p.get("inputs") or {} for p in sheet.get("plan") or [] if p.get("id") == step_id), {})
+    for name, ref in inputs.items():
+        money = name in params and _currencies(params[name].unit)
+        for item in ref if isinstance(ref, list) else [ref]:
+            held = _fetch(sheet, givens, item)[0] if _pointer(item) else item
+            for _number_read, unit in written_quantities(held) if written_numbers(held) else []:
+                found = _currencies(unit or _unit_beside(inputs, name))
+                named |= found or ({_ANY_CURRENCY} if money else set())
+    return named.pop() if len(named) == 1 and _ANY_CURRENCY not in named else ""
+
+
+def _in_currency(unit: str, code: str) -> str:
+    """``unit`` with the generic word for money written as ``code``."""
+    from app.agents.base.formulas import unit_tokens
+    from app.agents.base.formulas.construction_formulas_planning import unit_key
+
+    if not code or _ANY_CURRENCY not in _currencies(unit):
+        return unit
+    token = unit_tokens.read(unit)
+    of, per = (tuple(code if unit_key(n) == _ANY_CURRENCY else n for n in names) for names in token)
+    return unit_tokens.name(unit_tokens.Token(of, per))
+
+
 def _no_output_error(name: str, output: str, result: Any, supplied: Any = None) -> str:
     """Why a step that ran kept no result, with the outputs the formula did
     return (those a step can keep), so the step can be re-planned with one
@@ -901,6 +948,10 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "") -> Dict[str
         return _end(status="failed", error=(
             f"output {output!r} of {name} is {'a table' if kind == 'table' else 'empty'}: "
             "a step keeps one value (a number, a date, a text or a yes/no)"))
+    # Money whose formula declares no currency of its own is in the one
+    # currency the step's own money quantities name.
+    if _currencies(held["unit"]):
+        held["unit"] = _in_currency(held["unit"], _one_currency(out, step_id, spec))
     done = {"status": "done", "result": held, "inputs": supplied}
     if result.get("method"):
         done["method"] = str(result["method"])
