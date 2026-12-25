@@ -1942,7 +1942,8 @@ def test_a_later_table_that_goes_on_is_added_and_its_page_said(monkeypatch, held
     assert boq_processor._pages_and_rows([{"page": 2, "rows": 1}] * 21).endswith("page 2, 1 row; ...")
 
 
-def test_a_real_pdf_summary_without_a_header_is_not_added(tmp_path):
+@pytest.mark.parametrize("more, total, named", [("403,312.50", 403312.5, True), ("500.00", 403812.5, False)])
+def test_a_real_pdf_summary_without_a_header_is_not_added(tmp_path, more, total, named):
     fitz = pytest.importorskip("fitz")
 
     def page(doc, rows):
@@ -1953,15 +1954,14 @@ def test_a_real_pdf_summary_without_a_header_is_not_added(tmp_path):
                 sheet.draw_rect(box)
                 sheet.insert_text((box.x0 + 3, box.y1 - 8), text, fontsize=8)
 
-    for more, total, named in (("403,312.50", 403312.5, True), ("500.00", 403812.5, False)):
-        doc = fitz.open()
-        page(doc, [_PDF_HEADER, ["1", "Bars", "t", "12.375", "3,500", "43,312.50"], ["2", "Slab", "m3", "120", "3,000", "360,000"]])
-        page(doc, [["1", "Substructure", "sum", "1", more, more]])
-        path = tmp_path / f"bill_{named}.pdf"
-        doc.save(str(path))
-        doc.close()
-        out = _BLOCK._parse_pdf_pages(str(path), {}, float("inf"))
-        assert (out["total_cost"], "tables_not_read" in out) == (total, named)
+    doc = fitz.open()
+    page(doc, [_PDF_HEADER, ["1", "Bars", "t", "12.375", "3,500", "43,312.50"], ["2", "Slab", "m3", "120", "3,000", "360,000"]])
+    page(doc, [["1", "Substructure", "sum", "1", more, more]])
+    path = tmp_path / f"bill_{named}.pdf"
+    doc.save(str(path))
+    doc.close()
+    out = _BLOCK._parse_pdf_pages(str(path), {}, float("inf"))
+    assert (out["total_cost"], "tables_not_read" in out) == (total, named)
 
 
 @pytest.mark.parametrize("amounts, sections, restarts, totals", [
