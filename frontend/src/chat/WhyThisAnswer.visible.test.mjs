@@ -216,7 +216,7 @@ test('a document figure shows its credited tier, page, sentence, and who else ho
     {
       figure: '7 days',
       source: 'general_knowledge',
-      doc_name: 'DD-2023-118.pdf',
+      doc_name: 'Site handbook.pdf',
       page: 2,
       sentence: 'The notice deadline is 7 days.',
     },
@@ -230,7 +230,7 @@ test('a document figure shows its credited tier, page, sentence, and who else ho
   // The chunk's own sentence is shown for each figure.
   assert.match(text, /The commencement deadline is 28 days\./)
   assert.match(text, /The notice deadline is 7 days\./)
-  assert.match(text, /DD-2023-118\.pdf · p\. 2/)
+  assert.match(text, /Site handbook\.pdf · p\. 2/)
   // The other holders are named once each, only for the entry that carries them.
   assert.equal(text.split('Also:').length, 2)
   assert.match(text, /Also: your words; a calculation; Appendix A\.pdf, p\. 4/)
