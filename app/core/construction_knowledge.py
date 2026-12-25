@@ -147,13 +147,43 @@ _FORBIDDEN_STATUS_RES = [
         re.IGNORECASE,
     ),
 ]
+#: "distributed at least 10 working days before", "not less than fourteen (14)
+#: days prior to", "issued 7 days before": the wording in front of the number
+#: is read (``lead``), not required. Of a range, the first number is the least.
 _REVIEW_PERIOD_RE = re.compile(
-    r"(?:distribut|circulat|issu|submit)\w*[^.\n]{0,80}?"
-    r"(?:at\s+least|a\s+minimum\s+of|no\s+less\s+than|minimum\s+of|minimum)\s*"
-    r"(\d+)\s*(calendar|working|business)?\s*days?\s+"
-    r"(?:before|prior\s+to|ahead\s+of)\b",
+    r"\b(?:distribut|circulat|issu|submit|submission|sent|send)\w*(?P<lead>[^.\n]{0,80}?)"
+    r"(?<!\d)\(?(?P<least>\d+)\)?(?:\s*(?:to|-|\u2013)\s*\d+)?\s*"
+    r"(?P<kind>calendar|working|business)?\s*(?P<span>day|week)s?\s+"
+    r"(?:before|prior\s+to|ahead\s+of|in\s+advance\s+of)\b",
     re.IGNORECASE,
 )
+#: Wording that says the number is the least time allowed.
+_LEAST_RE = re.compile(r"\b(?:at\s+least|minimum|not?\s+less\s+than|not?\s+later\s+than|not?\s+fewer\s+than)\b",
+                       re.IGNORECASE)
+#: Wording that makes the number the most, not the least, time allowed.
+_MOST_NOT_LEAST_RE = re.compile(
+    r"(?:\bnot?\s+more\s+than|\bnot?\s+earlier\s+than|\bwithin|\bat\s+most|\bup\s+to|"
+    r"\bmaximum(?:\s+of)?|(?<!not )(?<!no )\bless\s+than)\s*[a-z]*\s*$", re.IGNORECASE)
+
+
+def _review_period_from_text(text: str, is_design_review: bool) -> Optional[Tuple[int, str]]:
+    """The shortest distribution period a procedure states, as
+    ``(days, "calendar" | "working" | "business")``, or None. A number of weeks
+    is that many times seven calendar days; working weeks are not converted,
+    since which days they hold is not stated. A bare "7 days before" counts
+    only in a text about design-document review; elsewhere it may be any
+    notice."""
+    for m in _REVIEW_PERIOD_RE.finditer(text):
+        kind = (m.group("kind") or "calendar").lower()
+        weeks = m.group("span").lower() == "week"
+        if _MOST_NOT_LEAST_RE.search(m.group("lead")) or (weeks and kind != "calendar"):
+            continue
+        if not is_design_review and not _LEAST_RE.search(m.group("lead")):
+            continue
+        return int(m.group("least")) * (7 if weeks else 1), kind
+    return None
+
+
 # "The review statuses are FOR COMMENT, ACCEPTANCE and BUY-OFF": the list a
 # procedure gives of the statuses a design document may carry.
 _ALLOWED_STATUSES_RE = re.compile(
@@ -210,17 +240,16 @@ def design_review_rule_from_text(procedure_text: str) -> Dict[str, Any]:
                     a.lower() for a in allowed
                 ):
                     allowed.append(tok)
-    period = None
-    pm = _REVIEW_PERIOD_RE.search(t)
-    if pm:
-        period = (int(pm.group(1)), (pm.group(2) or "calendar").lower())
     return {"forbidden_statuses": forbidden, "allowed_statuses": allowed,
-            "review_period": period}
+            "review_period": _review_period_from_text(t, is_design_review)}
 
 
 def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None) -> str:
     """
-    Generate a correctly formatted document number.
+    Generate a correctly formatted document number, by the ``document_numbering``
+    templates of the procedures catalogue (the one list of them). A template's
+    year is left out when no year is given; a type the list does not name is
+    numbered with 4 digits.
 
     Examples:
         generate_doc_number("RFI", 42)       -> "RFI-0042"
@@ -228,19 +257,13 @@ def generate_doc_number(doc_type: str, sequence: int, year: Optional[int] = None
         generate_doc_number("VO", 15)        -> "VO-015"
         generate_doc_number("DD", 23)        -> "DD-023"
     """
-    templates = {
-        "RFI": f"RFI-{sequence:04d}",
-        "NCR": f"NCR-{year}-{sequence:03d}" if year else f"NCR-{sequence:03d}",
-        "IR":  f"IR-{sequence:04d}",
-        "VO":  f"VO-{sequence:03d}",
-        "RFM": f"RFM-{sequence:03d}",
-        "JR":  f"JR-{sequence:04d}",
-        "PDN": f"PDN-{year}-{sequence:03d}" if year else f"PDN-{sequence:03d}",
-        "DD":  f"DD-{sequence:03d}",
-        "PR":  f"PR-{sequence:04d}",
-        "WP":  f"WP-{sequence:04d}",
-    }
-    return templates.get(doc_type.upper(), f"{doc_type.upper()}-{sequence:04d}")
+    kind = doc_type.upper()
+    template = _load_db().get("document_numbering", {}).get(kind)
+    if template is None:
+        return f"{kind}-{sequence:04d}"
+    if not year:
+        template = template.replace("{year}-", "")
+    return template.format(sequence, year=year)
 
 def _status_key(word: str) -> str:
     """A status compared the way it is written in any of its forms:

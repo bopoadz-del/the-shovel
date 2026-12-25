@@ -1,3 +1,6 @@
+# Not read by any code or start-up script: changing a value here changes
+# nothing. What runs is set by the environment (.env.example), with hardware
+# recommendations in app/infra/hal.py and the model in app/agents/runtime.py.
 hal_profile: cloud_render
 blocks:
   chat:

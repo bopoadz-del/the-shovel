@@ -12,6 +12,7 @@ from pathlib import Path
 import ezdxf
 import fitz  # PyMuPDF
 import pytest
+import yaml
 
 from app.agents.base import project_files
 from app.blocks import BLOCK_REGISTRY, smart_orchestrator
@@ -23,12 +24,36 @@ from app.blocks.drawing_qto import (
     _revision_from_number_tail,
     _split_dimension_annotations,
 )
+from app.blocks.project_dashboard import ProjectDashboardBlock
 from app.containers.construction import ConstructionContainer
 from app.containers.construction import documents as construction_documents
-from app.core import doc_standing, doc_types, site_vocab, word_match
+from app.core import (
+    construction_knowledge,
+    cross_domain_reasoner,
+    doc_standing,
+    doc_types,
+    site_vocab,
+    upload_limits,
+    word_match,
+    workflow_templates,
+)
 from app.core.cad_formats import DWG_NOT_SUPPORTED
+from app.core.cm_domain_status import panels_to_domain_status
+from app.core.cm_step_aliases import STEP_TO_TARGET
 from app.core.data_transformer import DataTransformer
+from app.core.dependency_graph import (
+    DEFAULT_RULES,
+    DependencyGraph,
+    Domain,
+    ProjectHealthAggregator,
+    SuggestedAction,
+    TriggerCondition,
+    _score_band,
+)
 from app.core.drawing_chunk_classifier import _looks_like_dimension_table
+from app.document_engine.reasoner import DocumentReasoner
+from app.infra.monitoring import MonitoringBlock
+from app.schemas.schedule import ScheduleScope
 
 MM, M, KM, YARDS, DECIMETRES, NO_UNIT = 4, 6, 7, 10, 14, 0
 US_SURVEY_FEET, MILS = 21, 9
@@ -579,3 +604,289 @@ def test_rates_given_reads_or_refuses(rates, read, refused):
     got, reason = construction_documents._rates_given(rates)
     assert got == read
     assert bool(reason) is refused
+
+
+# ── L2-087, L2-104: a failed inspection assumes no prolongation ─────────────
+
+
+@pytest.mark.parametrize("domain, trigger", [
+    (Domain.QUALITY, TriggerCondition.FAILED),
+    (Domain.PROCUREMENT, TriggerCondition.DELAYED),
+    (Domain.SCHEDULE, TriggerCondition.DELAYED),
+])
+def test_no_rule_assumes_prolongation_or_a_claim(domain, trigger):
+    _affected, actions = DependencyGraph().trigger_analysis(domain, trigger)
+    assert SuggestedAction.UPDATE_SCHEDULE in actions
+    assert SuggestedAction.CALCULATE_PROLONGATION_COST not in actions
+    assert SuggestedAction.CREATE_CLAIM not in actions
+
+
+@pytest.mark.parametrize("rule_id", ["R001", "R002", "R004"])
+def test_a_delay_rule_says_not_to_assume_a_claim(rule_id):
+    rule = {r.rule_id: r for r in DEFAULT_RULES}[rule_id]
+    assert "do not assume" in rule.description
+
+
+# ── L2-103, L3-072: the project score ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("statuses, score, status", [
+    # five at 100 and one at 40: 540 / 6 = 90, and a critical domain keeps it from healthy
+    (["healthy"] * 5 + ["critical"], 90.0, "warning"),
+    # 100, 100, 100 and 35 (incident): 335 / 4 = 83.75, shown as 83.8
+    (["healthy"] * 3 + ["incident"], 83.8, "warning"),
+    (["healthy"] * 5 + ["warning"], 95.0, "healthy"),     # 570 / 6; nothing critical
+    (["complete", "in_progress"], 90.0, "healthy"),
+    (["critical", "failed"], 40.0, "critical"),
+])
+def test_a_critical_domain_is_not_averaged_away(statuses, score, status):
+    given = {d: {"status": s} for d, s in zip(Domain, statuses)}
+    health = ProjectHealthAggregator().aggregate(given)
+    assert (health["overall_score"], health["overall_status"]) == (score, status)
+
+
+@pytest.mark.parametrize("score, band", [(80, "healthy"), (79.9, "warning"), (60, "warning"), (59.9, "critical")])
+def test_score_band(score, band):
+    assert _score_band(score) == band
+
+
+# ── L2-068, L3-071: an empty panel says nothing about its domain ────────────
+
+
+@pytest.mark.parametrize("panels, statuses, score", [
+    # cost and schedule are empty: only the document panel speaks, 100 (the average with two 85s was 90)
+    ([{"type": "document_info", "data": {"file": "a.pdf"}}, {"type": "cost_estimate", "data": {}},
+      {"type": "schedule", "data": None}], {"document": "healthy"}, 100.0),
+    # one panel failed, one is empty: 40 alone (with an 85 it was 62.5, a warning)
+    ([{"type": "cost_estimate", "error": "no rates"}, {"type": "procurement", "data": {"procurement_list": []}}],
+     {"cost": "failed"}, 40.0),
+])
+def test_an_empty_panel_leaves_its_domain_out(panels, statuses, score):
+    status = panels_to_domain_status(panels)
+    assert {k: v["status"] for k, v in status.items()} == statuses
+    assert sum(v["count"] for v in status.values()) == 1
+    health = asyncio.run(ProjectDashboardBlock().process({"action": "health_check", "domain_status": status}))
+    assert health["overall_score"] == score
+
+
+@pytest.mark.parametrize("panels, status, high_risk", [
+    ([{"type": "risks", "data": [{"a": 1}, {"a": 2}]}], "healthy", 0),
+    ([{"type": "risks", "data": [{"a": 1}, {"a": 2}, {"a": 3}]}], "warning", 3),
+    ([{"type": "risks", "data": [{"a": 1}] * 7, "error": "page 4 not read"}], "warning", 0),
+    ([], None, None),
+])
+def test_a_risk_panel_keeps_its_reading(panels, status, high_risk):
+    entry = panels_to_domain_status(panels).get("risk")
+    assert (entry and entry["status"]) == status
+    assert (entry and entry["high_risk"]) == high_risk
+
+
+# ── L2-067, L2-066: one table of tools, one table of what a step runs ───────
+
+
+@pytest.mark.parametrize("domain", list(cross_domain_reasoner._DOMAIN_TOOLS))
+def test_every_suggested_tool_is_one_the_platform_runs(domain):
+    actions = asyncio.run(ConstructionContainer().route("__list__", None, {}))["known_actions"]
+    runs = set(actions) | set(BLOCK_REGISTRY) | {"search_project_documents"}
+    tools = cross_domain_reasoner._DOMAIN_TOOLS[domain]
+    assert tools and [t for t in tools if t not in runs] == []
+
+
+@pytest.mark.parametrize("message, after, tool", [
+    ("Why is the cost overrun so high", "progress_tracker", "cost_estimate"),
+    ("Show the risk register entries that are open", "parse_primavera_schedule", "risk_register_auto_populate"),
+])
+def test_both_readers_suggest_from_the_one_table(message, after, tool):
+    reasoner = cross_domain_reasoner.CrossDomainReasoner()
+    assert tool in reasoner.analyze_turn(message)["suggested_tools"]
+    assert tool in reasoner.intent_detector.suggest_follow_up_tools(after, message)
+    assert reasoner.intent_detector.suggest_follow_up_tools("no_such_tool", message) == []
+
+
+@pytest.mark.parametrize("step", [workflow_templates.STEP_COST_VARIANCE, workflow_templates.STEP_COST_LOAD])
+def test_what_a_step_runs_is_written_in_one_place(step):
+    source = Path(workflow_templates.__file__).read_text(encoding="utf-8")
+    line = next(ln for ln in source.splitlines() if ln.startswith("STEP_") and f'"{step}"' in ln)
+    assert "#" not in line                       # no second, differing tool name beside the step
+    assert STEP_TO_TARGET[step][1] in ("evm_calculate", "estimate_costs")
+
+
+# ── L2-073: the claim workflow is refused in one way ────────────────────────
+
+
+@pytest.mark.parametrize("message, matched", [
+    ("what is the prolongation", False),
+    ("the prolongation and the extension of time", False),
+    ("Build the delay claim: prolongation and extension of time", True),
+])
+def test_the_claim_workflow_is_offered_only_when_a_claim_is_asked_for(message, matched):
+    reasoner = cross_domain_reasoner.CrossDomainReasoner()
+    assert (reasoner.analyze_turn(message)["matched_template"] == "delay_to_claim") is matched
+    assert ("Delay" in reasoner.inject_prompt("", message).split("[Cross-Domain Context]")[0]) is matched
+    assert (reasoner.template_matcher.best_match(message) == "delay_to_claim") is matched
+    assert cross_domain_reasoner._claim_workflow_refused("delay_to_claim", message) is not matched
+    assert cross_domain_reasoner._claim_workflow_refused("monthly_progress", message) is False
+
+
+# ── L2-077: a project with no type is given none ────────────────────────────
+
+
+@pytest.mark.parametrize("params, words", [
+    ({}, "Set up a new project:"),
+    ({"project_type": None}, "Set up a new project:"),
+    ({"project_type": "hospital"}, "Set up a new hospital project:"),
+])
+def test_a_new_project_takes_only_the_type_it_is_given(params, words):
+    plan = workflow_templates.WorkflowTemplateLibrary().get("new_project_setup").build_plan(params)
+    assert plan.understanding.startswith(words)
+    assert "data" not in " ".join(s.description for s in plan.steps).lower()
+    assert ScheduleScope().project_type == ""
+
+
+# ── L2-088: no threshold that nothing applies ───────────────────────────────
+
+
+@pytest.mark.parametrize("setting", ["variance_threshold_days", "risk_score_threshold"])
+def test_the_dashboard_offers_no_setting_it_does_not_apply(setting):
+    assert setting not in ProjectDashboardBlock().config
+
+
+# ── L2-089: the two unread files say so ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("name", ["cloud", "edge"])
+def test_an_unread_configuration_file_says_it_is_not_read(name):
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "config" / f"{name}.yaml").read_text(encoding="utf-8").startswith("# Not read by any code")
+    readers = [p for p in (root / "app").rglob("*.py") if f"{name}.yaml" in p.read_text(encoding="utf-8")]
+    assert readers == []
+
+
+# ── L2-090, L2-091, L2-106: the document engine ─────────────────────────────
+
+_ENGINE = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "app/document_engine/config.yaml").read_text(encoding="utf-8")
+)["document_engine"]
+
+
+@pytest.mark.parametrize("text, leads", [
+    ("The chiller shall be quiet.", {}),                                      # none stated: none given
+    ("The transformer delivery is 95 days.", {"Transformer": 95}),
+    ("The generator lead time is 6 weeks.", {"Generator": 42}),               # 6 x 7 days
+])
+def test_a_lead_time_is_read_from_the_document_only(text, leads):
+    specs = DocumentReasoner(_ENGINE)._extract_equipment_specs(text)
+    assert {s["equipment"]: s["lead_time_days"] for s in specs} == leads
+    assert [k for k, v in _ENGINE["ontology"].items() if "lead_time" in v] == []
+
+
+@pytest.mark.parametrize("days", [30, 55])
+def test_a_deployment_may_state_a_lead_time_of_its_own(days):
+    own = {**_ENGINE, "ontology": {"crane": {"type": "equipment", "lead_time": days}}}
+    assert DocumentReasoner(own)._extract_equipment_specs("Nothing here.") == [
+        {"equipment": "Crane", "lead_time_days": days, "source": "ontology_default"}]
+
+
+@pytest.mark.parametrize("text, category, heading", [
+    ("Doors shall have badge readers.", "security", "Design & Engineering"),
+    ("CCTV shall cover the gate.", "security", "Design & Engineering"),
+    ("The site shall be left tidy with its fences.", "general", "Design & Engineering"),   # "it" inside "site", "with"
+    ("IT rooms shall be locked.", "it", "IT Infrastructure"),
+    ("A load of 40kW shall be allowed.", "electrical", "MEP Systems"),
+    ("The drawings shall be updated.", "general", "Design & Engineering"),                 # "date" inside "updated"
+])
+def test_a_requirement_goes_under_a_heading_that_holds_it(text, category, heading):
+    reasoner = DocumentReasoner(_ENGINE)
+    assert reasoner._categorize_requirement(text) == category
+    assert _ENGINE["wbs_dictionary"][reasoner._wbs_code_for_category(category)] == heading
+    assert not [n for n in _ENGINE["wbs_dictionary"].values() if any(ch.isdigit() for ch in n)]
+
+
+@pytest.mark.parametrize("limit, tight", [("5", True), ("4.5", True), ("5.5", False)])
+def test_a_tight_limit_is_five_percent_or_less(limit, tight):
+    risks = DocumentReasoner(_ENGINE)._identify_risks("", [{"operator": "<", "value": limit, "unit": "%"}], [])
+    assert bool([r for r in risks if r["type"] == "tight_constraint"]) is tight
+
+
+# ── L2-105: the reliability score by its stated weights ─────────────────────
+
+
+@pytest.mark.parametrize("errors, uptime, latency, score", [
+    # half the calls failed, always up, 200 ms: 0.5 x 50 + 80 x 0.3 + 1 x 20 = 69
+    ([1, 0], [1, 1], [200, 200], 69.0),
+    # no error, up one time in four, 1000 ms: 50 + 0 + 0.25 x 20 = 55
+    ([0, 0, 0, 0], [1, 0, 0, 0], [1000], 55.0),
+])
+def test_reliability_is_weighed_as_stated(errors, uptime, latency, score):
+    monitor = MonitoringBlock(None, {})
+    provider = next(iter(monitor.providers))
+    monitor.error_history[provider].extend(errors)
+    monitor.uptime_history[provider].extend(uptime)
+    monitor.latency_history[provider].extend(latency)
+    asyncio.run(monitor._calculate_reliability(provider))
+    assert monitor.reliability_scores[provider] == score
+
+
+# ── L3-035: the review period, in the wordings a procedure uses ─────────────
+
+
+@pytest.mark.parametrize("sentence, period", [
+    ("The design package shall be distributed not less than 9 days before the workshop.", (9, "calendar")),
+    ("Design packages are distributed 12 working days before the review.", (12, "working")),
+    ("The design package is issued a minimum of fourteen (14) days prior to the review.", (14, "calendar")),
+    ("Design drawings are circulated 10 to 15 days ahead of the review.", (10, "calendar")),
+    ("Design drawings are submitted two reviewers at a time, 3 weeks before the review.", (21, "calendar")),
+    ("The design package is sent to 4 reviewers 6 business days before the review.", (6, "business")),
+    ("The design package shall be distributed not later than 5 days before the review.", (5, "calendar")),
+    ("The package shall be distributed at least 7 days before the meeting.", (7, "calendar")),
+    # the most time allowed is not the least
+    ("The design package shall be issued not more than 20 days before the review.", None),
+    ("The design package is issued within 8 days before the review.", None),
+    ("The design package is issued 2 working weeks before the review.", None),
+    # not a review: a bare notice elsewhere is not the review period
+    ("The permit is submitted 3 days before the pour.", None),
+    ("Design comments are closed after 6 days.", None),
+])
+def test_the_review_period_is_read_however_it_is_worded(sentence, period):
+    assert construction_knowledge.design_review_rule_from_text(sentence)["review_period"] == period
+    assert construction_knowledge._review_period_from_text(sentence, "esign" in sentence) == period
+
+
+@pytest.mark.parametrize("sent, meets", [("2031-03-01", True), ("2031-03-04", False)])
+def test_the_timeline_check_uses_the_period_read(sent, meets):
+    # to 11 March: 10 days from the 1st, 7 from the 4th; the procedure asks 9
+    ok, _why = construction_knowledge.check_review_timeline(
+        sent, "2031-03-11", "Design packages are distributed not less than 9 days before the workshop.")
+    assert ok is meets
+
+
+# ── L3-044: one list of document numbers ────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind, sequence, year, number", [
+    ("WP", 7, None, "WP-0007"),
+    ("wp", 118, None, "WP-0118"),
+    ("NCR", 4, 2031, "NCR-2031-004"),
+    ("NCR", 4, None, "NCR-004"),
+    ("RFM", 21, None, "RFM-021"),
+    ("{X}", 3, None, "{X}-0003"),
+])
+def test_a_document_number_comes_from_the_catalogue_list(kind, sequence, year, number):
+    assert construction_knowledge.generate_doc_number(kind, sequence, year) == number
+
+
+@pytest.mark.parametrize("template, number", [("WP-{:02d}", "WP-05"), ("WP/{:05d}", "WP/00005")])
+def test_the_catalogue_list_is_the_only_one(monkeypatch, template, number):
+    monkeypatch.setattr(construction_knowledge, "_procedures_db", {"document_numbering": {"WP": template}})
+    assert construction_knowledge.generate_doc_number("WP", 5) == number
+
+
+# ── L2-095: a file over the cap is refused until the cap is raised ──────────
+
+
+@pytest.mark.parametrize("megabytes", [300, 512])
+def test_the_document_cap_is_raised_by_its_setting(monkeypatch, megabytes):
+    monkeypatch.delenv("MAX_DOC_UPLOAD_SIZE", raising=False)
+    assert upload_limits.max_document_bytes() == 50 * 1024 * 1024
+    monkeypatch.setenv("MAX_DOC_UPLOAD_SIZE", str(megabytes * 1024 * 1024))
+    assert upload_limits.max_document_bytes() == megabytes * 1024 * 1024

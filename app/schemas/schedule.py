@@ -31,7 +31,7 @@ from app.schemas.cpm import (
 class ScheduleScope(BaseModel):
     """Scope extracted from a source document / brief."""
 
-    project_type: str = "data_center"
+    project_type: str = ""
     summary: str = ""
     requirements: List[str] = Field(default_factory=list)
     constraints: List[str] = Field(default_factory=list)

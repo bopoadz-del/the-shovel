@@ -19,78 +19,78 @@ from app.schemas.execution_plan import ExecutionPlan, PlanStep
 
 # ── Typed step vocabulary (shared across all templates) ─────────────────────
 # These are the step types PlanExecutor must support for multi-domain workflows.
-# Each step type maps to a block or container action.
+# What each step runs is held in one place: app.core.cm_step_aliases.STEP_TO_TARGET.
 
-STEP_EXTRACT_DOCUMENT = "extract_document"          # document_engine
-STEP_BUILD_WBS = "build_wbs"                        # ConstructionContainer.generate_wbs
-STEP_EXTRACT_BOQ = "extract_boq"                    # boq_processor
-STEP_COST_LOAD = "cost_load"                        # schedule_bridge + pm_excel
-STEP_EXTRACT_RISKS = "extract_risks"                # document_engine risk extraction
-STEP_POPULATE_RISK_REGISTER = "populate_risk_register"  # risk_register_auto_populate
-STEP_UPDATE_RISK_REGISTER = "update_risk_register"   # risk register maintenance
-STEP_EXTRACT_EQUIPMENT_LIST = "extract_equipment_list"  # document_engine
-STEP_PROCUREMENT_PLAN = "procurement_plan"          # procurement_list_generator
-STEP_EXTRACT_CLAUSES = "extract_clauses"            # contract analysis
-STEP_OBLIGATION_REGISTER = "obligation_register"    # process_contract
-STEP_PROGRESS_TRACKER = "progress_tracker"          # progress_tracker
-STEP_FLOAT_ANALYSIS = "float_analysis"              # parse_primavera_schedule
-STEP_RECOVERY_OPTIONS = "recovery_options"          # schedule risk analysis
-STEP_EARNED_VALUE = "earned_value"                  # cost analysis
-STEP_COST_VARIANCE = "cost_variance"                # sympy_reason
-STEP_INSPECTION_SUMMARY = "inspection_summary"      # qa_qc_inspection
-STEP_DEFECT_TRENDS = "defect_trends"                # quality trending
-STEP_SAFETY_SUMMARY = "safety_summary"              # safety_compliance_audit
-STEP_INCIDENT_SUMMARY = "incident_summary"          # safety incidents
-STEP_PAYMENT_CERT = "payment_cert"                  # payment_certificate
-STEP_CASH_FLOW_UPDATE = "cash_flow_update"          # cash_flow_forecast
-STEP_TIME_IMPACT_ANALYSIS = "time_impact_analysis"  # forensic_delay_analysis
-STEP_COST_IMPACT_QUANTIFICATION = "cost_impact"     # cost loading
-STEP_ENTITLEMENT_CHECK = "entitlement_check"        # contract clause check
-STEP_CLAUSE_REFERENCE = "clause_reference"          # process_contract
-STEP_DELAY_ANALYSIS = "delay_analysis"              # forensic_delay_analysis
-STEP_CRITICAL_PATH_IMPACT = "critical_path_impact"  # CPM analysis
-STEP_PROLONGATION_COST = "prolongation_cost"        # claims_builder
-STEP_EOT_ENTITLEMENT = "eot_entitlement"            # contract analysis
-STEP_CLAIM_STRENGTH = "claim_strength"              # claims_builder
-STEP_COUNTER_ARGUMENTS = "counter_arguments"        # claims_builder
-STEP_DEFECT_REGISTER = "defect_register"            # qa_qc_inspection
-STEP_SEVERITY_SCORING = "severity_scoring"          # quality scoring
-STEP_HOLD_POINT = "hold_point"                      # schedule hold
-STEP_REWORK_COST = "rework_cost"                    # cost estimation
-STEP_NCR_ISSUE = "ncr_issue"                        # non-conformance
-STEP_RECTIFICATION_TRACK = "rectification_track"    # defect tracking
-STEP_CLOSE_OUT = "close_out"                        # handover close
-STEP_SPEC_ANALYZE = "spec_analyze"                  # spec_analyzer
-STEP_SUBMITTAL_LOG = "submittal_log"                # submittal_log_generator
-STEP_APPROVAL_TRACKING = "approval_tracking"        # submittal tracking
-STEP_PO_TRIGGER = "po_trigger"                      # procurement_optimizer
-STEP_LINK_PROCUREMENT = "link_procurement"          # schedule lead_time injection
-STEP_INCOMING_INSPECTION_TRIGGER = "incoming_inspection"  # qa_qc_inspection
-STEP_INCIDENT_REPORT = "incident_report"            # safety reporting
-STEP_ROOT_CAUSE = "root_cause"                      # safety analysis
-STEP_STOP_WORK_ORDER = "stop_work_order"            # safety hold
-STEP_MITIGATION_PLAN = "mitigation_plan"            # risk planning
-STEP_LESSONS_LEARNED = "lessons_learned"            # knowledge capture
-STEP_TEST_RESULTS = "test_results"                  # commissioning results
-STEP_DEFICIENCY_TRACKING = "deficiency_tracking"    # commissioning issues
-STEP_PC_CERT = "pc_cert"                            # practical completion
-STEP_OM_MANUAL = "om_manual"                        # om_manual_generator
-STEP_TRAINING_PLAN = "training_plan"                # training requirements
-STEP_WARRANTY_REGISTER = "warranty_register"        # warranty_maintenance_schedule
-STEP_BIM_ANALYSIS = "bim_analysis"                  # bim_analysis
-STEP_CLASH_DETECTION = "clash_detection"            # bim_clash_detection
-STEP_QTO_EXTRACTION = "qto_extraction"              # bim_extractor
-STEP_WBS_FROM_BIM = "wbs_from_bim"                  # schedule from BIM
-STEP_BOQ_RECONCILE = "boq_reconcile"                # BOQ vs model
-STEP_COORDINATION_RISKS = "coordination_risks"      # BIM risk identification
-STEP_RFI_GENERATION = "rfi_generation"              # rfi_generator
-STEP_CARBON_CALC = "carbon_calc"                    # carbon_footprint_calculator
-STEP_CARBON_COST_PREMIUM = "carbon_cost_premium"    # cost analysis
-STEP_SUSTAINABLE_ALTERNATIVES = "sustainable_alternatives"  # procurement
-STEP_REGULATORY_COMPLIANCE = "regulatory_compliance"  # risk
-STEP_ESG_REPORT = "esg_report"                      # esg_sustainability_report
-STEP_RENDER_ARTIFACT = "render_artifact"            # materialize output
-STEP_DELIVER = "deliver"                            # final delivery step
+STEP_EXTRACT_DOCUMENT = "extract_document"
+STEP_BUILD_WBS = "build_wbs"
+STEP_EXTRACT_BOQ = "extract_boq"
+STEP_COST_LOAD = "cost_load"
+STEP_EXTRACT_RISKS = "extract_risks"
+STEP_POPULATE_RISK_REGISTER = "populate_risk_register"
+STEP_UPDATE_RISK_REGISTER = "update_risk_register"
+STEP_EXTRACT_EQUIPMENT_LIST = "extract_equipment_list"
+STEP_PROCUREMENT_PLAN = "procurement_plan"
+STEP_EXTRACT_CLAUSES = "extract_clauses"
+STEP_OBLIGATION_REGISTER = "obligation_register"
+STEP_PROGRESS_TRACKER = "progress_tracker"
+STEP_FLOAT_ANALYSIS = "float_analysis"
+STEP_RECOVERY_OPTIONS = "recovery_options"
+STEP_EARNED_VALUE = "earned_value"
+STEP_COST_VARIANCE = "cost_variance"
+STEP_INSPECTION_SUMMARY = "inspection_summary"
+STEP_DEFECT_TRENDS = "defect_trends"
+STEP_SAFETY_SUMMARY = "safety_summary"
+STEP_INCIDENT_SUMMARY = "incident_summary"
+STEP_PAYMENT_CERT = "payment_cert"
+STEP_CASH_FLOW_UPDATE = "cash_flow_update"
+STEP_TIME_IMPACT_ANALYSIS = "time_impact_analysis"
+STEP_COST_IMPACT_QUANTIFICATION = "cost_impact"
+STEP_ENTITLEMENT_CHECK = "entitlement_check"
+STEP_CLAUSE_REFERENCE = "clause_reference"
+STEP_DELAY_ANALYSIS = "delay_analysis"
+STEP_CRITICAL_PATH_IMPACT = "critical_path_impact"
+STEP_PROLONGATION_COST = "prolongation_cost"
+STEP_EOT_ENTITLEMENT = "eot_entitlement"
+STEP_CLAIM_STRENGTH = "claim_strength"
+STEP_COUNTER_ARGUMENTS = "counter_arguments"
+STEP_DEFECT_REGISTER = "defect_register"
+STEP_SEVERITY_SCORING = "severity_scoring"
+STEP_HOLD_POINT = "hold_point"
+STEP_REWORK_COST = "rework_cost"
+STEP_NCR_ISSUE = "ncr_issue"
+STEP_RECTIFICATION_TRACK = "rectification_track"
+STEP_CLOSE_OUT = "close_out"
+STEP_SPEC_ANALYZE = "spec_analyze"
+STEP_SUBMITTAL_LOG = "submittal_log"
+STEP_APPROVAL_TRACKING = "approval_tracking"
+STEP_PO_TRIGGER = "po_trigger"
+STEP_LINK_PROCUREMENT = "link_procurement"
+STEP_INCOMING_INSPECTION_TRIGGER = "incoming_inspection"
+STEP_INCIDENT_REPORT = "incident_report"
+STEP_ROOT_CAUSE = "root_cause"
+STEP_STOP_WORK_ORDER = "stop_work_order"
+STEP_MITIGATION_PLAN = "mitigation_plan"
+STEP_LESSONS_LEARNED = "lessons_learned"
+STEP_TEST_RESULTS = "test_results"
+STEP_DEFICIENCY_TRACKING = "deficiency_tracking"
+STEP_PC_CERT = "pc_cert"
+STEP_OM_MANUAL = "om_manual"
+STEP_TRAINING_PLAN = "training_plan"
+STEP_WARRANTY_REGISTER = "warranty_register"
+STEP_BIM_ANALYSIS = "bim_analysis"
+STEP_CLASH_DETECTION = "clash_detection"
+STEP_QTO_EXTRACTION = "qto_extraction"
+STEP_WBS_FROM_BIM = "wbs_from_bim"
+STEP_BOQ_RECONCILE = "boq_reconcile"
+STEP_COORDINATION_RISKS = "coordination_risks"
+STEP_RFI_GENERATION = "rfi_generation"
+STEP_CARBON_CALC = "carbon_calc"
+STEP_CARBON_COST_PREMIUM = "carbon_cost_premium"
+STEP_SUSTAINABLE_ALTERNATIVES = "sustainable_alternatives"
+STEP_REGULATORY_COMPLIANCE = "regulatory_compliance"
+STEP_ESG_REPORT = "esg_report"
+STEP_RENDER_ARTIFACT = "render_artifact"
+STEP_DELIVER = "deliver"
 
 
 class WorkflowTemplate:
@@ -118,15 +118,17 @@ class WorkflowTemplate:
 
 def _build_new_project_setup(params: Dict[str, Any]) -> ExecutionPlan:
     """Template A: New Project Setup."""
-    project_type = params.get("project_type", "data_center")
+    # The type is the user's to give; with none, the plan names none.
+    project_type = str(params.get("project_type") or "").strip()
+    project = f"{project_type} project" if project_type else "project"
     understanding = (
-        f"Set up a new {project_type} project: extract scope from BOD/RFP, "
+        f"Set up a new {project}: extract scope from BOD/RFP, "
         "generate WBS, build cost estimate, populate risk register, "
         "and create procurement plan."
     )
     steps = [
         PlanStep(type=STEP_EXTRACT_DOCUMENT, description="Extract scope, milestones, lead times, risks from BOD/RFP"),
-        PlanStep(type=STEP_BUILD_WBS, description=f"Generate WBS for {project_type} with extracted milestones and lead times"),
+        PlanStep(type=STEP_BUILD_WBS, description=f"Generate WBS for the {project} with extracted milestones and lead times"),
         PlanStep(type=STEP_EXTRACT_BOQ, description="Extract BOQ from documents for cost loading"),
         PlanStep(type=STEP_COST_LOAD, description="Build cost-loaded schedule from WBS + BOQ"),
         PlanStep(type=STEP_EXTRACT_RISKS, description="Extract risks from documents"),

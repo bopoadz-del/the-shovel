@@ -147,9 +147,10 @@ def typed_upload_name(name: str, fileobj) -> str:
 
 
 # 50 MB. Deliberately NOT 10 MB: this platform's real inputs are drawing sets
-# and BIM models. The pilot corpus contains a 345 MB PDF, so operators loading
-# real project documents must raise MAX_DOC_UPLOAD_SIZE (and the reverse proxy's
-# client_max_body_size) rather than discovering the cap as a failed upload.
+# and BIM models. A scanned drawing set can be larger than this cap, and than
+# the admin knowledge cap below; a larger file is refused until the operator
+# raises MAX_DOC_UPLOAD_SIZE (or ADMIN_KNOWLEDGE_MAX_UPLOAD_MB) and the reverse
+# proxy's client_max_body_size.
 _DEFAULT_MAX_UPLOAD = 50 * 1024 * 1024
 
 

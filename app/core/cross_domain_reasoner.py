@@ -386,6 +386,34 @@ _POST_TOOL_DOMAIN_TRIGGERS: Dict[str, List[Domain]] = {
 }
 
 
+#: The tools that serve each domain, by names the platform runs. One table for
+#: both readers: the tools suggested for a message and the ones that may follow
+#: a tool that has run.
+_DOMAIN_TOOLS: Dict[Domain, List[str]] = {
+    Domain.SCHEDULE: ["generate_wbs", "parse_primavera_schedule", "progress_tracker"],
+    Domain.COST: ["boq_processor", "cash_flow_forecast", "cost_estimate"],
+    Domain.QUALITY: ["qa_qc_inspection"],
+    Domain.SAFETY: ["safety_compliance_audit"],
+    Domain.PROCUREMENT: ["procurement_list_generator"],
+    Domain.CONTRACT: ["process_contract", "claims_builder"],
+    Domain.DOCUMENT: ["cde_post_rfi", "search_project_documents"],
+    Domain.RISK: ["risk_register_auto_populate"],
+    Domain.COMMISSIONING: ["commissioning_checklist"],
+    Domain.HANDOVER: ["om_manual_generator", "warranty_maintenance_schedule"],
+    Domain.BIM: ["bim_analysis"],
+    Domain.RESOURCE: ["resource_histogram"],
+}
+
+
+def _claim_workflow_refused(template_id: Optional[str], user_message: str) -> bool:
+    """True when the best match is the delay-to-claim workflow and the message
+    does not ask for a claim: a reported slip, or a question about a delay
+    term, is not one."""
+    from app.core.delay_advice import DelayKind, classify_delay
+
+    return template_id == "delay_to_claim" and classify_delay(user_message) != DelayKind.CLAIM
+
+
 class TemplateMatcher:
     """Match user messages to multi-domain workflow templates."""
 
@@ -443,11 +471,13 @@ class TemplateMatcher:
     def best_match(
         self, user_message: str, threshold: float = TEMPLATE_MATCH_FLOOR
     ) -> Optional[str]:
-        """Return the best matching template ID, or None if below threshold."""
+        """Return the best matching template ID, or None if it is below the
+        threshold or is a claim workflow nobody asked for."""
         matches = self.match(user_message)
-        if matches and matches[0][1] >= threshold:
-            return matches[0][0]
-        return None
+        if not matches or matches[0][1] < threshold:
+            return None
+        best = matches[0][0]
+        return None if _claim_workflow_refused(best, user_message) else best
 
     def get_matched_template(
         self, user_message: str, threshold: float = TEMPLATE_MATCH_FLOOR
@@ -574,25 +604,9 @@ class CrossDomainIntentDetector:
         if not triggered_domains:
             return []
 
-        # Map domains to common tool names
-        domain_tools: Dict[Domain, List[str]] = {
-            Domain.SCHEDULE: ["generate_wbs", "parse_primavera_schedule", "progress_tracker"],
-            Domain.COST: ["boq_processor", "cash_flow_forecast", "cost_estimate"],
-            Domain.QUALITY: ["qa_qc_inspection"],
-            Domain.SAFETY: ["safety_compliance_audit"],
-            Domain.PROCUREMENT: ["procurement_list_generator"],
-            Domain.CONTRACT: ["process_contract", "claims_builder"],
-            Domain.DOCUMENT: ["cde_post_rfi", "search_project_documents"],
-            Domain.RISK: ["risk_register"],
-            Domain.COMMISSIONING: ["commissioning_checklist"],
-            Domain.HANDOVER: ["handover_checklist"],
-            Domain.BIM: ["bim_analysis"],
-            Domain.RESOURCE: ["resource_histogram"],
-        }
-
         suggestions: List[str] = []
         for domain in triggered_domains:
-            suggestions.extend(domain_tools.get(domain, []))
+            suggestions.extend(_DOMAIN_TOOLS.get(domain, []))
         from app.core.delay_advice import claims_builder_permitted
 
         if not claims_builder_permitted(user_message):
@@ -811,7 +825,7 @@ class CrossDomainReasoner:
         itself. That works exactly until a second consumer trusts the field.
         The gate belongs in the funnel, not in whichever caller remembers it.
         """
-        from app.core.delay_advice import DelayKind, classify_delay, claims_builder_permitted
+        from app.core.delay_advice import claims_builder_permitted
 
         template_scores = self.template_matcher.match(user_message)
         best_score = template_scores[0][1] if template_scores else 0.0
@@ -820,9 +834,7 @@ class CrossDomainReasoner:
             if template_scores and best_score >= TEMPLATE_MATCH_FLOOR
             else None
         )
-        kind = classify_delay(user_message)
-        # A reported slip is not a delay-to-claim workflow.
-        if best_template == "delay_to_claim" and kind != DelayKind.CLAIM:
+        if _claim_workflow_refused(best_template, user_message):
             best_template = None
 
         source_domains, additional_domains = self.intent_detector.detect_domains(
@@ -845,29 +857,15 @@ class CrossDomainReasoner:
             _bump_template_match(outcome, best_score, user_message)
 
         # Build suggested tools from additional domains
-        domain_tools = {
-            Domain.SCHEDULE: ["generate_wbs", "parse_primavera_schedule"],
-            Domain.COST: ["boq_processor", "cash_flow_forecast"],
-            Domain.QUALITY: ["qa_qc_inspection"],
-            Domain.SAFETY: ["safety_compliance_audit"],
-            Domain.PROCUREMENT: ["procurement_list_generator"],
-            Domain.CONTRACT: ["process_contract", "claims_builder"],
-            Domain.RISK: ["risk_register"],
-            Domain.BIM: ["bim_analysis"],
-            Domain.COMMISSIONING: ["commissioning_checklist"],
-            Domain.HANDOVER: ["handover_checklist"],
-            Domain.DOCUMENT: ["cde_post_rfi", "search_project_documents"],
-            Domain.RESOURCE: ["resource_histogram"],
-        }
         # Tools for the domain the message is ABOUT come first, then tools for
         # the domains it implicates. Drawing only from the implicated set meant
         # a procurement question never suggested the procurement tool — the
         # source domain is the one most likely to have the right tool.
         suggested_tools: List[str] = []
         for domain in sorted(source_domains, key=lambda d: d.value):
-            suggested_tools.extend(domain_tools.get(domain, []))
+            suggested_tools.extend(_DOMAIN_TOOLS.get(domain, []))
         for domain in sorted(additional_domains, key=lambda d: d.value):
-            suggested_tools.extend(domain_tools.get(domain, []))
+            suggested_tools.extend(_DOMAIN_TOOLS.get(domain, []))
         suggested_tools = list(dict.fromkeys(suggested_tools))[:6]
         if not claims_builder_permitted(user_message):
             suggested_tools = [t for t in suggested_tools if t != "claims_builder"]
