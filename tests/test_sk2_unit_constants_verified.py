@@ -60,19 +60,19 @@ _AREA = {"m2": M ** 2, "mm2": MM ** 2, "cm2": CM ** 2, "km2": KM ** 2,
 _VOLUME = {"m3": M ** 3, "mm3": MM ** 3, "cm3": CM ** 3, "l": DM ** 3,
            "in3": INCH ** 3, "ft3": FT ** 3, "yd3": YD ** 3}
 _FORCE = {"n": N, "kn": 1e3 * N, "mn": 1e6 * N, "kgf": KGF, "tf": 1000 * KGF,
-          "lbf": LBF, "kip": 1000 * LBF}
+          "lbf": LBF, "kip": 1000 * LBF, "millinewton": 1e-3 * N}
 _PRESSURE = {
     "kpa": 1.0, "pa": PA_IN_KPA, "n/m2": _pressure(N, M ** 2), "kn/m2": _pressure(1e3, M ** 2),
     "mpa": 1e6 * PA_IN_KPA, "n/mm2": _pressure(N, MM ** 2), "mn/m2": _pressure(1e6, M ** 2),
     "gpa": 1e9 * PA_IN_KPA, "kn/mm2": _pressure(1e3, MM ** 2),
-    "bar": 1e5 * PA_IN_KPA, "mbar": 1e2 * PA_IN_KPA, "atm": 101325 * PA_IN_KPA,
+    "millipascal": 1e-3 * PA_IN_KPA, "bar": 1e5 * PA_IN_KPA, "mbar": 1e2 * PA_IN_KPA, "atm": 101325 * PA_IN_KPA,
     "kg/cm2": _pressure(KGF, CM ** 2), "kgf/cm2": _pressure(KGF, CM ** 2),
     "ksc": _pressure(KGF, CM ** 2), "t/m2": _pressure(1000 * KGF, M ** 2),
     "psi": _pressure(LBF, INCH ** 2), "lb/in2": _pressure(LBF, INCH ** 2),
     "psf": _pressure(LBF, FT ** 2), "lb/ft2": _pressure(LBF, FT ** 2),
     "ksi": _pressure(1000 * LBF, INCH ** 2), "kip/in2": _pressure(1000 * LBF, INCH ** 2),
 }
-_MASS = {"kg": KG, "g": 1e-3 * KG, "t": 1e3 * KG, "lb": LB}
+_MASS = {"kg": KG, "g": 1e-3 * KG, "mg": 1e-6 * KG, "megagram": 1e3 * KG, "t": 1e3 * KG, "lb": LB}
 _TIME = {"h": HOUR, "s": HOUR / 3600, "min": HOUR / 60, "d": 24 * HOUR, "wk": 7 * 24 * HOUR}
 _CALENDAR = {"month": 1.0, "year": 12.0}
 _ANGLE = {"deg": 1.0, "rad": 180 / math.pi}
@@ -87,7 +87,7 @@ _SAME_AS = {
     "sqm": "m2", "hectare": "ha", "hectares": "ha", "sqft": "ft2", "sf": "ft2", "acres": "acre",
     "cum": "m3", "cc": "cm3", "lit": "l", "litre": "l", "liter": "l", "litres": "l", "liters": "l",
     "cuft": "ft3", "cf": "ft3", "cuyd": "yd3", "kips": "kip",
-    "tonne": "t", "tonnes": "t", "lbs": "lb",
+    "tonne": "t", "tonnes": "t", "lbs": "lb", "milligram": "mg",
     "hr": "h", "hrs": "h", "hour": "h", "hours": "h",
     "sec": "s", "second": "s", "seconds": "s", "mins": "min", "minute": "min", "minutes": "min",
     "day": "d", "days": "d", "calendar day": "d", "calendar days": "d",
