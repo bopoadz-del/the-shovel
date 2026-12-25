@@ -5,9 +5,6 @@ import asyncio
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    not __import__("os").environ.get("CEREBRUM_DOMAIN_KITS"), reason="requires CEREBRUM_DOMAIN_KITS=construction")
-
 
 def _xer(tasks, links=(), hours="10", recalc="", labour=()):
     """``tasks``: code, hours, float hours or "". One calendar of ``hours``."""
@@ -83,12 +80,21 @@ def test_the_status_date_is_the_files_or_nothing(tmp_path, recalc, stated):
     assert project["data_date"] == stated and project["planned_start"] == "2041-02-01"
 
 
-def _container(tmp_path, text, action, **params):
+def _box():
+    """The container with the real programme reader in hand, so it is there
+    whether or not the kit that registers it is switched on."""
+    from app.blocks.primavera_parser import PrimaveraParserBlock
     from app.containers.construction import ConstructionContainer
 
+    box = ConstructionContainer()
+    box._get_primavera_parser_block = PrimaveraParserBlock
+    return box
+
+
+def _container(tmp_path, text, action, **params):
     path = tmp_path / "p.xer"
     path.write_text(text, encoding="cp1252")
-    box = ConstructionContainer()
+    box = _box()
     return asyncio.run(getattr(box, action)({"schedule_file": str(path)}, params))
 
 
@@ -184,9 +190,7 @@ def test_only_a_low_float_that_is_known_is_a_risk(average, risks):
 
 @pytest.mark.parametrize("floats, given", [((30, 0), [3.0, 0.0]), (("", 45), [None, 4.5])])
 def test_the_programme_reader_hands_on_the_floats_the_file_states(tmp_path, monkeypatch, floats, given):
-    from app.containers.construction import ConstructionContainer
-
-    box = ConstructionContainer()
+    box = _box()
     path = tmp_path / "p.xer"
     path.write_text(_xer([("A", 100, floats[0]), ("B", 50, floats[1])]), encoding="cp1252")
     out = asyncio.run(box._parse_xer_file(str(path)))
@@ -195,3 +199,33 @@ def test_the_programme_reader_hands_on_the_floats_the_file_states(tmp_path, monk
     monkeypatch.setattr(box, "_get_primavera_parser_block", lambda: None)
     refused = asyncio.run(box._parse_xer_file(str(path)))
     assert refused["status"] == "error" and refused["error"].startswith("primavera_parser block unavailable")
+
+
+@pytest.mark.parametrize("row, hours, days", [
+    ({"target_drtn_hr_cnt": "100"}, 10, 10), ({"orig_dur": "40"}, 10, 4), ({"target_drtn_hr_cnt": " ", "orig_dur": "60"}, 12, 5),
+    ({}, 10, 0), ({"target_drtn_hr_cnt": "long"}, 10, 0)])
+def test_a_duration_is_read_from_the_older_column_when_the_newer_is_blank(row, hours, days):
+    from app.blocks.primavera_parser import _orig_dur_days
+
+    assert _orig_dur_days(row, hours) == days
+
+
+@pytest.mark.parametrize("rows, name, status_date", [
+    ([], None, None), ([{"proj_short_name": "Quay", "last_recalc_date": "2041-03-01 00:00"}], "Quay", "2041-03-01"),
+    ([{"proj_short_name": "Pier", "plan_start_date": "2041-02-01 08:00"}], "Pier", None)])
+def test_a_file_with_no_project_states_none(rows, name, status_date):
+    from app.blocks.primavera_parser import PrimaveraParserBlock
+
+    out = PrimaveraParserBlock()._extract_project({"PROJECT": rows})
+    assert (out == {}) is (not rows)
+    assert (out.get("name"), out.get("data_date")) == (name, status_date)
+
+
+@pytest.mark.parametrize("average, late, said", [
+    (1.5, 0, ["Schedule is tightly constrained"]), (0.0, 9, ["Schedule is tightly constrained", "Significant delays detected"]),
+    (3.0, 8, ["Significant delays detected"]), (None, 7, [])])
+def test_advice_on_float_needs_a_float_that_is_known(average, late, said):
+    from app.containers.construction import ConstructionContainer
+
+    got = ConstructionContainer()._generate_schedule_recommendations({"average_float": average}, {"total_delay_days": late})
+    assert [g.split(" - ")[0] for g in got] == said
