@@ -714,9 +714,9 @@ class UnifiedCatalog:
     @staticmethod
     def _says(text: str, keyword: str) -> bool:
         """True when ``keyword`` stands in ``text`` as whole words, in the
-        singular, the plural or the -ing form: 'waterproofing' does not say
+        singular, the plural, the -ing or the -ed form: 'waterproofing' does not say
         'roofing'."""
-        return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|ing)?(?![a-z0-9])", text) is not None
+        return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|ing|e?d)?(?![a-z0-9])", text) is not None
 
     def _score_groups(self, text: str) -> Tuple[Dict[str, int], Dict[str, List[str]], Dict[str, Group]]:
         """Score every group against the input text. Returns (scores, matched_kws, group_map)."""
@@ -852,11 +852,17 @@ class UnifiedCatalog:
             return {"rate": 0, "total": 0, "confidence": "none", "group": "UNKNOWN", "type": "unknown"}
         if r.also_named or not self._words_named(list(r.matched_keywords)):
             groups = [r.matched_group, *r.also_named]
+            unpriced = {"rate": None, "total": None, "confidence": "low", "group": "UNKNOWN", "type": "unknown",
+                        "candidates": groups}
+            if len(groups) > 1:
+                return {**unpriced, "note": f"'{description}' does not say which rate is meant: {', '.join(groups)}. "
+                                            "Name the item more fully."}
             return {
-                "rate": None, "total": None, "confidence": "low", "group": "UNKNOWN", "type": "unknown",
-                "candidates": groups,
-                "note": f"'{description}' does not say which rate is meant: {', '.join(groups)}. "
-                        "Name the item more fully.",
+                **unpriced,
+                "near_match": {"group": r.matched_group, "low": r.rate_low, "mid": r.rate_mid, "high": r.rate_high,
+                               "currency": RATE_CARD_CURRENCY, "unit": r.unit, "basis": r.basis},
+                "note": f"'{description}' only resembles the words of {r.matched_group}: its rates are shown in "
+                        "near_match, not confirmed for this item. Name the item more fully to price it.",
             }
 
         if r.group_type == "equipment":

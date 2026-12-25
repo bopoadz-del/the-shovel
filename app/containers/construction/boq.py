@@ -1329,7 +1329,7 @@ class ConstructionBoqMixin:
             # The factors are published rules of thumb, not project EPDs — say so.
             "factor_source": EMBODIED_CARBON_FACTOR_SOURCE,
             "unknown_materials": unknown_materials,
-            "partial": bool(unknown_materials),
+            "partial": bool(unknown_materials or unread_materials),
             "recommendations": [
                 "Consider low-carbon concrete mixes",
                 "Optimize steel tonnage through efficient design",
