@@ -81,7 +81,7 @@
     {
       "id": "formula:beam_moment_simple",
       "fingerprint": "sha256:44c1fc4b47029b12",
-      "approved": true,
+      "approved": false,
       "purpose": "Largest bending moment of a simply supported beam under a uniformly distributed load, w x L^2 / 8 at midspan: 20 kN/m on 6 m gives 90.0 kN.m and 15 kN/m on 8 m gives 120.0 kN.m. Pass the load in kN/m and the span in m. A span of 0 is refused (it must be above 0) and 200.5 m is refused.",
       "not_to_be_confused_with": [
         {
@@ -142,7 +142,7 @@
     {
       "id": "formula:beam_shear_simple",
       "fingerprint": "sha256:ab195f8ce5141e2e",
-      "approved": true,
+      "approved": false,
       "purpose": "Largest shear of a simply supported beam, at the support: w x L / 2 plus half a central point load. 20 kN/m on 6 m gives 60.0 kN, and with a central 40 kN load 80.0 kN; without a point load it takes 0 and says so. It needs both the uniform load and the span and asks for whichever is missing, even when a point load is given.",
       "not_to_be_confused_with": [
         {
@@ -203,7 +203,7 @@
     {
       "id": "formula:shear_stress_check",
       "fingerprint": "sha256:0a00921f752d5559",
-      "approved": true,
+      "approved": false,
       "purpose": "Nominal shear stress on a section, V x 1000 / (b x d) in N/mm2, to 3 decimals: 60 kN on 300 mm by 500 mm is 0.4 N/mm2 and 80 kN on 250 mm by 450 mm is 0.711. Pass the shear in kN and the width and effective depth in mm; a width of 20 mm is taken and 19 is refused, and a shear of 0 gives 0.0. It returns the three inputs beside the stress and does not compare the stress with any capacity.",
       "not_to_be_confused_with": [
         {
@@ -247,7 +247,7 @@
     {
       "id": "formula:unit_weight_concrete",
       "fingerprint": "sha256:bc3b967956c37ce3",
-      "approved": true,
+      "approved": false,
       "purpose": "Indicative unit weight of concrete when none is given: 2500 kg/m3 reinforced, which is what it gives when nothing is passed, and 2400 kg/m3 plain, with the plain range 2330 to 2470 kg/m3. reinforced given as False or as no gives the plain figure. A project's own figure, when the documents give one, comes first.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -342,7 +342,7 @@
     {
       "id": "formula:dewatering_well_point_spacing",
       "fingerprint": "sha256:c9c845a04748cb9c",
-      "approved": true,
+      "approved": false,
       "purpose": "Well-point spacing and stages from the soil's permeability in m/s and the drawdown in m: above 0.001 coarse sand or gravel at 1.5 m, above 0.0001 medium sand at 1.2 m, above 0.00001 fine sand at 0.9 m, and anything lower silty sand at 0.6 m with vacuum well points to consider; each bound itself falls in the finer soil, so 0.001 is medium sand. One stage per 5 m of drawdown, rounded up: 5 m is 1 stage and 5.1 m is 2; 12 m at 0.00001 is 3 stages at 0.6 m, and 18 m is 4 stages, past the 3-stage limit of 15 m, where a deep-well system is the note. A drawdown of 0 gives 0 stages. The well-point diameter is passed back, 0.05 m when none is passed, and does not change the spacing.",
       "not_to_be_confused_with": [],
       "stage": 50,
@@ -356,7 +356,7 @@
     {
       "id": "formula:concrete_mix_design_sg",
       "fingerprint": "sha256:9d963d3abefb7632",
-      "approved": true,
+      "approved": false,
       "purpose": "Mix quantities per cubic metre by the absolute-volume method: the cement is 1 / (w/c + 1/SG cement + fine ratio / SG fine + coarse ratio / SG coarse) tonnes, and water, fine and coarse aggregate follow from the ratios, each rounded to the kilogram. With the defaults (SG 3.15, 2.67 and 2.54, proportions 1:2:4) a w/c of 0.5 gives 318 kg cement, 159 litres of water, 636 kg fine and 1272 kg coarse, 2385 kg in all; 0.45 at 1:1.5:3 gives 398, 179, 597 and 1194. A w/c below 0.2 is refused. A dune-sand percentage other than 0 is refused, because no dune-sand gravity is defined. It does not give a strength.",
       "not_to_be_confused_with": [
         {
@@ -380,7 +380,7 @@
     {
       "id": "formula:concrete_mix_slip_form",
       "fingerprint": "sha256:5da12ac274824cab",
-      "approved": true,
+      "approved": false,
       "purpose": "One fixed slip-form mix that takes no inputs: the absolute-volume mix at w/c 0.42 and 1:2:2.6, which is 398 kg cement, 167 litres of water, 796 kg fine and 1035 kg coarse per cubic metre (2396 kg), with a slump of 150 +/- 30 mm, retarder 3.8 litres/m3 at 20 degrees C and 2.9 at 10, the concrete kept at 32 degrees C or less, and a cube strength of 50-55 N/mm2 at 28 days. Anything passed, a slump included, is ignored and the same mix comes back; for another mix use concrete_mix_design_sg.",
       "not_to_be_confused_with": [
         {
@@ -655,7 +655,7 @@
     {
       "id": "knowledge:concrete.equivalent_temperature_drop",
       "fingerprint": "sha256:f686e96fd870e60f",
-      "approved": true,
+      "approved": false,
       "purpose": "A strain expressed as an equivalent temperature drop: the strain over the coefficient of thermal expansion, which is an input. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -741,7 +741,7 @@
     {
       "id": "knowledge:foundation.dewatering_stop_floors",
       "fingerprint": "sha256:51b4e668c68a6f72",
-      "approved": true,
+      "approved": false,
       "purpose": "The number of floors to be built before construction dewatering can stop: the counterweight needed at the required uplift factor of safety, less the raft, over one floor's weight, rounded up. A site-experience reference; recompute with the staged dead load and design water table.",
       "not_to_be_confused_with": [
         {
@@ -773,7 +773,7 @@
     {
       "id": "knowledge:foundation.uplift_fos",
       "fingerprint": "sha256:ad1e185012370987",
-      "approved": true,
+      "approved": false,
       "purpose": "The factor of safety against hydrostatic uplift: available counterweight over the uplift force, with its acceptance criterion. A site-experience reference.",
       "not_to_be_confused_with": [
         {
@@ -1102,7 +1102,7 @@
     {
       "id": "support_shear_to_section_shear_stress",
       "fingerprint": "sha256:5971f0f6a0f52e92",
-      "approved": true,
+      "approved": false,
       "purpose": "Shear stress on a beam section at the support: the largest shear of the simply supported beam, uniform load plus a central point load, is the shear force the section carries, spread over its width times its effective depth. The stress is not checked against the concrete's capacity.",
       "steps": [
         {

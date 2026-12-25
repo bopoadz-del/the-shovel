@@ -76,6 +76,8 @@ def test_check_reports_a_stale_line_and_a_wrong_figure(tmp_path, pack, break_it,
 #: every line whose own check passed: each formula's example run through the calculator, each
 #: chain run step by step, each knowledge and skill line's content found in the product. Kept off:
 #: KEPT_OFF below. A line not listed here is not approved.
+#: 26 Dec: a line whose stamp changed because the code under it was repaired left the set,
+#: its words unchanged or not, and comes back on the owner's word only.
 APPROVED_LINES = {
     "kernel:base": {
         "formulas": {"formula:arithmetic_step", "formula:backfill_volume", "formula:calendar_date_step",
@@ -154,7 +156,7 @@ APPROVED_LINES = {
         "formulas": {"formula:bid_weighted_totals", "formula:crane_planning", "formula:evaluate_tender"},
         "knowledge": {"knowledge:procurement.tender_lifecycle", "knowledge:roads.heavy_lift_feasibility"},
         "skills": set(),
-        "chains": {"net_chart_capacity_to_cranes_needed", "rebar_mass_to_cranes_and_hire"},
+        "chains": {"rebar_mass_to_cranes_and_hire"},
     },
     "kernel:qaqc": {
         # formula:check_review_timeline and formula:validate_design_status left
@@ -162,13 +164,11 @@ APPROVED_LINES = {
         # is back on the owner's word, 22 Dec; check_review_timeline stays off.
         "formulas": {"formula:bim_clash_tolerance", "formula:compaction_control",
             "formula:concrete_curing_time", "formula:concrete_cylinders",
-            "formula:concrete_maturity_strength", "formula:concrete_shrinkage",
-            "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
+            "formula:concrete_maturity_strength", "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
             "formula:formwork_striking_time", "formula:grout_pressure_calc", "formula:laser_scan_accuracy",
             "formula:validate_design_status"},
         "knowledge": {"knowledge:compaction.aashto_t180_ref", "knowledge:compaction.acceptance",
-            "knowledge:compaction.field_density", "knowledge:concrete.modulus_of_rupture_beam",
-            "knowledge:concrete.split_cylinder_tensile", "knowledge:concrete.target_mean_strength",
+            "knowledge:compaction.field_density", "knowledge:concrete.target_mean_strength",
             "knowledge:concrete.workability_water", "knowledge:design_review_procedure",
             "knowledge:earthworks.dry_density", "knowledge:earthworks.moisture_content",
             "knowledge:earthworks.sand_bulk_density", "knowledge:earthworks.sand_cone_hole_volume",
@@ -183,10 +183,9 @@ APPROVED_LINES = {
         "chains": {"maturity_strength_to_striking"},
     },
     "kernel:safety": {
-        "formulas": {"formula:case_rate_per_hours_worked", "formula:crane_lift_capacity",
-            "formula:fall_arrest_force",
+        "formulas": {"formula:case_rate_per_hours_worked", "formula:fall_arrest_force",
             "formula:guardrail_top_rail_height",
-            "formula:scaffold_load_capacity", "formula:wind_load_on_formwork"},
+            "formula:scaffold_load_capacity"},
         "knowledge": {"knowledge:equipment.crane_rating_check",
             "knowledge:ground_improvement.dynamic_compaction_vibration_radius",
             "knowledge:osha_1926_crane_power_line_clearance", "knowledge:osha_1926_excavations",
@@ -195,7 +194,7 @@ APPROVED_LINES = {
             "knowledge:uae_fire_life_safety_code", "knowledge:us_ifc", "knowledge:us_nfpa_30_497_499",
             "knowledge:us_osha_1910"},
         "skills": {"skill:safety.s4", "skill:safety.s5", "skill:safety.s6"},
-        "chains": {"ceiling_works_scaffold", "rebar_bundle_to_crane_lift"},
+        "chains": {"ceiling_works_scaffold"},
     },
     "kernel:design": {
         # Seven formula lines left the set 26 Dec when the calculators stopped doing what
@@ -208,20 +207,16 @@ APPROVED_LINES = {
                      "formula:beam_deflection_cantilever_udl",
                      "formula:beam_deflection_ss_point_load_midspan", "formula:beam_deflection_ss_udl",
                      "formula:beam_moment_fixed_udl", "formula:beam_moment_point_load",
-                     "formula:beam_moment_simple", "formula:beam_shear_simple",
-                     "formula:carbon_footprint_concrete", "formula:concrete_mix_design_sg",
-                     "formula:concrete_mix_slip_form", "formula:dewatering_well_point_spacing",
-                     "formula:shear_stress_check", "formula:unit_weight_concrete"},
+                     "formula:carbon_footprint_concrete"},
         "knowledge": {"knowledge:aci_318_metric_design_values", "knowledge:columns.coupler_rule",
             "knowledge:columns.high_strength", "knowledge:columns.value_engineering_grade_up",
-            "knowledge:concrete.equivalent_temperature_drop", "knowledge:concrete.grade_selection",
+            "knowledge:concrete.grade_selection",
             "knowledge:dewatering.method_selection", "knowledge:enabling.tech_limits",
             "knowledge:eu_eurocodes_basis_and_actions", "knowledge:eu_eurocodes_concrete_steel_composite",
             "knowledge:eu_eurocodes_geotechnical_seismic",
             "knowledge:eu_eurocodes_timber_masonry_aluminium", "knowledge:facade.sealant_joint_rules",
-            "knowledge:foundation.dewatering_stop_floors", "knowledge:foundation.floor_counterweight",
-            "knowledge:foundation.shrinkage_strip_1200mm", "knowledge:foundation.uplift_fos",
-            "knowledge:foundation.uplift_pressure",
+            "knowledge:foundation.floor_counterweight",
+            "knowledge:foundation.shrinkage_strip_1200mm", "knowledge:foundation.uplift_pressure",
             "knowledge:foundation.uplift_remediation_tension_piles",
             "knowledge:ground_improvement.dynamic_compaction", "knowledge:ground_improvement.taxonomy",
             "knowledge:highrise.definition_contextual", "knowledge:iso_bim_information_management",
@@ -238,7 +233,7 @@ APPROVED_LINES = {
             "knowledge:wbdg_building_systems", "knowledge:wbdg_building_types_civilian",
             "knowledge:wbdg_design_objectives"},
         "skills": set(),
-        "chains": {"poured_volume_to_embodied_carbon", "support_shear_to_section_shear_stress"},
+        "chains": {"poured_volume_to_embodied_carbon"},
     },
     "kernel:quantities": {
         "formulas": {"formula:concrete_mix_proportions", "formula:cost_buildup_concrete",
