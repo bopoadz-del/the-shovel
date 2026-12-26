@@ -266,6 +266,138 @@ APPROVED_LINES = {
 }
 
 
+#: Owner, 26 Dec ("Switch all the formulas on by subject and related teaching"): the
+#: lines switched off on 26 Dec whose words still hold against their calculators, every figure
+#: in them run (twelve of them came on with #1096 too). A line with a sentence the calculator no
+#: longer bears (a refusal, a default or a division by zero it no longer has), a chain with such
+#: a step, formula:modulus_of_rupture, the never-approved lines and the three dropped from sheet 1
+#: stay off here.
+APPROVED_26_DEC = {
+    "kernel:design": {
+        "formulas": {"formula:beam_moment_simple", "formula:composite_column_design",
+                     "formula:concrete_mix_design_sg", "formula:concrete_mix_slip_form",
+                     "formula:dewatering_well_point_spacing", "formula:shear_stress_check",
+                     "formula:unit_weight_concrete"},
+        "knowledge": {"knowledge:concrete.equivalent_temperature_drop", "knowledge:foundation.dewatering_stop_floors",
+                      "knowledge:foundation.uplift_fos"}},
+    "kernel:procurement": {"chains": {"net_chart_capacity_to_cranes_needed"}},
+    "kernel:qaqc": {"formulas": {"formula:concrete_shrinkage"},
+                    "knowledge": {"knowledge:concrete.modulus_of_rupture_beam",
+                                  "knowledge:concrete.split_cylinder_tensile"}},
+    "kernel:safety": {"formulas": {"formula:crane_lift_capacity", "formula:wind_load_on_formwork"},
+                      "chains": {"rebar_bundle_to_crane_lift"}},
+}
+for _kernel, _parts in APPROVED_26_DEC.items():
+    for _part, _ids in _parts.items():
+        APPROVED_LINES.setdefault(_kernel, {}).setdefault(_part, set()).update(_ids)
+
+
+#: Owner, 26 Dec ("Switch all the formulas on by subject and related teaching"): the lines
+#: whose words were written again to what the calculator returns (every figure run), the two
+#: chains that run two of them, and the lines never
+#: approved before whose words were run and hold.
+APPROVED_26_DEC_TRUE_WORDS = {
+    "kernel:design": {"formulas": {f"formula:{f}" for f in (
+        "wind_pressure", "seismic_base_shear", "live_load_reduction", "rc_beam_moment_capacity",
+        "rc_beam_shear_capacity", "slab_thickness_min", "column_axial_capacity", "masonry_wall_capacity",
+        "steel_tension_capacity", "weld_capacity", "beam_reactions", "beam_governing_moment",
+        "post_tensioning_force", "precast_beam_erection_check", "foundation_bearing_pressure",
+        "dewatering_uplift_check", "beam_shear_simple", "thermal_shrinkage_equivalence", "slope_fos_simple")},
+        "chains": {"support_reaction_to_pad_bearing", "support_shear_to_section_shear_stress"}},
+    "kernel:qaqc": {"formulas": {"formula:modulus_of_rupture", "formula:check_review_timeline"},
+                    "chains": {"maturity_strength_to_early_flexural"}},
+    "kernel:commercial": {"formulas": {"formula:leed_points_estimate", "formula:material_stock_reconciliation"},
+                          "chains": {"stock_reconciliation_to_wastage"}},
+    "kernel:safety": {"formulas": {"formula:fall_clearance"}},
+}
+for _kernel, _parts in APPROVED_26_DEC_TRUE_WORDS.items():
+    for _part, _ids in _parts.items():
+        APPROVED_LINES.setdefault(_kernel, {}).setdefault(_part, set()).update(_ids)
+
+
+_P7 = "Packages are distributed at least 7 calendar days before the workshop."
+
+
+@pytest.mark.parametrize("kernel,line_id,formula,inputs,want,words", [
+    # never approved before 26 Dec: each sentence of the words, run on two sets of figures
+    ("kernel:commercial", "formula:leed_points_estimate", "leed_points_estimate", {"points": 39},
+     {"certification_level": "Not certified"}, "not certified below 40"),
+    ("kernel:commercial", "formula:leed_points_estimate", "leed_points_estimate", {"points": 40},
+     {"certification_level": "Certified"}, "Certified from 40 points"),
+    ("kernel:commercial", "formula:leed_points_estimate", "leed_points_estimate", {"points": 59},
+     {"certification_level": "Silver"}, "Silver from 50"),
+    ("kernel:commercial", "formula:leed_points_estimate", "leed_points_estimate", {"points": 60},
+     {"certification_level": "Gold"}, "Gold from 60"),
+    ("kernel:commercial", "formula:leed_points_estimate", "leed_points_estimate", {"points": 80},
+     {"certification_level": "Platinum"}, "Platinum from 80"),
+    ("kernel:commercial", "formula:material_stock_reconciliation", "material_stock_reconciliation",
+     {"opening_stock": 45, "receipts": 260, "closing_stock": 38, "accounted_for": 255, "allowed_wastage_percent": 2.5},
+     {"sub_total": 305.0, "consumption": 267.0, "wastage": 12.0}, "less the closing stock is the consumption"),
+    ("kernel:commercial", "formula:material_stock_reconciliation", "material_stock_reconciliation",
+     {"opening_stock": 120, "receipts": 500, "closing_stock": 100, "accounted_for": 510, "allowed_wastage_percent": 3},
+     {"sub_total": 620.0, "consumption": 520.0, "wastage": 10.0}, "the excess over it"),
+    ("kernel:commercial", "formula:material_stock_reconciliation", "material_stock_reconciliation",
+     {"opening_stock": 45, "receipts": 260, "closing_stock": 38, "accounted_for": 255},
+     {"excess_wastage_percent": None}, "none is ever assumed"),
+    ("kernel:qaqc", "formula:check_review_timeline", "check_review_timeline",
+     {"distribution_date": "20261101", "workshop_date": "2026-11-05", "procedure_text": _P7},
+     {"distribution_period_days": 4, "compliant": False}, "20261101 and the week date 2026-W44-7 are read as the same day"),
+    ("kernel:qaqc", "formula:check_review_timeline", "check_review_timeline",
+     {"distribution_date": "2026-W44-7", "workshop_date": "2026-11-05", "procedure_text": _P7},
+     {"distribution_period_days": 4}, "20261101 and the week date 2026-W44-7 are read as the same day"),
+    ("kernel:qaqc", "formula:check_review_timeline", "check_review_timeline",
+     {"distribution_date": "2026-W44", "workshop_date": "2026-11-05", "procedure_text": _P7},
+     {"distribution_period_days": 10, "compliant": True}, "2026-W44, is read as the Monday of that week"),
+    ("kernel:qaqc", "formula:check_review_timeline", "check_review_timeline",
+     {"distribution_date": "2026110199", "workshop_date": "2026-11-05", "procedure_text": _P7},
+     {"distribution_period_days": 4}, "such as 2026110199, which is read as 2026-11-01"),
+    ("kernel:safety", "formula:fall_clearance", "fall_clearance",
+     {"anchor_height_above_lower_level_m": 8, "lanyard_length_m": 1.5, "deceleration_distance_m": 1.0,
+      "harness_ring_height_above_feet_m": 1.5}, {"clearance_left_m": 4.0, "reaches_lower_level": False},
+     "less the lanyard, the deceleration distance and the height of the harness ring above the feet"),
+    ("kernel:safety", "formula:fall_clearance", "fall_clearance",
+     {"anchor_height_above_lower_level_m": 5, "lanyard_length_m": 1.8, "deceleration_distance_m": 1.75,
+      "harness_ring_height_above_feet_m": 1.5, "safety_margin_m": 1.0},
+     {"distance_needed_below_anchor_m": 6.05, "reaches_lower_level": True}, "with any harness stretch and safety margin given"),
+])
+def test_a_line_never_approved_before_says_what_its_calculator_returns(shipped, kernel, line_id, formula, inputs,
+                                                                       want, words):
+    assert words in _purpose(shipped[kernel], line_id)
+    status, result = _calc(formula, dict(inputs))
+    assert status == "success", result
+    assert {k: result[k] for k in want} == pytest.approx(want), result
+
+
+@pytest.mark.parametrize("inputs,refused", [
+    ({"distribution_date": "2026-305"}, True), ({"distribution_date": "01/11/2026"}, True),
+    ({"procedure_text": "Packages are distributed at least 5 working days before the workshop."}, True),
+    ({"procedure_text": "Packages are distributed at least 3 calendar days before the workshop."}, False),
+])
+def test_the_review_timeline_refuses_and_judges_what_its_words_say(shipped, inputs, refused):
+    words = _purpose(shipped["kernel:qaqc"], "formula:check_review_timeline")
+    assert "such as 2026-305 and 01/11/2026" in words and "a period in working days is not judged" in words
+    status, result = _calc("check_review_timeline", dict({"distribution_date": "2026-11-01", "workshop_date": "2026-11-05",
+                                                          "procedure_text": _P7}, **inputs))
+    assert (status != "success") is refused, result
+    if not refused:
+        assert result["compliant"] is True and result["distribution_period_days"] == 4
+
+
+_COMPOSITE = {"column_diameter_mm": 600, "steel_area_mm2": 10000, "rebar_area_mm2": 3000,
+              "concrete_grade_n_mm2": 60, "steel_fy_mpa": 355, "rebar_fy_mpa": 500}
+
+
+@pytest.mark.parametrize("load,carries", [(8000, "A or B"), (12000, "A"), (20000, "NEITHER")])
+def test_the_composite_column_figures_of_its_words_are_what_it_returns(design, load, carries):
+    # A line back on by the owner's word of 26 Dec: each figure in its words is a run.
+    words = _purpose(design, "formula:composite_column_design")
+    status, result = _calc("composite_column_design", dict(_COMPOSITE, axial_load_kn=load))
+    assert status == "success", result
+    assert result["option_a"]["capacity_kn"] == _signed_after(words, "A is ")
+    assert result["option_b"]["capacity_kn"] == _signed_after(words, "kN and B ")
+    assert result["sections_carrying_the_load"] == carries and f"at {load} kN {carries}" in words
+
+
 @pytest.mark.parametrize("part", ["formulas", "skills", "knowledge", "chains"])
 def test_exactly_the_owner_approved_pack_lines_are_approved(shipped, part):
     # Every part of every pack: the approved lines are exactly the pinned set
@@ -1638,20 +1770,21 @@ def test_qaqc_rupture_code_spellings_the_words_name(qaqc, fck):
 
     from app.lib.construction_formulas import run_calculation
 
-    # The approved words give each spelling a different answer. The code input
-    # is now read by the one reader, so they are off until the new words are approved.
+    # The code input is read by the one reader: every name of ACI 318 the words
+    # give is ACI 318-19, and a code it does not hold is refused by its name.
     line = next(x for x in qaqc["formulas"] if x["id"] == "formula:modulus_of_rupture")
     words = line["purpose"]
-    assert line["approved"] is False
-    aci = re.search(r"in kg/cm2 .+?; (.+?) and (\S+) give ACI 318-19", words).groups()
-    spelled = re.search(r"in one of those two forms: (.+?) and (.+?) give the default form", words).groups()
-    unnamed = re.search(r", and (\S+) gives the ACI form", words).group(1)
+    assert line["approved"] is True
+    listed = re.search(r"any name of ACI 318, (.+?) among them, gives ACI 318-19", words).group(1)
+    names = [n.strip() for n in re.split(r", | and ", listed)]
+    assert len(names) >= 4
+    unnamed = re.search(r"such as (\S+), is refused by its own name", words).group(1)
 
     def fr(code):
         return run_calculation("modulus_of_rupture", {"fck_n_mm2": fck, "code": code})
 
     default = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck})["result"]["value"]
-    for name in (*aci, *spelled):
+    for name in names:
         assert fr(name)["result"]["value"] == round(0.62 * fck ** 0.5, 3) != default, name
     assert fr(unnamed)["status"] == "error" and unnamed in fr(unnamed)["error"]
 
@@ -1800,9 +1933,9 @@ def test_qaqc_rupture_default_form_is_the_one_the_words_give(qaqc, fck):
     words = _purpose(qaqc, "formula:modulus_of_rupture")
     k = _figure_after(words, "metric-technical form")
     split_k = _figure_after(words, "split-cylinder figure (")
-    # The words say 10 kg/cm2 to 1 N/mm2; the code converts exactly, so the line is off.
-    assert _figure_after(words, "taking 1 N/mm2 as") == 10
-    assert not next(x for x in qaqc["formulas"] if x["id"] == "formula:modulus_of_rupture")["approved"]
+    # The words convert exactly, as the code does.
+    assert "1 kg/cm2 being 0.0980665 N/mm2" in words
+    assert next(x for x in qaqc["formulas"] if x["id"] == "formula:modulus_of_rupture")["approved"] is True
     per_n_mm2 = 1 / 0.0980665
     assert "that split-cylinder figure as a percentage of the compressive" in words
     result = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck})["result"]
@@ -1824,14 +1957,13 @@ def _signed_after(words, lead):
 #: The lines that stay off, each with its reason: held by the 15 Dec read-back until a code
 #: fix or until its assumed site values are asked for, or dropped from sheet 1 by the owner.
 KEPT_OFF = {
-    "formula:leed_points_estimate": "dropped from sheet 1 by the owner",
     "package_cost_per_area": "dropped from sheet 1 by the owner",
     "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
 }
 
 
 @pytest.mark.parametrize("part,kept_off", [
-    ("formulas", {"formula:leed_points_estimate"}),
+    ("formulas", set()),
     ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
     ("knowledge", set()),
     ("skills", set()),
@@ -2918,7 +3050,7 @@ _DESIGN_EXAMPLES_FIRST = [
     ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 30}, "factor_of_safety", "30 degree slope "),
     ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2,
                           "unit_weight_kn_m3": 18},
-     "factor_of_safety", "2 m depth, "),
+     "factor_of_safety", "18 kN/m3 soil, "),
     ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 2,
                           "unit_weight_kn_m3": 18},
      "cohesive_term", "(cohesive term "),
@@ -2991,7 +3123,7 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
     ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600}, "capacity_kn", "and rupture "),
     ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "fy_mpa": 345, "fu_mpa": 450,
                                 "code": "EC3"}, "yield_capacity_kn",
-     "to EC3 the same areas give "),
+     "to EC3 the same areas at 345 and 450 MPa give "),
     ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "fy_mpa": 345, "fu_mpa": 450,
                                 "code": "EC3"}, "capacity_kn",
      "690.0 and "),
@@ -3019,7 +3151,7 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
      "electrode on the 8 by 200 weld gives "),
     ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "electrode_strength_mpa": 490,
                        "beta_w": 0.9}, "capacity_kn",
-     "To EC3 the 8 by 200 weld gives "),
+     "To EC3 at 490 MPa and beta_w 0.9 the 8 by 200 weld gives "),
     ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "steel_grade": "S275"}, "capacity_kn",
      "come from the grade, "),
     ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "steel_grade": "S460"}, "capacity_kn",
@@ -3049,9 +3181,9 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
      "0.573 and "),
     ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "floors_supported": 1},
      "reduced_live_load_kn_m2",
-     "floor, 0.5 and "),
+     "floor: 0.5 and "),
     ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "min_factor": 0.4},
-     "reduced_live_load_kn_m2", "or 0.4 and "),
+     "reduced_live_load_kn_m2", "for one floor, 0.4 and "),
     ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 9}, "reduced_live_load_kn_m2",
      "9 m2 (36 m2 with KLL) gives "),
     ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 9.3}, "reduction_factor",
@@ -3172,7 +3304,7 @@ def test_design_lines_ask_where_they_used_to_assume(formula, inputs, asks):
      "S999 to EC3 is refused"),
     ("column_axial_capacity", dict(_COL, steel_area_mm2=160000), "Steel equal to the gross area is refused"),
     ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 0, "code": "ec"},
-     "An area of 0 to Eurocode ends in a division-by-zero error"),
+     "An area of 0 is refused to either code"),
     ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30, "confinement_ratio": 3},
      "c 3 is refused"),
 ])
@@ -3185,53 +3317,204 @@ def test_design_line_refusals_are_what_the_formula_refuses(design, formula, inpu
 _SITE = {"ag_g": 0.2, "soil_factor_s": 1.0, "behaviour_factor_q": 3.0}
 
 
-# The design lines whose words describe what a calculator did before the 26 Dec "points to
-# check" fixes: each stays off until the owner approves its new words (they are in that PR).
-# A row: a phrase the line still holds, and what the calculator does now with the same inputs.
+# The design lines whose words were written again on 26 Dec to what each calculator now
+# returns (owner, 26 Dec: "Switch all the formulas on by subject and related teaching").
+# A row: a phrase of the line's words and what the calculator does with those inputs.
+_OVERHANG_8 = {"span_m": 8, "support": "overhang", "support_positions_m": [2, 6], "loads": _UDL}
+_OVERHANG_6 = {"span_m": 6, "support": "overhang", "support_positions_m": [1, 5], "loads": _UDL}
+
+
 @pytest.mark.parametrize("formula,inputs,phrase,runs", [
-    ("wind_pressure", {"wind_speed_m_s": 40, "code": "EC1"}, "EC1 and EN 1991-1-4 are refused in words", True),
-    ("wind_pressure", {"wind_speed_m_s": 40, "code": "EN 1991-1-4"}, "EC1 and EN 1991-1-4 are refused in words", True),
-    ("wind_pressure", {"wind_speed_m_s": 30, "code": "Eurocode 1"}, "not computed to ASCE", True),
-    ("seismic_base_shear", dict(_SITE, seismic_weight_kn=10000, code="EC8"), "EC8 is refused in words", True),
+    ("wind_pressure", {"wind_speed_m_s": 40, "code": "EC1"}, "EC1 and EN 1991-1-4 are computed to EN 1991-1-4", True),
+    ("wind_pressure", {"wind_speed_m_s": 30, "code": "EN 1991-1-4"}, "EC1 and EN 1991-1-4 are computed to EN 1991-1-4", True),
+    ("wind_pressure", {"wind_speed_m_s": 30, "code": "EC2"}, "another Eurocode part included, is refused by its own name", False),
+    ("seismic_base_shear", dict(_SITE, seismic_weight_kn=10000, code="EC8"), "EC8 and EN 1998-1 are computed to EN 1998-1", True),
     ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "EN 1998-1", "seismic_coefficient": 0.1},
-     "EC8 is refused in words, not computed to ASCE", True),
+     "EC8 and EN 1998-1 are computed to EN 1998-1", True),
+    ("seismic_base_shear", {"seismic_weight_kn": 10000, "code": "UBC 97", "seismic_coefficient": 0.1},
+     "is refused by its own name, not computed to ASCE", False),
     ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50, "code": "EC1"},
-     "EC1 is refused in words, not computed to ASCE", True),
+     "EC1 and EN 1991-1-1 are computed to EN 1991-1-1", True),
     ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "code": "EN 1991-1-1"},
-     "EC1 is refused in words, not computed to ASCE", True),
-    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 0}, "to ASCE it gives 4.8", False),
-    ("rc_beam_moment_capacity", dict(_BEAM, code="EN 1992-1-1"), "EN 1992-1-1 are refused in words", True),
-    ("rc_beam_moment_capacity", dict(_BEAM, code="Eurocode 2"), "EC2, Eurocode 2 and EN 1992-1-1 are refused", True),
-    ("rc_beam_shear_capacity", dict(_SHEAR, code="EC2"), "EC2 is refused in words, not computed to ACI", True),
-    ("rc_beam_shear_capacity", dict(_SHEAR, code="EN 1992-1-1"), "EC2 is refused in words, not computed to ACI", True),
+     "EC1 and EN 1991-1-1 are computed to EN 1991-1-1", True),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 0}, "An area of 0 is refused to either code", False),
+    ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400},
+     "neither floors_supported nor min_factor is given, they are asked for, not assumed", False),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="EN 1992-1-1"), "EC2, Eurocode 2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="Eurocode 2"), "EC2, Eurocode 2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="BS 8110"), "is refused by its own name, not computed to ACI", False),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="EC2"), "EC2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="EN 1992-1-1"), "EC2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
     ("slab_thickness_min", {"span_mm": 4800, "code": "EC2", "support_condition": "simply_supported"},
-     "EC2 is refused in words, not computed to ACI", True),
+     "EC2 and Eurocode 2 are computed to EN 1992-1-1", True),
     ("slab_thickness_min", {"span_mm": 6000, "code": "Eurocode 2", "support_condition": "simply_supported"},
-     "EC2 is refused in words, not computed to ACI", True),
-    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "fixed"}, "computed as simply supported", False),
+     "EC2 and Eurocode 2 are computed to EN 1992-1-1", True),
+    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "fixed"}, "The support word fixed is refused", False),
+    ("slab_thickness_min", {"span_mm": 4800}, "with no support passed the support is asked for", False),
+    ("column_axial_capacity", dict(_COL, code="EC2"), "EC2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("column_axial_capacity", dict(_COL, code="EN 1992-1-1"), "EC2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("masonry_wall_capacity", dict(_WALL, code="Eurocode 6"), "EC 6 and Eurocode 6 are computed to EN 1996-1-1", True),
+    ("masonry_wall_capacity", dict(_WALL, code="EC 6"), "EC 6 and Eurocode 6 are computed to EN 1996-1-1", True),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "BS 5950"},
+     "BS 5950 is refused by its own name, not computed to AISC", False),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "EC3"},
+     "to Eurocode fy and fu are asked for, not assumed", False),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200}, "to AISC the electrode strength is asked for", False),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3"},
+     "to Eurocode the steel grade, or the electrode strength and beta_w", False),
+    ("beam_reactions", {"span_m": 6, "support": "simply_supported", "loads": []},
+     "No load list is not taken as no load: the loads are asked for", False),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL}, "with none passed it is asked for, not assumed", False),
+    ("beam_reactions", {"span_m": 6, "support": "overhang", "loads": _UDL}, "overhang without support_positions_m is refused", False),
+    ("beam_reactions", _OVERHANG_8, "On 8 m with supports at 2 and 6 m, 20 kN/m gives 80.0 and 80.0 kN", True),
+    ("beam_governing_moment", {"span_m": 6, "loads": _UDL}, "with none passed the support is asked for", False),
+    ("beam_governing_moment", _OVERHANG_6, "On 6 m with supports at 1 and 5 m, 20 kN/m gives 30.0 kN.m sagging", True),
+    ("post_tensioning_force", {"span_m": 8, "slab_thickness_m": 0.25, "live_load_kn_m2": 3, "eccentricity_ratio": 0},
+     "An eccentricity ratio of 0 is refused", False),
+    ("post_tensioning_force", {"span_m": 10, "slab_thickness_m": 0.3, "dead_load_kn_m2": 9, "live_load_kn_m2": 3,
+                               "eccentricity_ratio": 0}, "An eccentricity ratio of 0 is refused", False),
+])
+def test_a_design_lines_words_are_what_the_calculator_does(design, formula, inputs, phrase, runs):
+    line = next(x for x in design["formulas"] if x["id"] == f"formula:{formula}")
+    assert phrase in line["purpose"] and line["approved"] is True
+    status, result = _calc(formula, dict(inputs))
+    assert (status == "success") is runs, result
+
+
+_BEAM_SHEAR_RULE = ("It needs the span and at least one load: with only a central point load the uniform load is "
+                    "taken as 0 and said so")
+
+
+@pytest.mark.parametrize("given,shear", [({"span_m": 8, "central_point_load_kn": 40}, 20.0),
+                                         ({"span_m": 6, "central_point_load_kn": 25}, 12.5)])
+def test_the_beam_shear_with_only_a_point_load_takes_the_uniform_load_as_0_and_says_so(design, given, shear):
+    assert _BEAM_SHEAR_RULE in _purpose(design, "formula:beam_shear_simple")
+    status, result = _calc("beam_shear_simple", dict(given))
+    assert status == "success", result
+    assert result["max_shear_kn"] == shear == given["central_point_load_kn"] / 2
+    assert [(d["parameter"], d["value"]) for d in result["defaults_used"]] == [("udl_w_kn_m", 0.0)]
+
+
+@pytest.mark.parametrize("given,asked", [({"span_m": 6}, "udl_w_kn_m"), ({"span_m": 8}, "udl_w_kn_m"),
+                                         ({"central_point_load_kn": 40}, "span_m"), ({"udl_w_kn_m": 20}, "span_m")])
+def test_the_beam_shear_asks_for_what_its_words_say_it_needs(design, given, asked):
+    words = _purpose(design, "formula:beam_shear_simple")
+    assert "with neither load it asks for the uniform load" in words and "It needs the span" in words
+    env = _run("beam_shear_simple", given)
+    assert env["status"] == "needs_input" and f"missing required {asked}" in env["error"], env
+
+
+@pytest.mark.parametrize("load,section,shear,stress", [
+    ({"udl_w_kn_m": 20, "span_m": 6, "central_point_load_kn": 40}, {"b_mm": 300, "d_mm": 500}, 80.0, 0.533),
+    ({"udl_w_kn_m": 15, "span_m": 8, "central_point_load_kn": 30}, {"b_mm": 250, "d_mm": 450}, 75.0, 0.667),
+])
+def test_the_support_shear_chain_runs_its_beam_shear_into_the_section(design, load, section, shear, stress):
+    # the chain re-run with the beam shear's words of 27 Dec: step 0's shear is step 1's force
+    chain = _chain(design, "support_shear_to_section_shear_stress")
+    assert [step["formula"] for step in chain["steps"]] == ["formula:beam_shear_simple", "formula:shear_stress_check"]
+    assert chain["steps"][1]["inputs"]["v_kn"] == {"from": {"step": 0, "output": "max_shear_kn"}}
+    first = _run("beam_shear_simple", load)
+    assert first["status"] == "success" and first["result"]["max_shear_kn"] == shear, first
+    second = _run("shear_stress_check", dict(section, v_kn=first["result"]["max_shear_kn"]))
+    assert second["status"] == "success" and second["result"]["shear_stress_n_mm2"] == stress, second
+
+
+# Each figure the new words give, on two sets of figures a line: the words hold it and
+# the calculator returns it.
+@pytest.mark.parametrize("formula,inputs,output,figure,words", [
+    ("wind_pressure", {"wind_speed_m_s": 30, "code": "EC1"}, "velocity_pressure_pa", 562.5, "30 m/s gives 562.5 Pa"),
+    # every figure the audit of 26 Dec found the words state with no run of their own
+    ("beam_shear_simple", {"udl_w_kn_m": 15, "span_m": 8}, "max_shear_kn", 60.0, "15 kN/m on 8 m gives 60.0 kN"),
+    ("beam_shear_simple", {"udl_w_kn_m": 15, "span_m": 8, "central_point_load_kn": 30}, "max_shear_kn", 75.0,
+     "with a central 30 kN load 75.0 kN"),
+    ("beam_shear_simple", {"span_m": 8, "central_point_load_kn": 40}, "max_shear_kn", 20.0,
+     "(40 kN on 8 m gives 20.0 kN)"),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 3,
+                          "unit_weight_kn_m3": 20}, "factor_of_safety", 2.105, "at 3 m in 20 kN/m3 soil 2.105"),
+    ("slope_fos_simple", {"friction_angle_deg": 30, "slope_angle_deg": 20, "cohesion_kpa": 10, "depth_m": 3,
+                          "unit_weight_kn_m3": 20}, "cohesive_term", 0.519, "(cohesive term 0.519)"),
+    ("masonry_wall_capacity", dict(_WALL, height_mm=8000), "slenderness_reduction_R", 0.2552, "R 0.2552 and 127.6"),
+    ("masonry_wall_capacity", dict(_WALL, height_mm=8000), "capacity_kn", 127.6, "R 0.2552 and 127.6"),
+    ("post_tensioning_force", _PT_B, "eccentricity_mm", 45.0, "gives 6.75, 45.0 mm, 1875.0"),
+    ("post_tensioning_force", _PT_B, "balanced_load_kn_m", 6.75, "gives 6.75, 45.0 mm, 1875.0"),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "simply_supported"}, "reaction_right_kn", 60.0,
+     "20 kN/m gives 60.0 and 60.0 kN"),
+    ("beam_reactions", {"span_m": 8, "loads": _UDL, "support": "overhang", "support_positions_m": [2, 6]},
+     "reaction_right_kn", 80.0, "gives 80.0 and 80.0 kN with -40.0"),
+    ("beam_reactions", {"span_m": 6, "loads": _UDL, "support": "overhang", "support_positions_m": [1, 5]},
+     "reaction_right_kn", 60.0, "1 and 5 m 60.0 and 60.0 kN"),
+    ("seismic_base_shear", dict(_SITE, seismic_weight_kn=10000, code="ec", lambda_factor=1.0),
+     "seismic_response_coefficient_cs", 0.1667, "gives 0.1667 and 1666.67"),
+    ("wind_pressure", {"wind_speed_m_s": 40, "code": "EN 1991-1-4"}, "velocity_pressure_pa", 1000.0, "40 m/s gives 1000.0 Pa"),
+    ("seismic_base_shear", dict(_SITE, seismic_weight_kn=10000, code="EC8"), "base_shear_kn", 1416.67, "10000 kN gives 1416.67 kN"),
+    ("seismic_base_shear", dict(_SITE, seismic_weight_kn=5000, code="EN 1998-1"), "base_shear_kn", 708.33, "5000 kN gives 708.33 kN"),
+    ("live_load_reduction", {"base_live_load_kn_m2": 4.8, "tributary_area_m2": 50, "code": "EC1"},
+     "reduced_live_load_kn_m2", 3.36, "4.8 kN/m2 on 50 m2 gives 3.36"),
+    ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "code": "EN 1991-1-1"},
+     "reduced_live_load_kn_m2", 2.625, "5 kN/m2 on 400 m2 gives 2.625"),
+    ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "floors_supported": 1},
+     "reduced_live_load_kn_m2", 2.5, "0.5 and 2.5 kN/m2 for one floor"),
+    ("live_load_reduction", {"base_live_load_kn_m2": 5, "tributary_area_m2": 400, "floors_supported": 2},
+     "reduced_live_load_kn_m2", 2.0, "0.4 and 2.0 for two or more"),
+    ("rc_beam_moment_capacity", dict(_BEAM, code="EC2"), "moment_capacity_kn_m", 221.51, "the first beam gives 221.51 kN.m"),
+    ("rc_beam_moment_capacity", {"steel_area_mm2": 2000, "fy_mpa": 500, "width_mm": 350, "eff_depth_mm": 550, "fc_mpa": 40,
+                                 "code": "EC2"}, "moment_capacity_kn_m", 437.75, "the second 437.75 kN.m"),
+    ("rc_beam_shear_capacity", dict(_SHEAR, code="EC2"), "shear_capacity_kn", 83.9, "300 by 450 mm at 30 MPa gives 83.9 kN"),
+    ("rc_beam_shear_capacity", {"width_mm": 400, "eff_depth_mm": 600, "fc_mpa": 40, "rho_l": 0.02, "code": "EC2"},
+     "shear_capacity_kn", 195.74, "with rho 0.02 gives 195.74 kN"),
+    ("slab_thickness_min", {"span_mm": 4800, "code": "EC2", "support_condition": "simply_supported"},
+     "min_thickness_mm", 265.0, "4800 mm gives 265.0 mm"),
+    ("slab_thickness_min", {"span_mm": 6000, "code": "EC2", "support_condition": "simply_supported"},
+     "min_thickness_mm", 325.0, "6000 mm gives 325.0 mm"),
+    ("column_axial_capacity", dict(_COL, code="EC2"), "axial_capacity_kn", 4304.7, "the first column gives 4304.7 kN"),
+    ("column_axial_capacity", {"gross_area_mm2": 250000, "steel_area_mm2": 5000, "fc_mpa": 40, "fy_mpa": 500, "code": "EC2"},
+     "axial_capacity_kn", 8707.2, "at 40 MPa gives 8707.2 kN"),
+    ("masonry_wall_capacity", dict(_WALL, code="EC 6"), "capacity_kn", 552.6, "the 3000 by 200 mm wall gives 552.6 kN and"),
+    ("masonry_wall_capacity", {"masonry_strength_mpa": 15, "net_area_mm2": 300000, "height_mm": 4000, "thickness_mm": 250,
+                               "code": "EC 6"}, "capacity_kn", 1206.7, "250 mm thick gives 1206.7 kN"),
+    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "EC3", "fy_mpa": 345, "fu_mpa": 450},
+     "capacity_kn", 518.4, "at 345 and 450 MPa give 690.0 and 518.4 kN"),
+    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200, "code": "EC3", "electrode_strength_mpa": 490, "beta_w": 0.9},
+     "capacity_kn", 284.46, "To EC3 at 490 MPa and beta_w 0.9 the 8 by 200 weld gives 284.46 kN"),
+    ("weld_capacity", {"leg_size_mm": 6, "length_mm": 100, "electrode_strength_mpa": 490}, "capacity_kn", 93.54,
+     "a 6 mm leg 100 mm long gives 93.54 kN"),
+    ("beam_reactions", _OVERHANG_8, "moment_left_kn_m", -40.0, "80.0 and 80.0 kN with -40.0 kN.m over each support"),
+    ("beam_reactions", _OVERHANG_6, "moment_left_kn_m", -10.0, "60.0 and 60.0 kN with -10.0 kN.m"),
+    ("beam_governing_moment", _OVERHANG_6, "moment_kn_m", 30.0, "30.0 kN.m sagging at 3.0 m"),
+    ("beam_governing_moment", _OVERHANG_8, "moment_kn_m", -40.0, "-40.0 kN.m hogging at 2.0 m"),
+])
+def test_each_figure_of_the_new_words_is_what_the_calculator_returns(design, formula, inputs, output, figure, words):
+    assert words in _purpose(design, f"formula:{formula}")
+    status, result = _calc(formula, dict(inputs))
+    assert status == "success", result
+    assert result[output] == pytest.approx(figure, abs=0.01), result
+
+
+@pytest.mark.parametrize("fck,default,split,pct,aci", [(30, 4.117, 3.053, 10.2, 3.396), (40, 4.753, 3.525, 8.8, 3.921)])
+def test_the_rupture_figures_of_the_new_words_are_what_the_calculator_returns(qaqc, fck, default, split, pct, aci):
+    from app.lib.construction_formulas import run_calculation
+
+    words = _purpose(qaqc, "formula:modulus_of_rupture")
+    lead = "At 30 MPa the default gives" if fck == 30 else "at 40 MPa"
+    assert f"{lead} {default}" in words and f"{aci} MPa" in words
+    got = run_calculation("modulus_of_rupture", {"fck_n_mm2": fck})["result"]
+    assert (got["modulus_of_rupture_n_mm2"], got["split_cylinder_aci_n_mm2"], got["tensile_pct_of_compressive"]) == (
+        default, split, pct)
+    assert run_calculation("modulus_of_rupture", {"fck_n_mm2": fck, "code": "ACI 318-19"})["result"]["value"] == aci
+
+
+# The three lines rebuilt with their calculators in their own change: off, with the
+# words that describe the calculator before #1078, until that change lands.
+@pytest.mark.parametrize("formula,inputs,phrase,runs", [
     ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 500, "fc_mpa": 30, "code": "EC2"},
      "EC2 is refused in words, not computed to ACI", True),
     ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 420, "fc_mpa": 30, "code": "EC 2"},
      "EC2 is refused in words, not computed to ACI", True),
-    ("column_axial_capacity", dict(_COL, code="EC2"), "EC2 is refused in words, not computed to ACI", True),
-    ("column_axial_capacity", dict(_COL, code="EN 1992-1-1"), "EC2 is refused in words, not computed to ACI", True),
-    ("masonry_wall_capacity", dict(_WALL, code="Eurocode 6"), "EC 6 and Eurocode 6 are refused in words", True),
-    ("masonry_wall_capacity", dict(_WALL, code="EC 6"), "not computed to TMS 402", True),
-    ("steel_tension_capacity", {"gross_area_mm2": 2000, "net_area_mm2": 1600, "code": "BS 5950"},
-     "BS 5950 is computed to AISC", False),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3"}, "with no class and the default strength", False),
-    ("weld_capacity", {"leg_size_mm": 8, "length_mm": 200}, "With neither passed, the strength is 490 MPa", False),
-    ("beam_reactions", {"span_m": 6, "loads": []}, "With no loads every reaction is 0", False),
-    ("beam_reactions", {"span_m": 6, "loads": _UDL}, "taken when none is passed", False),
-    ("beam_governing_moment", {"span_m": 6, "loads": _UDL}, "simply_supported when none is passed", False),
     ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "EC2"}, "EC2 give the metric-technical", False),
     ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "eurocode"}, "EC2 give the metric-technical", False),
-    ("beam_reactions", {"span_m": 6, "support": "overhang", "support_positions_m": [1, 5],
-                        "loads": [{"kind": "udl", "w": 20}]}, "overhang is refused", True),
-    ("beam_governing_moment", {"span_m": 6, "support": "overhang", "support_positions_m": [1, 5],
-                               "loads": [{"kind": "udl", "w": 20}]}, "The same refusals as beam_reactions", True),
 ])
-def test_a_design_line_whose_words_are_no_longer_true_is_off(design, formula, inputs, phrase, runs):
+def test_a_line_rebuilt_with_its_calculator_stays_off_until_then(design, formula, inputs, phrase, runs):
     line = next(x for x in design["formulas"] if x["id"] == f"formula:{formula}")
     assert phrase in line["purpose"] and line["approved"] is False
     status, result = _calc(formula, dict(inputs))
