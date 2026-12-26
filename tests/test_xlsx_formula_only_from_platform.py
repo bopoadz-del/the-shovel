@@ -181,14 +181,24 @@ def test_an_answer_and_a_schedule_export_keep_the_words_exactly(words):
     assert [cells[("Schedule", at)] for at in ("A1", "C5", "J5", "A9")] == [(words, "s")] * 4
 
 
-@pytest.mark.parametrize("quantity, total", [("=E8", 60), ("=E8*F8", 60), (4, 160)])
-def test_a_bills_total_counts_only_the_formulas_the_platform_wrote(tmp_path, quantity, total):
-    """A quantity that is words is no number, as in the spreadsheet itself."""
+def _bill(tmp_path, quantity):
     path = str(tmp_path / "bill.xlsx")
     boq_excel.generate_cost_boq({}, [{"name": "Works", "items": [
         {"description": "Kerb", "qty": quantity, "rate": 25},
         {"description": "Pipe", "qty": 2, "rate": 30}]}]).save(path)
-    assert boq_excel.evaluate_workbook_total(path) == total
+    return path
+
+
+@pytest.mark.parametrize("quantity, total", [(4, 160), (-1, 35), (None, 60), ("", 60)])
+def test_a_bills_total_is_worked_from_the_platforms_formulas(tmp_path, quantity, total):
+    assert boq_excel.evaluate_workbook_total(_bill(tmp_path, quantity)) == total
+
+
+@pytest.mark.parametrize("quantity", ["=E8", "=E8*F8", "four"])
+def test_a_quantity_in_words_is_an_error_and_never_a_formula(tmp_path, quantity):
+    """The spreadsheet shows #VALUE! on such a line; no total is made up."""
+    with pytest.raises(ValueError, match="#VALUE!"):
+        boq_excel.evaluate_workbook_total(_bill(tmp_path, quantity))
 
 
 # --- no writer goes round the rule -------------------------------------------
@@ -196,14 +206,57 @@ def test_a_bills_total_counts_only_the_formulas_the_platform_wrote(tmp_path, qua
 #: What would put words in a spreadsheet without passing the rule: another
 #: workbook library, a formula object, a cell's inner fields, and a CSV file,
 #: whose cells carry no kind at all.
-_OTHER_LIBRARIES = {"xlsxwriter", "xlwt", "pyexcelerate", "odf"}
+_OTHER_LIBRARIES = {"xlsxwriter", "xlwt", "pyexcelerate", "pyexcel", "odf"}
 _FORMULA_OBJECTS = {"ArrayFormula", "DataTableFormula"}
 _CELL_FIELDS = {"data_type", "_value", "_bind_value", "check_string"}
 
 
+_CSV_WRITERS = {"writer", "DictWriter"}
+
+
+def _written_here(node, scope) -> bool:
+    """A formula spelled out in the code: a literal, an f-string that starts
+    with "=", a choice between such, or a name given nothing else in ``scope``."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str)
+    if isinstance(node, ast.JoinedStr):
+        first = node.values[0] if node.values else None
+        return isinstance(first, ast.Constant) and str(first.value).startswith("=")
+    if isinstance(node, ast.IfExp):
+        return _written_here(node.body, scope) and _written_here(node.orelse, scope)
+    if isinstance(node, ast.Name) and scope is not None:
+        args = [a.arg for f in ast.walk(scope) if isinstance(f, ast.arguments)
+                for a in (*f.posonlyargs, *f.args, *f.kwonlyargs, f.vararg, f.kwarg) if a]
+        stores = [n for n in ast.walk(scope) if isinstance(n, ast.Name) and n.id == node.id
+                  and isinstance(n.ctx, ast.Store)]
+        given = [a.value for a in ast.walk(scope) if isinstance(a, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == node.id for t in a.targets)]
+        return (node.id not in args and bool(given) and len(given) == len(stores)
+                and all(_written_here(v, None) for v in given))
+    return False
+
+
+def _formulas_not_written_here(tree):
+    scopes = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))] or [tree]
+    checked = set()
+    for scope in [*reversed(scopes), tree]:         # the innermost function first
+        for call in ast.walk(scope):
+            named = isinstance(call, ast.Call) and getattr(call.func, "attr", getattr(call.func, "id", ""))
+            if named != "write_formula" or id(call) in checked:
+                continue
+            checked.add(id(call))
+            text = call.args[1] if len(call.args) > 1 else next(
+                (k.value for k in call.keywords if k.arg == "formula"), None)
+            if not _written_here(text, scope):
+                yield "write_formula"
+
+
 def _ways_round(source: str) -> list[str]:
-    found = []
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    found = list(_formulas_not_written_here(tree))
+    csv_names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
+                 for a in n.names if a.name == "csv"}
+    for node in ast.walk(tree):
         names = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
@@ -211,20 +264,27 @@ def _ways_round(source: str) -> list[str]:
             names = [node.module or ""] + [f"{node.module}.{a.name}" for a in node.names]
         for name in names:
             parts = set(name.split("."))
-            if parts & (_OTHER_LIBRARIES | _FORMULA_OBJECTS) or name in ("csv.writer", "csv.DictWriter"):
+            if parts & (_OTHER_LIBRARIES | _FORMULA_OBJECTS | {"ExcelWriter"}) or (
+                    name in {f"csv.{w}" for w in (*_CSV_WRITERS, "*")}):
                 found.append(name)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            called = node.func.attr
+        if isinstance(node, ast.Call):
+            called = getattr(node.func, "attr", getattr(node.func, "id", ""))
             openpyxl_named = any(k.arg == "engine" and isinstance(k.value, ast.Constant)
                                  and k.value.value == "openpyxl" for k in node.keywords)
-            if called in ("to_csv", "DictWriter") or (called in ("to_excel", "ExcelWriter") and not openpyxl_named):
+            if called == "to_csv" or (called in ("to_excel", "ExcelWriter") and not openpyxl_named):
                 found.append(called)
-            if called == "writer" and isinstance(node.func.value, ast.Name) and "csv" in node.func.value.id:
-                found.append("csv.writer")
-        if isinstance(node, ast.Attribute) and node.attr in _FORMULA_OBJECTS:
-            found.append(node.attr)
-        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and node.attr in _CELL_FIELDS:
-            found.append(node.attr)
+            if called == "setattr" and isinstance(node.args[1], ast.Constant) and node.args[1].value in _CELL_FIELDS:
+                found.append(node.args[1].value)
+            for given in (*node.args, *(k.value for k in node.keywords if k.arg in ("media_type", "content_type"))):
+                if isinstance(given, ast.Constant) and str(given.value).startswith("text/csv"):
+                    found.append("text/csv")
+        if isinstance(node, ast.Attribute):
+            if node.attr in _CSV_WRITERS and isinstance(node.value, ast.Name) and node.value.id in csv_names:
+                found.append(f"csv.{node.attr}")
+            if node.attr in _FORMULA_OBJECTS:
+                found.append(node.attr)
+            if isinstance(node.ctx, ast.Store) and node.attr in _CELL_FIELDS:
+                found.append(node.attr)
     return found
 
 
@@ -240,6 +300,17 @@ def _ways_round(source: str) -> list[str]:
     ("frame.to_excel(path)", ["to_excel"]),
     ("frame.to_excel(path, engine='openpyxl')", []),
     ("import csv\nrows = csv.reader(f)", []),
+    ("import csv as c\nc.DictWriter(f, names)", ["csv.DictWriter"]),
+    ("from csv import *", ["csv.*"]),
+    ("from pandas import ExcelWriter", ["pandas.ExcelWriter"]),
+    ("import pyexcel", ["pyexcel"]),
+    ("setattr(cell, 'data_type', 'f')", ["data_type"]),
+    ("Response(text, media_type='text/csv; charset=utf-8')", ["text/csv"]),
+    ("if kind == 'text/csv':\n    read(f)", []),
+    ("def f(t):\n    write_formula(ws['A1'], t)", ["write_formula"]),
+    ("def f(t):\n    x = '=A1'\n    x = t\n    write_formula(ws['A1'], x)", ["write_formula"]),
+    ("def f(t):\n    write_formula(ws['A1'], formula=f'{t}')", ["write_formula"]),
+    ("def f(r):\n    x = f'=C{r}' if r else f'=D{r}'\n    write_formula(ws['A1'], x)", []),
     ("if cell.data_type == 'f':\n    ws.cell(1, 1, text)", []),
 ])
 def test_the_walk_sees_each_way_round(source, found):

@@ -175,15 +175,22 @@ def evaluate_workbook_total(src) -> float:
     return the Construction Cost Subtotal. Validates that the live formulas
     actually compute (not just that the strings exist). Handles only the
     patterns this generator emits: =A*B, =A+B, =SUM(range), =Sheet!Cell,
-    =IFERROR(x,0), bare cell refs."""
+    =IFERROR(x,0), bare cell refs. ``ValueError`` where the spreadsheet shows
+    #VALUE!: a line that multiplies or adds a cell holding words."""
     wb = openpyxl.load_workbook(src, data_only=False)
 
     def cell(sheet: str, coord: str) -> float:
         c = wb[sheet][coord]
         v = c.value
-        if c.data_type == "f":
+        if c.data_type == "f" and isinstance(v, str):
             return _eval(sheet, v[1:])
         return float(v) if isinstance(v, (int, float)) else 0.0
+
+    def operand(sheet: str, coord: str) -> float:
+        c = wb[sheet][coord.replace("$", "")]
+        if c.data_type == "s" and c.value:
+            raise ValueError(f"#VALUE!: {sheet}!{c.coordinate} holds words, not a number")
+        return cell(sheet, c.coordinate)
 
     def _eval(sheet: str, expr: str) -> float:
         expr = expr.strip()
@@ -205,10 +212,10 @@ def evaluate_workbook_total(src) -> float:
             return cell(m.group(1), m.group(2).replace("$", ""))
         m = re.fullmatch(r"([A-Z]+\$?\d+)\*([A-Z]+\$?\d+)", expr)
         if m:
-            return cell(sheet, m.group(1).replace("$", "")) * cell(sheet, m.group(2).replace("$", ""))
+            return operand(sheet, m.group(1)) * operand(sheet, m.group(2))
         m = re.fullmatch(r"([A-Z]+\$?\d+)\+([A-Z]+\$?\d+)", expr)
         if m:
-            return cell(sheet, m.group(1).replace("$", "")) + cell(sheet, m.group(2).replace("$", ""))
+            return operand(sheet, m.group(1)) + operand(sheet, m.group(2))
         m = re.fullmatch(r"([A-Z]+\$?\d+)", expr)
         if m:
             return cell(sheet, expr.replace("$", ""))
