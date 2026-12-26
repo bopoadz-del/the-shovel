@@ -118,6 +118,14 @@ def test_collects_a1_through_a9_with_figures_intact():
     assert "Named Engineer" in pairs[8]["answer"]
 
 
+@pytest.mark.parametrize("start,end,labels", [(3, 5, ["A3", "A4", "A5"]), (8, None, ["A8", "A9"]), (None, None, None)])
+def test_a_range_gives_those_answers_under_their_own_labels(start, end, labels):
+    whole = collect_answer_pairs(A1_A9_HISTORY)
+    got = collect_answer_pairs(A1_A9_HISTORY, start, end)
+    assert got == [p for p in whole if labels is None or p["label"] in labels]
+    assert [p["label"] for p in got] == (labels or [f"A{n}" for n in range(1, len(whole) + 1)])
+
+
 def test_skips_the_export_ask_and_the_ready_confirmation():
     msgs = A1_A9_HISTORY + [
         {"role": "user", "content": H1_EXPORT_ASK},

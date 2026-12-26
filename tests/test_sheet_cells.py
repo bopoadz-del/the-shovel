@@ -14,6 +14,7 @@ NUMBERS = [
     ("AED 1,200.50", 1200.5, "\"AED \"#,##0.00"), ("85.75 SAR", 85.75, "0.00\" SAR\""),
     ("$99.95", 99.95, "\"$\"0.00"), ("SR 9,000", 9000, "\"SR \"#,##0"),
     ("42.5 m", 42.5, "0.0\" m\""), ("1,310 m³", 1310, "#,##0\" m³\""), ("64 m2", 64, "0\" m2\""),
+    ("1,200 TRY", 1200, "#,##0\" TRY\""), ("75.50 MAD", 75.5, "0.00\" MAD\""),
     ("٤٢٫٥", 42.5, "0.0"), ("١٬٢٠٠", 1200, "#,##0"),
 ]
 TEXT = ["0012", "4.2.1", "10-12", "10 - 12 m", "3 x 4", "C40/50", "2026-10-02", "1:50", "5 M", "~40", "40 approx",
@@ -24,6 +25,11 @@ TEXT = ["0012", "4.2.1", "10-12", "10 - 12 m", "3 x 4", "C40/50", "2026-10-02", 
 def test_a_figure_becomes_the_number_it_prints(printed, number, shape):
     value, given = sheet_cells.read_cell(printed)
     assert value == pytest.approx(number) and given == shape
+
+
+@pytest.mark.parametrize("row,column,name", [(1, 1, "A1"), (12, 28, "AB12")])
+def test_a_cell_is_named_as_the_sheet_names_it(row, column, name):
+    assert sheet_cells.cell_name(row, column) == name
 
 
 @pytest.mark.parametrize("printed", TEXT)

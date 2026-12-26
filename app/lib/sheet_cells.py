@@ -63,8 +63,7 @@ def read_cell(text: Any) -> Optional[Tuple[float, str]]:
         return None  # "SAR 5 m": two things are said of one figure
     if tail.lower() in _CG_MAGNITUDE and tail != tail.lower():
         return None  # "5 M": metres in capitals, or millions
-    if tail and tail != "%" and not re.fullmatch(_MONEY_AFTER, tail) and not _money_after(figure + after) \
-            and not is_unit(tail):
+    if tail and tail != "%" and not _money_after(figure + after) and not is_unit(tail):
         return None
     decimals = len(figure.partition(".")[2])
     shape = ("#,##0" if "," in figure else "0") + ("." + "0" * decimals if decimals else "")
@@ -78,7 +77,7 @@ def read_cell(text: Any) -> Optional[Tuple[float, str]]:
 
 
 def _money_after(text: str) -> bool:
-    """A currency whose reading depends on the figure before it."""
+    """A figure and its currency. Some codes are read by the figure before them."""
     return re.fullmatch(rf"{_FIGURE}\s*{_MONEY_AFTER}", text.rstrip()) is not None
 
 

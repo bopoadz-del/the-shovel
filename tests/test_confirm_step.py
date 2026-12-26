@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import update
 
-from app.core import byte_store, confirm, features, file_crypto, users
+from app.core import byte_store, confirm, deliveries, features, file_crypto, users
 from app.core.db import SessionLocal
 from app.core.models import Confirmation
 from tests._fixture_values import PASSWORD
@@ -98,6 +98,66 @@ async def test_a_press_that_may_not_happen_does_nothing_and_leaves_the_card(step
         await confirm.confirm(row["id"], version, auth)
     assert stop.value.status_code == status and step.did == []
     assert confirm.get(row["id"], step.user)["state"] == "waiting"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [p for p, _ in PAYLOADS])
+@pytest.mark.parametrize("refuses", [True, False])
+async def test_a_check_that_waits_is_waited_for(step, monkeypatch, payload, refuses):
+    """A kind may ask the other side before it goes: the answer counts."""
+    asked = []
+
+    async def check(given, _auth):
+        await asyncio.sleep(0)
+        asked.append(given)
+        if refuses:
+            raise HTTPException(409, "not now")
+
+    kind = confirm._KINDS["test"]
+    monkeypatch.setitem(confirm._KINDS, "test", confirm.Kind("test", "confirm_test", check, kind.do))
+    row = step.propose(payload, data=None)  # a card with no file of its own
+    try:
+        await confirm.confirm(row["id"], row["version"], step.auth)
+    except HTTPException as stop:
+        assert refuses and stop.status_code == 409
+    assert asked == [payload] and step.did == ([] if refuses else [payload])
+    assert confirm.get(row["id"], step.user)["state"] == ("waiting" if refuses else "done")
+
+
+@pytest.mark.parametrize("cards", [1, 3])
+def test_the_waiting_cards_of_a_user_are_theirs_and_of_that_kind(step, cards):
+    rows = [step.propose({"n": n}) for n in range(cards)]
+    _set(step.propose(), state="done")
+    assert sorted(r["id"] for r in confirm.waiting(step.user, "test")) == sorted(r["id"] for r in rows)
+    assert confirm.waiting("someone-else", "test") == confirm.waiting(step.user, "another") == []
+
+
+@pytest.mark.parametrize("dialect,locks", [("postgresql", 1), ("sqlite", 0)])
+def test_two_proposals_at_once_are_counted_one_after_the_other(dialect, locks):
+    class Session:
+        ran = []
+
+        def get_bind(self):
+            return type("Bind", (), {"dialect": type("D", (), {"name": dialect})})
+
+        def execute(self, statement, given):
+            self.ran.append((str(statement), given))
+
+    held = Session()
+    held.ran = []
+    confirm._one_proposal_at_a_time(held, "u1", "sheet")
+    assert [("pg_advisory_xact_lock" in s, g) for s, g in held.ran] == [(True, {"who": "confirmations:u1:sheet"})] * locks
+
+
+@pytest.mark.parametrize("module", [confirm, deliveries])
+@pytest.mark.parametrize("times", [2, 5])
+def test_the_table_is_made_once_for_a_database(monkeypatch, module, times):
+    made = []
+    monkeypatch.setattr(users, "init_db", lambda: made.append(1))
+    monkeypatch.setattr(module, "_initialized_for_url", None)
+    for _ in range(times):
+        module.init_db()
+    assert made == [1]
 
 
 @pytest.mark.asyncio

@@ -10,14 +10,14 @@ import uuid
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import update
 from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.core import (
-    agent_memory, byte_store, cleanup, confirm, deliveries, drive_auth, google_sheets, jwt_auth, users,
-)
+from app.core import agent_memory, byte_store, cleanup, confirm, jwt_auth, users
+from app.core import deliveries, drive_auth, google_sheets, sheet_delivery
 from app.core import projects as store
 from app.core.db import SessionLocal
 from app.core.models import Confirmation, Delivery
@@ -135,10 +135,11 @@ class Person:
         token = {"access_token": f"t-{account}", "refresh_token": "r", "expiry": time.time() + 3000, "email": account}
         drive_auth.save_token(self.id, {**token, **({"scopes": list(scopes)} if scopes else {})})
 
-    def answered(self, content, provenance=None):
+    def answered(self, content, provenance=()):
+        """An answer with these sources, and none of a turn that ran before."""
         agent_memory.get_or_create_conversation(self.chat, "project-assistant", self.project, owner_id=self.id)
         agent_memory.append_message(self.chat, "user", "What are the quantities?")
-        return agent_memory.append_message(self.chat, "assistant", content, provenance)["id"]
+        return agent_memory.append_message(self.chat, "assistant", content, list(provenance or ()))["id"]
 
     def call(self, method, path, **kw):
         return self.client.request(method, path, headers=self.headers, **kw)
@@ -301,6 +302,20 @@ def test_two_answers_of_the_same_words_keep_their_own_sources(client, google, wo
     assert (first[3], second[3]) == ("Trench.pdf", "Wall.pdf") and first[1] != second[1]
 
 
+@pytest.mark.parametrize("text", [
+    "# Trench\n\nIt is **3 m** wide.\n\n| Item | m |\n|---|---|\n| Wall | 2 |\n\nThen the wall.\n\n| A | B |\n|---|---|\n| 1 | 2 |",
+    "| البند | م |\n|---|---|\n| خندق | 3 |", "Only words, 4 m."])
+def test_the_cells_are_those_the_workbook_has(text):
+    """The places of the figures are read from the same steps as the file."""
+    from app.routers import exports
+
+    wb = load_workbook(exports._render_message_xlsx("P", text, "c"))
+    cells = exports._cells_in_order(text)
+    assert len(cells) == len({c[:2] for c in cells}) and all(wb[t][c].value == words for t, c, words in cells)
+    written = [c for ws in wb for row in ws.iter_rows(min_row=4 if ws.title == "Message" else 1) for c in row if c.value]
+    assert len(written) == len(cells)
+
+
 @pytest.mark.parametrize("fmt", ["xlsx", "docx"])
 def test_what_a_kept_report_was_made_from_is_as_before(client, google, monkeypatch, fmt):
     """A file is kept once under what it was made from: a word more in it and
@@ -314,6 +329,21 @@ def test_what_a_kept_report_was_made_from_is_as_before(client, google, monkeypat
     path = f"/v1/projects/{me.project}/conversations/{me.chat}/export"
     assert me.call("POST", path, params={"format": fmt, "scope": "answers"}).status_code == 200
     assert [sorted(p) for p in kept[0]["pairs"]] == [["answer", "label", "question"]]
+
+
+@pytest.mark.parametrize("to,fmt,switch,status", [
+    ("file", "docx", "false", None), ("file", "xlsx", "true", None), ("google_sheet", "xlsx", "true", None),
+    ("google_sheet", "xlsx", "false", 404), ("google_sheet", "docx", "true", 422)])
+def test_where_an_export_may_go_is_said_before_any_work(google, monkeypatch, to, fmt, switch, status):
+    from app.routers import exports
+
+    monkeypatch.setenv("GOOGLE_SHEETS_ENABLED", switch)
+    if status is None:
+        assert exports._may_go_to(to, fmt) is None
+        return
+    with pytest.raises(HTTPException) as stop:
+        exports._may_go_to(to, fmt)
+    assert stop.value.status_code == status
 
 
 # -- what Google may answer ---------------------------------------------------
@@ -856,6 +886,59 @@ async def test_a_sheet_the_platform_made_is_not_taken_in_from_a_folder(client, m
     assert {(d["name"], d["reason"]) for d in out["skipped"]} == {
         ("Answer", google_sheets.REFUSED_IMPORT), ("Link B", google_sheets.REFUSED_IMPORT)}
     assert held.bytes_of == ["plain", "plain"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["Costs", {"query": "Costs"}, {}])
+async def test_the_drive_block_looks_for_the_name_it_was_given(monkeypatch, asked):
+    from app.blocks.google_drive import GoogleDriveBlock
+
+    wanted = []
+
+    class Listing(_Drive):
+        async def get(self, url, headers=None, params=None):
+            wanted.append(params["q"])
+            return await super().get(url, headers, params)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *_a, **_k: Listing(True))
+    out = await GoogleDriveBlock().process(asked, {"operation": "list", "access_token": "t"})
+    assert wanted == ["name contains 'Costs' and trashed=false" if asked else "'root' in parents and trashed=false"]
+    assert out["total"] == 4 and [f["id"] for f in out["files"]] == ["plain", "ours", "to-plain", "to-ours"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("file_id,ours", [("ours", True), ("to-ours", True), ("plain", False), ("to-plain", False)])
+async def test_the_drive_block_does_not_fetch_a_sheet_the_platform_made(monkeypatch, file_id, ours):
+    from app.blocks.google_drive import GoogleDriveBlock
+
+    held = _Drive(True)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *_a, **_k: held)
+    out = await GoogleDriveBlock().process({}, {"operation": "download", "file_id": file_id, "access_token": "t"})
+    assert bool(out.get("made_here")) is ours and out["status"] == ("error" if ours else "success")
+    assert held.bytes_of == ([] if ours else ["plain"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pages", [1, 3])
+async def test_a_folder_of_many_pages_is_read_to_its_end(client, monkeypatch, pages):
+    from app.routers import drive
+
+    asked = []
+
+    class Paged(_Drive):
+        async def get(self, url, headers=None, params=None):
+            asked.append((params or {}).get("pageToken"))
+            n = len(asked)
+            return httpx.Response(200, request=httpx.Request("GET", url), json={
+                "files": [{"id": f"f{n}", "name": f"n{n}.exe", "mimeType": "application/octet-stream"}],
+                **({"nextPageToken": f"p{n}"} if n < pages else {})})
+
+    me = Person(client)
+    monkeypatch.setattr(drive.httpx, "AsyncClient", lambda *_a, **_k: Paged(True))
+    out = await drive._walk_drive_folder_into_project(
+        folder_id="root", project_id=me.project, user_id=me.id, access_token="t")
+    assert asked == [None, "p1", "p2"][:pages]
+    assert sorted(d["name"] for d in out["skipped"]) == [f"n{n}.exe" for n in range(1, pages + 1)]
 
 
 @pytest.mark.parametrize("switch", ["true", "false"])

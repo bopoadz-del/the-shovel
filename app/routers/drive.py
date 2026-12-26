@@ -516,9 +516,11 @@ async def _walk_drive_folder_into_project(
     async def _list_folder(client: httpx.AsyncClient, fid: str) -> list[Dict[str, Any]]:
         q = f"'{fid}' in parents and trashed=false"
         out: list[Dict[str, Any]] = []
-        page_token: str | None = None
-        while True:
+        # Each page is asked for by the token of the one before it; none is the end.
+        page_token: str | None = ""
+        while page_token is not None:
             params: Dict[str, Any] = {
+                **({"pageToken": page_token} if page_token else {}),
                 "q": q,
                 "pageSize": 200,
                 "orderBy": "folder,name",
@@ -526,8 +528,6 @@ async def _walk_drive_folder_into_project(
                 "supportsAllDrives": "true",
                 "includeItemsFromAllDrives": "true",
             }
-            if page_token:
-                params["pageToken"] = page_token
             r = await client.get(
                 f"{_DRIVE_API}/files",
                 headers={"Authorization": f"Bearer {access_token}"},
@@ -536,9 +536,7 @@ async def _walk_drive_folder_into_project(
             r.raise_for_status()
             payload = r.json()
             out.extend(payload.get("files", []))
-            page_token = payload.get("nextPageToken")
-            if not page_token:
-                break
+            page_token = payload.get("nextPageToken") or None
         return out
 
     async def _download_bytes(client: httpx.AsyncClient, file_id: str, mime: str, name: str):
