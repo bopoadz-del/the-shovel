@@ -97,7 +97,7 @@
     {
       "id": "formula:leed_points_estimate",
       "fingerprint": "sha256:2bf6d03cd3708393",
-      "approved": false,
+      "approved": true,
       "purpose": "The certification level of a LEED v4 BD+C point total: Certified from 40 points, Silver from 50, Gold from 60, Platinum from 80, not certified below 40.",
       "not_to_be_confused_with": [],
       "verified_by": "read"
@@ -157,7 +157,7 @@
     {
       "id": "formula:material_stock_reconciliation",
       "fingerprint": "sha256:33bac0871d29bbe3",
-      "approved": false,
+      "approved": true,
       "purpose": "Stock reconciliation of one material at a production unit (a batching or asphalt plant, a bar yard, a precast yard, a stock of made units): opening stock plus receipts (or units produced) is the sub-total; less the closing stock is the consumption; less what is accounted for (the theoretical consumption of what was produced, or the issues) is the wastage, and its percent of what is accounted for. With the project's allowed wastage percent given, the excess over it; none is ever assumed.",
       "not_to_be_confused_with": [
         {
@@ -552,7 +552,7 @@
     {
       "id": "stock_reconciliation_to_wastage",
       "fingerprint": "sha256:c32280f297f6791b",
-      "approved": false,
+      "approved": true,
       "purpose": "A material's wastage from its stock: reconcile opening, receipts and closing into the consumption, then set that consumption against what the agreed production accounts for.",
       "when_not": "When the theoretical and agreed productions are already known: run material_wastage_percent alone.",
       "steps": [
