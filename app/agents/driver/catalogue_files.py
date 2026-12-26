@@ -564,10 +564,10 @@ def example_problems(doc: Dict[str, Any]) -> List[str]:
     arguments = doc["facts"]["call"]["arguments"]
     if doc["kind"] == "knowledge":
         return _knowledge_example_problems(where, arguments.get("rule_id"), example)
-    from app.lib.construction_formulas import run_calculation
+    from app.lib.construction_formulas import run_example
 
     calculation = arguments.get("calculation")
-    envelope = run_calculation(calculation, copy.deepcopy(example["inputs"]))
+    envelope = run_example(calculation, copy.deepcopy(example["inputs"]))
     result = envelope.get("result")
     if envelope.get("status") != "success" or not isinstance(result, dict):
         return [f"{where}: {calculation} did not run: {envelope.get('error') or envelope.get('status')}"]

@@ -172,7 +172,7 @@ _SMOKE_INPUTS = {
     "thermal_shrinkage_equivalence": dict(),
     "unit_weight_concrete": dict(),
     "wind_load_on_formwork": dict(wind_velocity_m_s=30, formwork_area_m2=50,
-                                  formwork_height_m=3, formwork_width_m=8),
+                                  formwork_height_m=5, formwork_width_m=10),
     # Referenced from construction_knowledge (reporting/commercial/procurement/risk).
     "calculate_evm": dict(bac=1_000_000, bcwp=400_000, bcws=500_000, acwp=450_000),
     "calculate_payment": dict(claimed_amount=100_000, certified_amount=90_000,

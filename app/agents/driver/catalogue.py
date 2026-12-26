@@ -45,6 +45,8 @@ KINDS = ("formula", "tool", "workflow", "skill", "kernel", "knowledge", "documen
 DECLARED = ("when_to_use", "when_not", "examples")
 
 LOOKUP = "catalogue_lookup"
+#: What a user reads while the model looks entries up.
+LOOKUP_NAME = "Platform catalogue"
 
 #: At most this many entries per lookup: the tool is never the whole
 #: catalogue.

@@ -324,14 +324,13 @@ def test_chat_block_stream_end_says_complete_only_with_words(monkeypatch, text, 
     import asyncio
 
     from app.routers import chat as chat_router
-    from tests.test_chat_stream_block_dispatch import _drain, _TextBlock
+    from tests.test_chat_stream_block_dispatch import _frames_of, _TextBlock
 
     block = _TextBlock(text)
     monkeypatch.setattr(chat_router, "BLOCK_REGISTRY", {"chat": lambda: block})
     monkeypatch.setitem(chat_router.block_instances, "chat", block)
     monkeypatch.setattr(chat_router, "_persist_chat_turn", lambda *a, **k: None)
     monkeypatch.setattr(chat_router.asyncio, "sleep", _no_sleep)
-    response = asyncio.run(chat_router.chat_stream(chat_router.ChatRequest(message="ask"),
-                                                   auth={"user_id": "u-probe", "role": "user"}))
-    end = next(f for f in _drain(response) if f.get("type") == "end")
+    frames = _frames_of(chat_router.ChatRequest(message="ask"), {"user_id": "u-probe", "role": "user"})
+    end = next(f for f in frames if f.get("type") == "end")
     assert end["complete"] is complete

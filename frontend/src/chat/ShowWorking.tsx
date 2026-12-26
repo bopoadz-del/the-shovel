@@ -13,7 +13,7 @@ import './ShowWorking.css'
 
 interface Props {
   sheet: unknown
-  /** trace/1 `ended`: answer | asked_input | ceiling. */
+  /** trace/1 `ended` (answer | asked_input | ceiling), or 'stopped'. */
   ended?: string
 }
 

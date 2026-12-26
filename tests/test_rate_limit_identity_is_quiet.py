@@ -87,7 +87,7 @@ def test_jwt_caller_is_identified_as_user_without_logging(monkeypatch):
     monkeypatch.setattr(app_main._jwt_auth, "decode_token",
                         lambda _t: {"user_id": "u-42"})
     ident = _identity(_Req("Bearer a.b.c"))
-    assert ident == "user:u-42"
+    assert ident == "user:u-42:0"
     assert not _identity.records
 
 

@@ -114,7 +114,7 @@ def test_what_cannot_be_known_runs_everything(small, change, why):
     plan = small.after(change)
     assert plan.mode == "all"
     assert why in plan.reason
-    assert plan.timing
+    assert plan.alone_in("postgres", "timing") == ["tests/test_clock.py"]
 
 
 @pytest.mark.parametrize("name, text, why", [
@@ -198,25 +198,48 @@ def test_the_number_of_shards_follows_the_measured_seconds(mode, seconds, most, 
     assert shards(Plan(mode, "", seconds=seconds), most) == expected
 
 
+TWO = {"tests/test_a.py": ["ran x"], "tests/test_b.py": ["ran x"]}
+
+
 @pytest.mark.parametrize("plan, args, outputs", [
-    (Plan("all", "no map"), ["tests/", "--ignore=tests/browser"],
-     {"mode": "all", "timing": "true", "sqlite_count": "3", "postgres_count": "4"}),
-    (Plan("chosen", "two", {"tests/test_b.py": ["ran x"], "tests/test_a.py": ["ran x"]}, timing=False),
-     ["tests/test_a.py", "tests/test_b.py"],
-     {"mode": "chosen", "timing": "false", "sqlite_shards": "[1]", "postgres_count": "1"}),
+    (Plan("all", "no map", alone={"timing": ["tests/test_c.py"]}),
+     {"production-like": ["tests/", "--ignore=tests/browser"], "virgin": ["tests/", "--ignore=tests/browser"],
+      "postgres-timing": ["tests/test_c.py"], "virgin-serial": []},
+     {"mode": "all", "timing": "true", "virgin_mode": "all", "postgres_mode": "all", "postgres_count": "4"}),
+    (Plan("chosen", "two", TWO, only={"virgin": {"tests/test_b.py": "kit"}, "postgres": {}},
+          alone={"timing": ["tests/test_a.py"]}),
+     {"production-like": ["tests/test_a.py", "tests/test_b.py"], "virgin": ["tests/test_b.py"], "postgres": [],
+      "production-like-timing": ["tests/test_a.py"], "virgin-timing": []},
+     {"mode": "chosen", "timing": "false", "virgin_mode": "chosen", "postgres_mode": "none", "postgres_count": "1"}),
 ])
 def test_the_plan_is_written_for_pytest_and_for_the_jobs(tmp_path, plan, args, outputs):
     given = write_plan(plan, tmp_path / "out", sqlite=3, postgres=4)
-    assert (tmp_path / "out" / "args.txt").read_text().split() == args
+    assert {k: (tmp_path / "out" / f"args-{k}.txt").read_text().split() for k in args} == args
     assert {k: given[k] for k in outputs} == outputs
     assert json.loads((tmp_path / "out" / "plan.json").read_text())["mode"] == plan.mode
+
+
+@pytest.mark.parametrize("plan, groups", [
+    (Plan("all", ""), [("virgin", 1, 3), ("virgin", 2, 3), ("virgin", 3, 3),
+                       ("production-like", 1, 3), ("production-like", 2, 3), ("production-like", 3, 3)]),
+    (Plan("chosen", "", TWO, only={"virgin": {}, "postgres": {}}, spent={"tests/test_a.py": 1900, "tests/test_b.py": 1}),
+     [("production-like", 1, 2), ("production-like", 2, 2)]),
+    (Plan("chosen", "", TWO, only={"virgin": {"tests/test_b.py": "kit"}, "postgres": {}},
+          spent={"tests/test_a.py": 1900, "tests/test_b.py": 1}),
+     [("virgin", 1, 1), ("production-like", 1, 2), ("production-like", 2, 2)]),
+])
+def test_each_profile_has_the_shards_its_own_tests_need(tmp_path, plan, groups):
+    listed = json.loads(write_plan(plan, tmp_path, sqlite=3, postgres=4)["sqlite_shards"])
+    assert [(g["profile"], g["shard"], g["count"]) for g in listed] == groups
+    assert {g["cerebrum_domain_kits"] for g in listed if g["profile"] == "production-like"} == {"construction"}
 
 
 @pytest.mark.parametrize("mode, seconds, works", [
     ("all", 0, [1, 2, 3, 4]), ("chosen", 10, [1]), ("chosen", 2000, [1, 2, 3]), ("none", 0, []),
 ])
 def test_every_postgres_shard_is_listed_because_main_requires_it_by_name(tmp_path, mode, seconds, works):
-    given = write_plan(Plan(mode, "", seconds=seconds), tmp_path, sqlite=3, postgres=4)
+    tests = {"tests/test_a.py": ["ran x"]} if mode == "chosen" else {}
+    given = write_plan(Plan(mode, "", tests, seconds=seconds), tmp_path, sqlite=3, postgres=4)
     listed = json.loads(given["postgres_shards"])
     assert [s["shard"] for s in listed] == [1, 2, 3, 4]
     assert [s["shard"] for s in listed if s["run"] == "true"] == works
@@ -233,9 +256,27 @@ def test_the_reasons_are_said_in_words(plan, said):
     assert [s for s in said if s not in text] == []
 
 
-def _record(collected=(), ran=None) -> dict:
-    return {"collected": list(collected), "ran": ran or {}}
+def _record(collected=(), ran=None, marks=None) -> dict:
+    return {"collected": list(collected), "ran": ran or {}, "marks": marks or {}}
 
+
+@pytest.mark.parametrize("marks, listed, faults", [
+    ({"tests/test_clock.py": ["timing"]}, {"timing": ["tests/test_clock.py"]}, 0),
+    ({"tests/test_clock.py": ["timing"], "tests/test_add.py": ["serial"]}, {"timing": ["tests/test_clock.py"], "serial": []}, 1),
+])
+def test_a_marked_test_its_own_step_was_not_given_is_a_fault(small, marks, listed, faults):
+    plan = {"mode": "all", "tests": [], "alone": listed}
+    found = check(plan, [_record(["tests/test_add.py"], {"tests/test_add.py": 1}, marks)], small.root)
+    assert len(found) == faults
+    assert all("tests/test_add.py" in f and "serial" in f for f in found)
+
+
+@pytest.mark.parametrize("profile, faults", [("virgin", 0), ("production-like", 1)])
+def test_each_suite_is_held_to_its_own_share(small, profile, faults):
+    plan = {"mode": "chosen", "tests": ["tests/test_add.py", "tests/test_rated.py"],
+            "only": {"virgin": {"tests/test_add.py": "kit"}}}
+    found = check(plan, [_record(["tests/test_add.py"], {"tests/test_add.py": 1})], small.root, profile)
+    assert len(found) == faults
 
 @pytest.mark.parametrize("mode, records, faults", [
     ("chosen", [_record(["tests/test_add.py"], {"tests/test_add.py": 1}), _record(["tests/test_clock.py"])], []),

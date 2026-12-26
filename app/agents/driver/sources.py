@@ -42,11 +42,15 @@ def _hits(trail: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             payload = json.loads(m.get("content") or "")
         except (TypeError, ValueError):
             continue
-        result = payload.get("result") if isinstance(payload, dict) else None
-        for hit in (result or {}).get("results") or [] if isinstance(result, dict) else []:
-            if isinstance(hit, dict):
-                out.append(hit)
+        out.extend(passages(payload))
     return out
+
+
+def passages(payload: Any) -> List[Dict[str, Any]]:
+    """The passages one retrieval tool's result holds."""
+    result = payload.get("result") if isinstance(payload, dict) else None
+    found = result.get("results") if isinstance(result, dict) else None
+    return [hit for hit in found if isinstance(hit, dict)] if isinstance(found, list) else []
 
 
 def _confidence(score: float) -> str:
@@ -262,6 +266,13 @@ def library_names(trail: List[Dict[str, Any]]) -> Dict[str, str]:
         if layer in LIBRARY_LAYERS and stored:
             out[stored] = str(hit.get("title") or "").strip() or library_title(stored)
     return out
+
+
+def document_title(hit: Dict[str, Any]) -> str:
+    """The document a passage is from, as the Sources panel names it."""
+    layer = str(hit.get("origin") or hit.get("layer") or "own")
+    name = _display_name(hit, layer)
+    return library_title(name) if layer in LIBRARY_LAYERS else name
 
 
 def _hit_name(hit: Dict[str, Any]) -> str:
