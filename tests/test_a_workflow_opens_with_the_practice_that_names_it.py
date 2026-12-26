@@ -21,7 +21,12 @@ def test_every_workflow_opens_with_the_approved_text_that_names_it(entry_id):
 
 
 def test_some_workflows_have_practice_and_the_check_above_is_not_empty():
-    assert sum(1 for w in WORKFLOWS if _naming(w.partition(":")[2])) >= 10
+    """Whatever kits are loaded: where approved text names a workflow, at least one opens with it."""
+    names = [w.partition(":")[2] for w in WORKFLOWS]
+    named = [n for n in names if _naming(n)]
+    assert named or not any(n in e["text"] for n in names for e in catalogue.taught_item_entries())
+    for name in named:
+        assert catalogue.lookup([f"workflow:{name}"])["entries"][0]["practice"]
 
 
 @pytest.mark.parametrize("name, text, given", [
