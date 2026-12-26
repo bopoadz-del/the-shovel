@@ -33,7 +33,8 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_OPS_ROLE_ARN }}
-          role-duration-seconds: 21600
+          # One hour: the job makes a few short calls per task and waits for nothing.
+          role-duration-seconds: 3600
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Stop orphaned standalone the-fork tasks

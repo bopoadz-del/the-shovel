@@ -114,9 +114,13 @@ image can use.
 ## GitHub sign-in to AWS
 
 The workflows hold no AWS key. GitHub gives each run a signed token, AWS
-checks it against `trust-policy.json`, and the run gets credentials that end
-with the job (at most 6 hours). Only runs started from `main` of this
-repository are trusted; a dispatch from another branch is refused.
+checks it against `trust-policy.json`, and the run gets temporary credentials.
+They last for the time the workflow asks for (1 hour unless it says otherwise,
+at most 6 hours) and AWS does not end them when the job ends. A workflow with
+an open-ended wait asks for 6 hours, the longest a job may run. To cut off
+credentials that leaked, use "Revoke active sessions" on the role in the IAM
+console. Only runs started from `main` of this repository are trusted; a
+dispatch from another branch is refused.
 
 There are two roles:
 
@@ -129,9 +133,13 @@ The deploy role cannot read a secret or start a task. The ops role cannot
 push an image. A job whose variable is empty stops before it signs in and
 names the variable.
 
-Do these steps in this order. Step 5 must be done before the merge: the merge
-itself deploys. Run steps 1 to 4 from this directory, signed in to AWS as an
-administrator, in region `us-west-2`.
+A job that signs in runs no code from a ref that somebody typed in. The runner
+executes only the workflow's own commit; another ref is build input and runs
+inside a container.
+
+Do these steps in this order. Steps 1 to 6 must be done before the merge: the
+merge itself deploys. Run steps 1 to 5 from this directory, on the branch that
+is to be merged, signed in to AWS as an administrator, in region `us-west-2`.
 
 1. Set the account id, and register GitHub as an identity provider. Skip the
    second command if the first list already shows
@@ -158,19 +166,51 @@ administrator, in region `us-west-2`.
      --query "taskDefinition.{$NAMES}" >> /tmp/tasks.json
    ```
 
-3. Fill the placeholders and read the three results before you use them.
+3. Fill the placeholders and read the three results before you use them. The
+   repository's name and ids come from GitHub; do not type them.
 
    ```bash
+   gh api repos/bopoadz-del/the-shovel > /tmp/repo.json
    for p in trust-policy permissions-deploy permissions-ops; do
-     jq --arg account "$ACCOUNT_ID" --slurpfile tasks /tmp/tasks.json \
-       -f fill-policy.jq "$p.json" > "/tmp/$p.json"
+     jq --arg account "$ACCOUNT_ID" --slurpfile repo /tmp/repo.json \
+       --slurpfile tasks /tmp/tasks.json -f fill-policy.jq "$p.json" > "/tmp/$p.json"
    done
    ```
 
    If a secret uses its own KMS key and not `aws/secretsmanager`, the ops role
    also needs `kms:Decrypt` and `kms:GenerateDataKey` on that key.
 
-4. Create the two roles.
+4. Confirm the subject GitHub really sends. This runs a small workflow on a
+   throwaway branch. It prints the `sub` claim, never the token, and does not
+   call AWS.
+
+   ```bash
+   git switch -c oidc-subject-check
+   cp print-oidc-subject.yml ../../.github/workflows/
+   git add ../../.github/workflows/print-oidc-subject.yml
+   git commit -m "Print the sign-in subject"
+   git push origin oidc-subject-check
+   ```
+
+   Wait until the `print-oidc-subject` run is finished, then compare and clean
+   up:
+
+   ```bash
+   RUN=$(gh run list --repo bopoadz-del/the-shovel --branch oidc-subject-check \
+     --json databaseId,name --jq 'map(select(.name == "print-oidc-subject"))[0].databaseId')
+   SENT=$(gh run view "$RUN" --repo bopoadz-del/the-shovel --log | grep -o 'sub=repo:[^[:space:]]*' | cut -d= -f2-)
+   WANT=$(jq -r '.Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]' /tmp/trust-policy.json)
+   printf 'GitHub sends: %s\nAWS expects:  %s\n' "$SENT" "$WANT"
+   [ "${SENT%:ref:*}" = "${WANT%:ref:*}" ] && echo SAME || echo "DIFFERENT, stop here"
+   git switch - && git branch -D oidc-subject-check
+   git push origin --delete oidc-subject-check
+   ```
+
+   Only the branch at the end may differ. On `DIFFERENT`, do not go on: set the
+   `sub` in `/tmp/trust-policy.json` to the text GitHub sends, with `main` in
+   place of `oidc-subject-check`, and compare again.
+
+5. Create the two roles.
 
    ```bash
    for r in deploy ops; do
@@ -183,7 +223,7 @@ administrator, in region `us-west-2`.
    done
    ```
 
-5. Set the two repository variables.
+6. Set the two repository variables.
 
    ```bash
    gh variable set AWS_DEPLOY_ROLE_ARN --repo bopoadz-del/the-shovel \
@@ -192,10 +232,10 @@ administrator, in region `us-west-2`.
      --body "arn:aws:iam::$ACCOUNT_ID:role/shovel-github-ops"
    ```
 
-6. Merge. The deploy that follows is the first use of the deploy role. If AWS
+7. Merge. The deploy that follows is the first use of the deploy role. If AWS
    refuses it, the run stops before the live service changes.
 
-7. Run one read-only workflow. It uses the ops role to start a task and read
+8. Run one read-only workflow. It uses the ops role to start a task and read
    its log.
 
    ```bash
@@ -203,7 +243,7 @@ administrator, in region `us-west-2`.
      --ref main -f project_id=<PROJECT_ID>
    ```
 
-8. When both runs are green, delete the old keys. Deactivate the key first
+9. When both runs are green, delete the old keys. Deactivate the key first
    (`<CI_USER>` is the IAM user that owns it), wait for the next deploy to
    pass, then delete it. Keep the key if anything outside this repository
    still uses it.
@@ -217,12 +257,27 @@ administrator, in region `us-west-2`.
    ```
 
 If sign-in fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`,
-compare the `sub` in `trust-policy.json` with the one GitHub sent. It is in the
-`AssumeRoleWithWebIdentity` event in CloudTrail. A job that gains an
-`environment:` sends `repo:<owner>/<repo>:environment:<name>`, so that value has
-to be added to the trust policy.
+the `sub` on the role is not the one GitHub sent. Compare them with step 4,
+using `/tmp/trust-policy.json` from the role itself:
+
+```bash
+aws iam get-role --role-name shovel-github-deploy \
+  --query Role.AssumeRolePolicyDocument --output json > /tmp/trust-policy.json
+```
+
+Three things change the `sub`. The run was not started from `main`: start it
+from `main`. The repository was renamed or moved to another owner: run step 3
+again. A job gained an `environment:`: it then sends
+`repo:<owner>@<owner id>/<repo>@<repo id>:environment:<name>`, and that value has
+to be added to `trust-policy.json`. Put the new file on both roles with
+`aws iam update-assume-role-policy --role-name <ROLE> --policy-document file:///tmp/trust-policy.json`.
 
 When a workflow starts to make a new AWS call, add the action to the policy
 file and run step 3 and `put-role-policy` again.
 `tests/test_workflows_sign_in_to_aws_with_oidc.py` fails until the file covers
-the call.
+the call. It reads `aws` commands in workflow steps, in the shell and Python
+scripts those steps start, in the modules those import from `scripts/`, and in
+Python written inside a step. It also fails on a call it cannot read: a service
+or verb held in a variable, or `boto3`. It does not read calls made by a
+third-party action or inside a container, or a command whose first word is held in a variable
+(`$AWS iam ...`).

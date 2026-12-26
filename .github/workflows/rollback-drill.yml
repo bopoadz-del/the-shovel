@@ -44,7 +44,8 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_OPS_ROLE_ARN }}
-          role-duration-seconds: 21600
+          # One hour: its waits are capped at 2 x 300 s, the rest are short calls.
+          role-duration-seconds: 3600
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Probe live sha before the drill

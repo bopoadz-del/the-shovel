@@ -6,8 +6,8 @@
 #
 # What the image is:
 #   1. the app at `app_ref`, built from that ref's own Dockerfile (the same
-#      build deploy-aws runs, so the embedder, OCR stack and verified model
-#      weights are the ones a deploy of that ref would carry);
+#      build deploy-aws runs, so the embedder and OCR stack are the ones a
+#      deploy of that ref would carry);
 #   2. with the throwaway Anthropic provider entry applied as a patch
 #      (`mt_a3/provider.diff` on `overlay_ref`) before the build;
 #   3. plus PRODUCT's runner and PLATFORM's turn guard (every other file under
@@ -20,9 +20,17 @@
 # The run refuses to overwrite an existing tag (the repository's tags are
 # mutable), and refuses any tag that does not start with `mt-a3-`.
 #
+# Whose code runs where: `app_ref` and `overlay_ref` need not be merged, and
+# this job may ask GitHub for a sign-in token. So the runner executes only the
+# scripts of the workflow's own checkout (`tools`). The two refs are data: they
+# are copied, patched, and run only inside a container. The model weights are
+# therefore the ones pinned on the workflow's own commit; the Dockerfile of
+# `app_ref` checks them against its own pin, so a ref that pins other weights
+# fails the build.
+#
 # What it does NOT do: deploy; touch the `the-fork` service, the `the-fork`
 # task definition, or the `latest` tag; register any task definition; read
-# any secret value. It uses the AWS credentials deploy-aws already uses.
+# any secret value. It signs in to the same AWS role as deploy-aws.
 #
 # Deleting it after the test (by hand, once):
 #   aws ecr batch-delete-image --region us-west-2 --repository-name the-fork \
@@ -73,15 +81,23 @@ jobs:
             exit 1
           fi
 
+      - name: The workflow's own commit, the only code the runner executes
+        uses: actions/checkout@v4
+        with:
+          path: tools
+          persist-credentials: false
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.app_ref }}
           path: app
+          persist-credentials: false
 
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.overlay_ref }}
           path: overlay
+          persist-credentials: false
 
       - name: Resolve the tag
         id: tag
@@ -105,6 +121,13 @@ jobs:
           for f in provider.diff guard.py runner.py; do
             [ -f "$src/$f" ] || { echo "::error::$src/$f is missing"; exit 1; }
           done
+          # A link could point at a file of the runner; copying it would put
+          # that file in the image.
+          links=$(find "$src" -type l)
+          if [ -L "$src" ] || [ -n "$links" ]; then
+            echo "::error::$src holds a symbolic link: $links"
+            exit 1
+          fi
           # The patch may change application code only.
           outside=$(git -C app apply --numstat "../$src/provider.diff" | awk '$3 !~ /^app\// {print $3}')
           if [ -n "$outside" ]; then
@@ -149,10 +172,23 @@ jobs:
           fi
 
       - name: Fetch and verify model weights
-        working-directory: app
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/fetch_model.py --image
+        run: |
+          set -euo pipefail
+          python3 tools/scripts/fetch_model.py --image
+          # The build context must hold a real data/models directory, not a
+          # link to somewhere else on the runner.
+          into="$(realpath app)/data/models"
+          mkdir -p "$into"
+          if [ "$(realpath "$into")" != "$into" ]; then
+            echo "::error::data/models of the app ref is a symbolic link"
+            exit 1
+          fi
+          jq -r '.files[] | select(.required_for_image) | .name' tools/data/models/manifest.json |
+            while read -r name; do
+              cp --remove-destination "tools/data/models/$name" "$into/"
+            done
 
       - name: Build the app image (local only, never pushed)
         working-directory: app

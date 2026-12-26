@@ -1,0 +1,25 @@
+# Prints the subject GitHub puts in this repository's sign-in token, and
+# nothing else of the token. Not an active workflow: README.md says when to
+# copy it to a throwaway branch. The token is asked for with an audience that
+# AWS does not accept.
+name: print-oidc-subject
+
+on:
+  push:
+    branches: [oidc-subject-check]
+
+permissions:
+  id-token: write
+
+jobs:
+  subject:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Print the sub claim only
+        run: |
+          set -euo pipefail
+          sub=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=subject-check" \
+            | jq -r '.value | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson | .sub')
+          echo "sub=$sub"
