@@ -320,6 +320,11 @@ for _kernel, _parts in APPROVED_26_DEC_TRUE_WORDS.items():
 for _id in ("formula:rebar_lap_length", "formula:bolt_shear_capacity", "formula:modulus_of_elasticity_concrete"):
     APPROVED_LINES["kernel:design"]["formulas"].add(_id)
 
+#: Owner, 27 Dec ("these too"): the two chains he had dropped from sheet 1 are on, each
+#: figure of their examples run on two sets; with workflow:cde_post_rfi nothing is left off.
+APPROVED_LINES["kernel:base"].setdefault("chains", set()).add("package_cost_per_area")
+APPROVED_LINES["kernel:contracts"].setdefault("chains", set()).add("monthly_values_to_delay_damages")
+
 
 _P7 = "Packages are distributed at least 7 calendar days before the workshop."
 
@@ -1960,17 +1965,14 @@ def _signed_after(words, lead):
     return float(found.group(1))
 
 
-#: The lines that stay off, each with its reason: held by the 15 Dec read-back until a code
-#: fix or until its assumed site values are asked for, or dropped from sheet 1 by the owner.
-KEPT_OFF = {
-    "package_cost_per_area": "dropped from sheet 1 by the owner",
-    "monthly_values_to_delay_damages": "dropped from sheet 1 by the owner",
-}
+#: The lines that stay off, each with its reason. None since 27 Dec: the owner switched on the
+#: two chains he had dropped from sheet 1 ("these too").
+KEPT_OFF: dict = {}
 
 
 @pytest.mark.parametrize("part,kept_off", [
     ("formulas", set()),
-    ("chains", {"package_cost_per_area", "monthly_values_to_delay_damages"}),
+    ("chains", set()),
     ("knowledge", set()),
     ("skills", set()),
 ])
@@ -1984,6 +1986,61 @@ def test_the_only_lines_off_are_the_held_and_the_owners_dropped(shipped, part, k
     approved_named = {i for parts in APPROVED_LINES.values() for i in parts.get(part, set())}
     assert kept_off <= off and kept_off <= set(KEPT_OFF)
     assert not off & approved_named
+
+
+@pytest.mark.parametrize("quantity,rate,area,total,per_area", [(850, 42.5, 1200, 36125.0, 30.1),
+                                                              (320, 115.0, 640, 36800.0, 57.5)])
+def test_the_package_cost_chain_is_on_and_gives_its_total_per_area(shipped, quantity, rate, area, total, per_area):
+    chain = _chain(shipped["kernel:base"], "package_cost_per_area")
+    assert chain["approved"] is True
+    assert chain["steps"][1]["inputs"]["total_cost"] == {"from": {"step": 0, "output": "total_cost"}}
+    first = _run("unit_cost_total", {"quantity": quantity, "unit_rate": rate})
+    assert first["status"] == "success" and first["result"]["total_cost"] == total, first
+    second = _run("cost_per_area", {"total_cost": first["result"]["total_cost"], "area": area})
+    assert second["status"] == "success" and second["result"]["cost_per_area"] == per_area, second
+
+
+@pytest.mark.parametrize("values,costs,rate,days,contract,daily,total", [
+    ("400000, 600000, 500000", "380000, 560000, 470000", 0.1, 20, 1500000.0, 1500.0, 30000.0),
+    ("250000, 350000", "230000, 330000", 0.05, 14, 600000.0, 300.0, 4200.0),
+])
+def test_the_monthly_values_chain_is_on_and_totals_delay_damages_with_no_cap(
+        shipped, values, costs, rate, days, contract, daily, total):
+    chain = _chain(shipped["kernel:contracts"], "monthly_values_to_delay_damages")
+    assert chain["approved"] is True and "No cap is applied." in chain["purpose"]
+    flow = _run("cash_flow", {"monthly_value": values, "monthly_cost": costs, "advance_percent": 10,
+                              "retention_percent": 5, "payment_lag_days": 15})
+    assert flow["status"] == "success" and flow["result"]["contract_value"] == contract, flow
+    damages = _run("delay_damages_daily", {"contract_amount": flow["result"]["contract_value"],
+                                           "rate_percent": rate, "days": days})
+    assert damages["status"] == "success", damages
+    assert (damages["result"]["daily_amount"], damages["result"]["total_amount"]) == (daily, total)
+    assert not [key for key in damages["result"] if "cap" in key]
+
+
+@pytest.mark.parametrize("params,says,phrase", [
+    ({}, "cde_project_id is required", "without the project id it asks for it"),
+    ({"cde_project_id": "P-100"}, "no question/body to post", "a draft with no question or body is refused"),
+    ({"cde_project_id": "P-200", "subject": "Level 3 slab opening", "question": "Confirm the opening size."},
+     "is not configured", "nothing is posted and the reply says so"),
+    ({"cde_project_id": "P-300", "subject": "Grid C footing", "question": "Confirm the founding level."},
+     "is not configured", "no RFI number is made up here"),
+])
+def test_the_cde_post_line_is_on_and_says_what_the_workflow_does(monkeypatch, params, says, phrase):
+    import asyncio
+
+    from app.agents.driver import routes
+
+    # no connection to a CDE is set up here, whatever the machine's own settings
+    for name in ("ACONEX_ENABLED", "ACONEX_CLIENT_ID", "ACONEX_CLIENT_SECRET", "ACONEX_ACCESS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    path = Path(__file__).resolve().parents[1] / "catalogue_packs" / "contracts.json"
+    line = next(x for x in json.loads(path.read_text(encoding="utf-8"))["rag"] if x["id"] == "workflow:cde_post_rfi")
+    assert line["approved"] is True and phrase in line["purpose"]
+    out = asyncio.run(routes.run({"workflow": "cde_post_rfi", "params": dict(params)},
+                                 "post the RFI draft to the CDE", "proj-x", "user-x", "ws-proj-x-1"))
+    assert out["ok"] is False and says in str(out.get("missing") or out.get("error")), out
+    assert "register number" not in str(out) and "rfi_number" not in str(out)
 
 
 @pytest.mark.parametrize("part", ["knowledge", "skills", "chains"])
