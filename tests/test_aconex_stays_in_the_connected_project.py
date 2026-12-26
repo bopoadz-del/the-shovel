@@ -180,6 +180,39 @@ def test_only_an_admin_pulls_aconex_documents_in(client, reached, endpoint, body
     assert not reached
 
 
+@pytest.mark.parametrize("held, says", [(True, True), (False, False)])
+def test_a_sync_says_connected_only_when_documents_came(client, reached, monkeypatch, held, says):
+    async def none(self, cde_project_id):
+        return []
+
+    if not held:
+        monkeypatch.setattr(FakeCdeClient, "list_documents", none)
+    headers = _admin(client, "came")
+    pid = _project(client, headers, "came")
+    store.set_cde_project(pid, "connected-1")
+    assert not store.get_project(pid)["aconex_connected"]
+    assert _route(connectors.sync_aconex)(client, headers, pid, {}).status_code == 200
+    assert bool(store.get_project(pid)["aconex_connected"]) == says
+
+
+@pytest.mark.parametrize("events", [None, [{"id": "one"}]])
+def test_the_construction_actions_answer_from_the_connected_project(client, reached, events):
+    from app.containers.construction.documents import ConstructionDocumentsMixin as Actions
+
+    headers, user_id = _user(client, "act")
+    pid = _project(client, headers, "act")
+    store.set_cde_project(pid, "connected-1")
+
+    async def go():
+        return (await Actions().cde_post_rfi({**RFI, "project_id": pid}, {}),
+                await Actions().cde_poll_events({"events": events}, {"project_id": pid}))
+
+    posted, polled = _as(user_id, go)
+    assert (posted["status"], posted["post"]["raw"]["cde_project_id"]) == ("success", "connected-1")
+    assert (polled["action"], polled["cde_project_id"]) == ("cde_poll_events", "connected-1")
+    assert set(reached) == {"connected-1"}
+
+
 @pytest.mark.parametrize("operation, status", [("status", "success"), ("list_mail", "error")])
 def test_the_block_process_answers_its_own_status_with_no_project(reached, operation, status):
     answer = asyncio.run(AconexBlock().process({}, {"operation": operation}))
@@ -187,7 +220,6 @@ def test_the_block_process_answers_its_own_status_with_no_project(reached, opera
     assert not reached
 
 
-@needs_construction
 @pytest.mark.parametrize("events", [None, "not a list"])
 def test_the_construction_actions_refuse_with_no_project(reached, events):
     from app.containers.construction.documents import ConstructionDocumentsMixin as Actions
@@ -296,13 +328,12 @@ def test_a_users_own_project_routes_never_set_it(client, method, path):
     assert store.get_cde_project(changed) is None
 
 
-@needs_construction
 @pytest.mark.parametrize("action", ["cde_post_rfi", "cde_poll_events"])
 @pytest.mark.parametrize("nested", [False, True])
 def test_a_chat_tool_call_runs_on_the_turns_project(client, reached, action, nested):
     from app.agents.base.blocks import adapt_construction
     from app.agents.core.tool_registry import ToolCall
-    from app.dependencies import get_block_instance
+    from app.containers.construction import ConstructionContainer
 
     headers, user_id = _user(client, "turn")
     here, elsewhere = _project(client, headers, "here"), _project(client, headers, "else")
@@ -316,13 +347,12 @@ def test_a_chat_tool_call_runs_on_the_turns_project(client, reached, action, nes
         call = ToolCall(agent=None, name="construction", args=args, project_id=here)
         block_input, params = await adapt_construction(
             call, args.get("input"), args.get("params") or {})
-        return await get_block_instance("construction").execute(block_input, params)
+        return await ConstructionContainer().execute(block_input, params)
 
     _as(user_id, go)
     assert set(reached) == {"here-1"}
 
 
-@needs_construction
 @pytest.mark.parametrize("action", ["cde_post_rfi", "cde_poll_events"])
 @pytest.mark.parametrize("theirs, ours", [("input", "params"), ("params", "input")])
 def test_a_harmless_action_beside_it_does_not_hide_the_aconex_one(client, reached, action, theirs, ours):
@@ -330,7 +360,7 @@ def test_a_harmless_action_beside_it_does_not_hide_the_aconex_one(client, reache
     Aconex project of another of the user's projects."""
     from app.agents.base.blocks import adapt_construction
     from app.agents.core.tool_registry import ToolCall
-    from app.dependencies import get_block_instance
+    from app.containers.construction import ConstructionContainer
 
     headers, user_id = _user(client, "two")
     here, elsewhere = _project(client, headers, "here"), _project(client, headers, "else")
@@ -340,7 +370,7 @@ def test_a_harmless_action_beside_it_does_not_hide_the_aconex_one(client, reache
 
     async def go():
         call = ToolCall(agent=None, name="construction", args=args, project_id=here)
-        return await get_block_instance("construction").execute(
+        return await ConstructionContainer().execute(
             *await adapt_construction(call, args["input"], args["params"]))
 
     _as(user_id, go)
