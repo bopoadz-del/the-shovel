@@ -821,16 +821,22 @@ def craft_text(entry: Dict[str, Any]) -> str:
     return "\n".join(out)
 
 
-def in_the_message(kernel_id: str, part: str, item: Dict[str, Any]) -> bool:
+def in_the_message(kernel_id: str, part: str, item: Dict[str, Any],
+                   layout: Optional[Dict[str, Any]] = None) -> bool:
     """Whether a turn's system message carries the words of ``item``, by the
-    schema's part and never by its id. A formula line, a knowledge line of any
-    pack but the base one and a craft entry of kind ``example`` are listed in
-    the table of contents and open whole when looked up; everything else is
-    carried."""
+    schema's part and by what the sheet layout declares, never by an id
+    written here. A formula line, a knowledge line of any pack but the base
+    one, a craft entry of kind ``example`` and every worked chain but the one
+    its sheet names (``sheets.chain_every_turn``) are listed in the table of
+    contents and open whole when looked up; everything else is carried."""
     if part == "formulas":
         return False
     if part == "knowledge":
         return kernel_id == base_kernel_id()
+    if part == "chains":
+        from app.agents.driver import sheets
+
+        return sheets.chain_every_turn(kernel_id, item["id"], layout if layout is not None else sheets.load())
     return not (part == "craft" and item.get("kind") == "example")
 
 
@@ -861,7 +867,7 @@ def kernel_teaching(pack: Dict[str, Any],
     layout = layout if layout is not None else sheets.load()
 
     def keep(item: Dict[str, Any], part: str) -> bool:
-        if message and not in_the_message(pack["kernel"], part, item):
+        if message and not in_the_message(pack["kernel"], part, item, layout):
             return False
         if only is None:
             return True
@@ -947,11 +953,12 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
             groups.append(f"{kid}\n" + "\n".join(body))
     text = ""
     if groups:
-        text = ("Approved kernel teaching, every kernel (a formula, another knowledge file or a worked "
-                "case opens whole with catalogue_lookup, by its id in the table): what each knowledge file and "
+        text = ("Approved kernel teaching, every kernel (a formula, another knowledge file, another chain "
+                "or a worked case opens whole with catalogue_lookup, by its id in the table): what each "
+                "knowledge file and "
                 "skill is for, what it must not be confused with, when it is not for the job, what "
                 "feeds it and what it feeds, its steps, when it is done, what it refuses and a worked "
-                "example whose figures are example figures, not this project's; then worked chains, formula "
+                "example whose figures are example figures, not this project's; then one worked chain per subject, formula "
                 "steps run in this order, each linked input taking the earlier step's output, the "
                 "figures being what the formulas give for the example inputs, not this project's; then "
                 "the kernel's craft (tricks, rules of thumb, notes), whose figures are "

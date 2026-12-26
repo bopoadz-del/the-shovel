@@ -405,8 +405,8 @@ def _kept_every_turn(path: str) -> bool:
     try:
         with open(path, encoding="utf-8") as f:
             existing = json.load(f)
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError) as exc:
+        raise CatalogueFileError(f"{path}: unreadable, so not rewritten (fix or delete it): {exc}") from exc
     return isinstance(existing, dict) and existing.get("every_turn") is True
 
 

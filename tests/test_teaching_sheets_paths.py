@@ -91,5 +91,15 @@ def test_a_split_read_with_no_layout_handed_in_uses_the_shipped_layout(shipped, 
 @pytest.mark.parametrize("kernel_id", _KERNELS)
 def test_every_turn_teaching_heads_a_kernel_exactly_when_it_has_every_turn_items(shipped, kernel_id):
     packs, basis, layout = shipped
-    has = bool(kernel_packs.kernel_teaching(packs[kernel_id], basis, "every_turn", layout))
+    # what the message carries of it (``in_the_message``): an every-turn item
+    # that opens on lookup heads nothing
+    held = kernel_packs._held(packs, basis).get(kernel_id)
+    has = bool(kernel_packs.kernel_teaching(packs[kernel_id], basis, "every_turn", layout, held, True))
     assert (f"\n{kernel_id}\n" in "\n" + kernel_packs.teaching_block(packs, basis)) is has
+
+
+def test_some_kernel_is_headed_and_some_kernel_is_not(shipped):
+    packs, basis, _layout = shipped
+    block = "\n" + kernel_packs.teaching_block(packs, basis)
+    headed = [k for k in _KERNELS if f"\n{k}\n" in block]
+    assert headed and len(headed) < len(_KERNELS)
