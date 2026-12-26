@@ -2073,7 +2073,11 @@ def admin_corpus_delete_docs(
     files_removed = 0
     index_pruned = 0
     files_not_removed: List[Dict[str, str]] = []
+    derived_deleted: List[str] = []
     for d in in_scope:
+        if d["id"] in derived_deleted:  # went with the document it was made from
+            deleted.append(d["id"])
+            continue
         try:
             # Stored file + row + chunks + index entry (projects.purge_document).
             out = _projects.purge_document(d["id"])
@@ -2081,6 +2085,7 @@ def admin_corpus_delete_docs(
             files_removed += int(out["file_removed"])
             index_pruned += int(out["index_pruned"])
             files_not_removed += out.get("files_not_removed", [])
+            derived_deleted += out.get("derived_deleted", [])
         except Exception as exc:  # noqa: BLE001
             failed.append({"id": d["id"], "error": str(exc)})
     return {
@@ -2090,6 +2095,7 @@ def admin_corpus_delete_docs(
         "deleted": len(deleted),
         "files_removed": files_removed,
         "files_not_removed": files_not_removed,
+        "derived_deleted": derived_deleted,
         "index_pruned": index_pruned,
         "failed": failed,
         "not_found": not_found,

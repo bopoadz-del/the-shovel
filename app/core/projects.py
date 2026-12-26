@@ -3131,11 +3131,38 @@ def delete_document(doc_id: str) -> Optional[Dict[str, Any]]:
     return doc
 
 
+def documents_derived_from(doc_id: str) -> List[Dict[str, Any]]:
+    """The documents the platform made out of this one (``derived_from`` in
+    their metadata, as ``bill_derived`` writes it), and those made out of them."""
+    _ensure_db()
+    found: Dict[str, Dict[str, Any]] = {}
+    sources = [doc_id]
+    while sources:
+        source = sources.pop()
+        with SessionLocal() as session:
+            rows = session.execute(
+                select(Document.id, Document.metadata_)
+                .where(cast(Document.metadata_, String).contains(source, autoescape=True))).all()
+        for row in rows:
+            made_from = coerce_document_metadata(row.metadata_).get("derived_from")
+            if made_from == source and row.id != doc_id and row.id not in found:
+                found[row.id] = get_document(row.id) or {}
+                sources.append(row.id)
+    return [doc for doc in found.values() if doc]
+
+
+#: What ``purge_document`` adds to its answer when there is something to say.
+PURGE_REMARKS = ("files_not_removed", "files_kept_in_use", "derived_deleted")
+
+
 def purge_document(doc_id: str) -> Dict[str, Any]:
     """Remove a document completely: its stored file and the copies made from
-    it, its row and chunks, and its index entry. Returns ``{deleted,
-    file_removed, index_pruned}``, and ``files_not_removed`` when a file could
-    not be removed. A file another document points to stays.
+    it, its row and chunks, its index entry, and every document the platform
+    made out of it. Returns ``{deleted, file_removed, index_pruned}``, where
+    ``file_removed`` says the document's own file is gone, and, when there is
+    something to say, ``files_not_removed`` (named, with the reason),
+    ``files_kept_in_use`` (another document points to them) and
+    ``derived_deleted`` (the ids of the documents made out of it).
 
     Raises ``byte_store.StoreUnavailable``, with nothing changed, while the
     document store cannot be read.
@@ -3146,26 +3173,42 @@ def purge_document(doc_id: str) -> Dict[str, Any]:
     if not doc:
         return {"deleted": False, "file_removed": False, "index_pruned": False}
     byte_store.require_available()
-    report = project_purge.remove_document_files([doc], project_purge.new_report())
+    made_from_it = documents_derived_from(doc_id)
+    own_files = [p for p in project_purge.original_files(doc) if os.path.isfile(p)]
+    report = project_purge.remove_document_files([doc, *made_from_it], project_purge.new_report())
+    for made in made_from_it:
+        delete_document(made["id"])
+        _drop_index_entry(made)
     delete_document(doc_id)
-    index_pruned = False
-    project_id = doc.get("project_id")
-    if project_id:
-        try:
-            from app.core import doc_index as _doc_index
-
-            index_pruned = _doc_index.drop_index_entry(project_id, doc_id)
-        except Exception:  # noqa: BLE001 - never block a delete on index cleanup
-            logger.warning("index entry cleanup failed for %s", doc_id, exc_info=True)
-    out = {"deleted": True, "file_removed": report["files_removed"] > 0, "index_pruned": index_pruned}
-    if report["files_not_removed"]:
-        out["files_not_removed"] = report["files_not_removed"]
+    out: Dict[str, Any] = {
+        "deleted": True,
+        "file_removed": bool(own_files) and not any(os.path.lexists(p) for p in own_files),
+        "index_pruned": _drop_index_entry(doc),
+    }
+    for key in ("files_not_removed", "files_kept_in_use"):
+        if report[key]:
+            out[key] = report[key]
+    if made_from_it:
+        out["derived_deleted"] = [made["id"] for made in made_from_it]
     return out
+
+
+def _drop_index_entry(doc: Dict[str, Any]) -> bool:
+    if not doc.get("project_id"):
+        return False
+    try:
+        from app.core import doc_index as _doc_index
+
+        return _doc_index.drop_index_entry(doc["project_id"], doc["id"])
+    except Exception:  # noqa: BLE001 - never block a delete on index cleanup
+        logger.warning("index entry cleanup failed for %s", doc["id"], exc_info=True)
+        return False
 
 
 def purge_documents_older_than(days: int) -> Iterator[Dict[str, Any]]:
     """Purge each document older than ``days`` and yield its row together with
-    what ``purge_document`` did, one at a time."""
+    what ``purge_document`` did, one at a time. One that cannot be deleted is
+    yielded with ``deleted`` false and the ``error``; the others still go."""
     _ensure_db()
     from datetime import timedelta
 
@@ -3174,8 +3217,16 @@ def purge_documents_older_than(days: int) -> Iterator[Dict[str, Any]]:
         ids = session.scalars(select(Document.id).where(Document.uploaded_at < cutoff)).all()
     for doc_id in ids:
         doc = get_document(doc_id)
-        if doc:
-            yield {**doc, **purge_document(doc_id)}
+        if not doc:
+            continue
+        try:
+            purged = purge_document(doc_id)
+        except byte_store.StoreUnavailable:
+            raise
+        except Exception as exc:  # noqa: BLE001 - named in the answer and the audit log
+            logger.warning("retention purge could not delete %s", doc_id, exc_info=True)
+            purged = {"deleted": False, "file_removed": False, "error": str(exc)}
+        yield {**doc, **purged}
 
 
 # ── readiness gate (Roadmap V2 · 0.2) ───────────────────────────────────────

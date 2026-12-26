@@ -1612,8 +1612,8 @@ async def delete_document(
     auth: dict = Depends(require_user),
 ):
     """Delete a single document — its record, its index entry, its file on
-    disk and the copies made from it. A file that could not be removed is
-    named in ``files_not_removed``.
+    disk, the copies made from it and the documents the platform made out of
+    it. A file that stays is told: ``files_not_removed``, ``files_kept_in_use``.
 
     A project document: by the project's owner, as before. A file attached to
     a chat: only from that chat (``session_id``), by the user who attached
@@ -1634,7 +1634,7 @@ async def delete_document(
         purged = store.purge_document(document_id)
     except byte_store.StoreUnavailable as exc:
         raise HTTPException(503, "Document storage is unavailable") from exc
-    left = {"files_not_removed": purged["files_not_removed"]} if "files_not_removed" in purged else {}
+    left = {k: purged[k] for k in store.PURGE_REMARKS if k in purged}
     file_removed = purged["file_removed"]
     index_pruned = purged["index_pruned"]
     await audit.arecord("document.deleted", project_id=project_id,
@@ -1687,10 +1687,17 @@ async def governance_status(auth: dict = Depends(require_user)):
 
 def _purge_expired(days: int, user_id: str) -> Dict[str, Any]:
     """Purge the documents older than ``days``. Each one gets its own audit
-    entry (which document, and any file that stayed), then one summary."""
-    counts: Dict[str, Any] = {"documents_purged": 0, "files_removed": 0, "files_not_removed": []}
+    entry (which document, and any file that stayed), then one summary. One
+    that could not be deleted is named with the reason, and the rest still go."""
+    counts: Dict[str, Any] = {"documents_purged": 0, "files_removed": 0, "files_not_removed": [], "failed": []}
     for doc in store.purge_documents_older_than(days):
-        left = doc.get("files_not_removed", [])
+        if not doc["deleted"]:
+            failure = {"document_id": doc["id"], "error": doc["error"]}
+            counts["failed"].append(failure)
+            audit.record("document.delete_failed", project_id=doc.get("project_id"),
+                         reason="governance_purge", user_id=user_id, **failure)
+            continue
+        left = {"files_not_removed": [], **{k: doc[k] for k in store.PURGE_REMARKS if k in doc}}
         audit.record(
             "document.deleted",
             project_id=doc.get("project_id"),
@@ -1699,12 +1706,12 @@ def _purge_expired(days: int, user_id: str) -> Dict[str, Any]:
             reason="governance_purge",
             retention_days=days,
             file_removed=doc["file_removed"],
-            files_not_removed=left,
             user_id=user_id,
+            **left,
         )
-        counts["documents_purged"] += 1
+        counts["documents_purged"] += 1 + len(left.get("derived_deleted", ()))
         counts["files_removed"] += int(doc["file_removed"])
-        counts["files_not_removed"] += left
+        counts["files_not_removed"] += left["files_not_removed"]
     audit.record("governance.purge", user_id=user_id, **counts)
     return counts
 

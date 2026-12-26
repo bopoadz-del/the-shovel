@@ -108,13 +108,18 @@ def remove_folder(parent: str, name: str, report: Dict[str, Any]) -> Dict[str, A
     return report
 
 
+def original_files(doc: Dict[str, Any]) -> List[str]:
+    """Every path the document's own bytes may be at."""
+    stored_as = os.path.basename(doc.get("stored_as") or "")
+    return [p for p in (doc.get("file_path"),
+                        stored_as and os.path.join(byte_store.store_root(), stored_as)) if p]
+
+
 def document_files(doc: Dict[str, Any]) -> List[Optional[str]]:
     """Every path a document row's bytes and derived copies may be at."""
     raw_reads = (doc.get("metadata") or {}).get("raw_reads")
-    stored_as = os.path.basename(doc.get("stored_as") or "")
     return [
-        doc.get("file_path"),
-        os.path.join(byte_store.store_root(), stored_as) if stored_as else None,
+        *original_files(doc),
         projects._preview_cache_path(doc),
         raw_reads.get("file_path") if isinstance(raw_reads, dict) else None,
     ]

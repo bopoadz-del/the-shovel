@@ -74,13 +74,17 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
   `files_not_removed` with the reason. The master corpus and the
   general-knowledge library cannot be purged.
 - `DELETE /v1/projects/{id}/documents/{doc_id}` removes one document: its
-  record, its index entry, its file and the copies made from it. A file that
-  could not be removed is named in `files_not_removed`.
+  record, its index entry, its file, the copies made from it, and any document
+  the platform made out of it (the workbook derived from a bill). A file that
+  could not be removed is named in `files_not_removed`; one that another
+  document uses stays and is counted in `files_kept_in_use`.
+- An exported file is rendered for one download and removed once it was sent.
 - A permanent delete is refused (503) while the document storage cannot be
   read, so no record is dropped for a file that was not seen.
 - Not removed by any of these: the audit log (it names documents and is the
-  record of the deletion), the server's own running logs, originals kept in Google Drive or Aconex, and
-  storage or database backups, which expire on their own schedule.
+  record of the deletion), the server's own running logs, originals kept in Google Drive or Aconex,
+  schedule workbooks a workflow step wrote to the server's temporary folder
+  (they go when the server is replaced, at the latest on the next deploy), and storage or database backups, which expire on their own schedule.
 - `DELETE /v1/projects/{id}/memory/{key}` forgets a single stored fact.
 
 ## Audit trail

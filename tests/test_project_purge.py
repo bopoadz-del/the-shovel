@@ -558,3 +558,150 @@ def test_a_document_that_is_not_the_callers_is_neither_deleted_nor_replaced(clie
                        files={"file": ("note.txt", b"x", "text/plain")}).status_code == code
     with open(doc["file_path"], encoding="utf-8") as f:
         assert f.read() == "words"
+
+
+# --- the document's own file, and what was made out of it ----------------------
+
+@pytest.mark.parametrize("stays", ["shared", "refused"])
+def test_the_answer_says_the_file_is_gone_only_when_it_is(client, monkeypatch, stays):
+    """A preview copy that went is not the document's own file."""
+    pid = _project()
+    doc = _document(pid, "own.txt", "own words")
+    _write(projects._preview_cache_path(doc), "copy")
+    if stays == "shared":
+        projects.add_document(_project("Neighbour"), "own.txt", file_path=doc["file_path"])
+    else:
+        _refuse(monkeypatch, doc["stored_as"])
+    body = client.delete(f"/v1/projects/{pid}/documents/{doc['id']}", headers=_headers("user")).json()
+    assert os.path.exists(doc["file_path"]) and not os.path.exists(projects._preview_cache_path(doc))
+    entry = [e for e in audit.read_audit(project_id=pid) if e["event"] == "document.deleted"][-1]
+    assert (body["file_removed"], entry["file_removed"]) == (False, False)
+    told = {"shared": "files_kept_in_use", "refused": "files_not_removed"}[stays]
+    assert body[told] and entry[told] == body[told]
+
+
+def _bill(pid):
+    """A source document and the workbook the platform made out of it, linked
+    as bill_derived links them."""
+    source = _document(pid, "bill.pdf", "scanned bill")
+    made = _document(pid, "bill.bill.xlsx", "bill words", metadata={"derived_from": source["id"]})
+    projects.update_document_metadata(source["id"], {"derived_document": made["id"]})
+    return source, made
+
+
+@pytest.mark.parametrize("door", ["document", "corpus", "retention"])
+def test_a_document_made_out_of_another_goes_with_it(client, monkeypatch, door):
+    pid = _project()
+    source, made = _bill(pid)
+    named = _document(pid, "note.txt", "stays", metadata={"about": source["id"]})
+    admin = _headers("admin")
+    if door == "document":
+        body = client.delete(f"/v1/projects/{pid}/documents/{source['id']}", headers=_headers("user")).json()
+    elif door == "corpus":
+        body = client.post("/v1/admin/corpus/delete-docs", headers=admin, json={
+            "project_id": pid, "doc_ids": [source["id"], made["id"]], "mode": "delete"}).json()
+        assert (body["deleted"], body["failed"]) == (2, [])
+    else:
+        _age(source["id"], 9)
+        monkeypatch.setenv("DATA_RETENTION_DAYS", "5")
+        assert client.post("/v1/governance/purge", headers=admin).json()["documents_purged"] >= 2
+        body = [e for e in audit.read_audit(project_id=pid) if e["event"] == "document.deleted"][-1]
+    assert body["derived_deleted"] == [made["id"]]
+    assert projects.get_document(made["id"]) is None and not os.path.exists(made["file_path"])
+    assert projects.get_document(named["id"]) and os.path.exists(named["file_path"])
+
+
+@pytest.mark.parametrize("deleted", ["made", "neighbour's"])
+def test_the_source_stays_when_what_was_made_out_of_it_goes(client, deleted):
+    pid = _project()
+    source, made = _bill(pid)
+    other_source, other_made = _bill(pid)
+    projects.purge_document(made["id"] if deleted == "made" else other_source["id"])
+    assert projects.get_document(source["id"]) and os.path.exists(source["file_path"])
+    assert (projects.get_document(made["id"]) is None) is (deleted == "made")
+    assert (projects.get_document(other_made["id"]) is None) is (deleted != "made")
+    assert projects.documents_derived_from(source["id"]) == (
+        [] if deleted == "made" else [projects.get_document(made["id"])])
+
+
+@pytest.mark.parametrize("error", [RuntimeError("row locked"), ValueError("bad row")])
+def test_one_document_that_cannot_be_deleted_does_not_stop_the_retention_purge(client, monkeypatch, error):
+    pid = _project()
+    docs = [_document(pid, f"old{i}.txt", "old") for i in range(3)]
+    for doc in docs:
+        _age(doc["id"], 9)
+    stuck, real = docs[1]["id"], projects.delete_document
+
+    def delete(doc_id):
+        if doc_id == stuck:
+            raise error
+        return real(doc_id)
+
+    monkeypatch.setattr(projects, "delete_document", delete)
+    monkeypatch.setenv("DATA_RETENTION_DAYS", "5")
+    body = client.post("/v1/governance/purge", headers=_headers("admin")).json()
+    assert body["failed"] == [{"document_id": stuck, "error": str(error)}]
+    assert [bool(projects.get_document(d["id"])) for d in docs] == [False, True, False]
+    events = [(e["event"], e.get("document_id")) for e in audit.read_audit(project_id=pid)]
+    assert ("document.delete_failed", stuck) in events and ("document.deleted", stuck) not in events
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_cleanup_script_deletes_as_the_app_does(client, dry_run):
+    from scripts.rag_cleanup_unsupported import cleanup
+
+    pid = _project()
+    doc = _document(pid, "unread.bin", "words")
+    foreign = _document(_project("Neighbour"), "theirs.bin", "theirs")
+    out = cleanup(pid, [{"doc_id": doc["id"]}, {"doc_id": foreign["id"]}, {"doc_id": "none"}], dry_run)
+    assert out == {"documents_deleted": 1, "files_removed": int(not dry_run), "files_not_removed": [],
+                   "not_in_project": [foreign["id"], "none"]}
+    assert os.path.exists(doc["file_path"]) is dry_run
+    assert os.path.exists(foreign["file_path"])
+
+
+@pytest.mark.parametrize("kind", ["xlsx", "docx"])
+def test_a_rendered_export_is_sent_whole_and_leaves_no_file(client, monkeypatch, tmp_path, kind):
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    before = set(os.listdir(tmp_path))
+    pid = _project()
+    res = client.post(f"/v1/projects/{pid}/export/schedule", headers=_headers("user"), json={
+        "format": kind, "activities": [{"id": "A", "name": "Marker words", "duration_days": 2}]})
+    assert res.status_code == 200, res.text
+    assert res.content[:2] == b"PK" and len(res.content) > 2000
+    assert set(os.listdir(tmp_path)) == before
+
+
+@pytest.mark.parametrize("broken_off", [False, True])
+def test_a_download_that_is_broken_off_leaves_no_file_either(tmp_path, broken_off):
+    import asyncio
+
+    from app.routers.exports import _RenderedFile
+
+    path = _write(str(tmp_path / "r" / "x.txt"), "words")
+    sent = []
+
+    async def send(message):
+        sent.append(message["type"])
+        if broken_off and message["type"] == "http.response.body":
+            raise ConnectionResetError
+
+    async def go():
+        await _RenderedFile(path)({"type": "http", "method": "GET", "headers": []}, None, send)
+
+    if broken_off:
+        with pytest.raises(ConnectionResetError):
+            asyncio.run(go())
+    else:
+        asyncio.run(go())
+    assert "http.response.body" in sent and not os.path.exists(path)
+    asyncio.run(_no_file_is_no_error(path))
+
+
+async def _no_file_is_no_error(path):
+    from app.routers.exports import _RenderedFile
+
+    with pytest.raises(RuntimeError, match="does not exist"):
+        await _RenderedFile(path)({"type": "http", "method": "GET", "headers": []}, None, None)
