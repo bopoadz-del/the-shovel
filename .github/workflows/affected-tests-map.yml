@@ -84,9 +84,14 @@ jobs:
           for run in $runs; do
             names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/${run%:*}/artifacts" \
               --jq '.artifacts[] | select(.expired | not) | .name')
-            if printf '%s\n' "$names" | grep -q '^test-durations$'; then found=$run; break; fi
+            shards=$(printf '%s\n' "$names" | grep -cE '^test-(virgin|production-like|postgres)-shard-' || true)
+            if [ "$shards" -eq "$SHARDS" ] && printf '%s\n' "$names" | grep -q '^test-durations$'; then found=$run; break; fi
             if [ -n "$names" ] && [ -n "$RUN" ]; then found=$run; break; fi
           done
+          if [ -z "$found" ] && [ -z "$RUN" ]; then
+            echo "::error::None of main's last green runs still has its records (they are kept 3 days); run this again after the next one."
+            exit 1
+          fi
           if [ -z "$found" ]; then
             echo "::notice::The run left no records (a docs-only push): the last map stays."
             exit 0
@@ -172,29 +177,38 @@ jobs:
           ls maps | wc -l
 
       - name: What failed on each of them
+        # Every answer of GitHub is kept in a variable first: a call that fails
+        # stops the step, and is never read as "nothing failed".
+        shell: bash # with pipefail
         run: |
           mkdir -p logs
           api="repos/$GITHUB_REPOSITORY"
+          # number, head, and main as it was before the merge: the choice is
+          # replayed against the branch the pull request saw, not today's.
           gh api "$api/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" \
-            --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:30][] | "\(.number) \(.head.sha)"' > pulls.txt
-          test -s pulls.txt
-          while read -r number head; do
+            --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:30][] | "\(.number) \(.head.sha) \(.merge_commit_sha)"' > pulls.txt
+          test "$(wc -l < pulls.txt)" -eq 30
+          while read -r number head merged; do
             git fetch -q origin "refs/pull/$number/head"
-            printf '%s\t%s\t\t\n' "$number" "$head" >> logs/index.tsv
-            # Every run of the suites on one of its commits that ended red.
-            for commit in $(gh api "$api/pulls/$number/commits?per_page=100" --jq '.[].sha'); do
-              gh api "$api/actions/runs?head_sha=$commit&event=pull_request&per_page=100" \
-                --jq '.workflow_runs[] | select((.name == "tests" or .name == "fast") and .conclusion != "success") | .id' \
-              | while read -r run; do
-                gh api "$api/actions/runs/$run/jobs?filter=all&per_page=100" \
-                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(.name | test("shard|timing|targeted")) | "\(.id)\t\(.name)"' \
-                | while IFS=$'\t' read -r job name; do
-                  if gh api "$api/actions/jobs/$job/logs" > "logs/$job.log" 2>/dev/null; then
-                    printf '%s\t%s\t%s\t%s\n' "$number" "$commit" "$name" "$job.log" >> logs/index.tsv
-                  else
-                    echo "::warning::#$number $name: the log of job $job is gone"
+            base=$(git rev-parse "$merged^1")
+            printf '%s\t%s\t%s\t\t\n' "$number" "$head" "$base" >> logs/index.tsv
+            commits=$(gh api "$api/pulls/$number/commits?per_page=100" --jq '.[].sha')
+            for commit in $commits; do
+              # Every run of the suites on it that ended red.
+              runs=$(gh api "$api/actions/runs?head_sha=$commit&event=pull_request&per_page=100" \
+                --jq '.workflow_runs[] | select((.name == "tests" or .name == "fast") and .conclusion != "success") | .id')
+              for run in $runs; do
+                # A job that never got a machine has no steps, and no log.
+                jobs=$(gh api "$api/actions/runs/$run/jobs?filter=all&per_page=100" \
+                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(.name | test("shard|timing|targeted")) | select(.steps | length > 0) | "\(.id)\t\(.name)"')
+                while IFS=$'\t' read -r job name; do
+                  if [ -z "$job" ]; then continue; fi
+                  if ! gh api "$api/actions/jobs/$job/logs" > "logs/$job.log"; then
+                    echo "::error::#$number $name: the log of job $job could not be read"
+                    exit 1
                   fi
-                done
+                  printf '%s\t%s\t%s\t%s\t%s\n' "$number" "$commit" "$base" "$name" "$job.log" >> logs/index.tsv
+                done <<< "$jobs"
               done
             done
           done < pulls.txt
@@ -203,7 +217,7 @@ jobs:
       - name: Replay the choice
         run: |
           rc=0
-          python -m scripts.affected_tests_pick replay --base origin/main --index logs/index.tsv --maps maps \
+          python -m scripts.affected_tests_pick replay --index logs/index.tsv --maps maps \
             --profiles maps/of-this-change/map.json --out table.md || rc=$?
           test -s table.md
           cat table.md >> "$GITHUB_STEP_SUMMARY"

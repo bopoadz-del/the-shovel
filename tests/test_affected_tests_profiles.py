@@ -227,21 +227,26 @@ def test_what_a_choice_costs_follows_the_suites_it_needs(only, alone, jobs, minu
     assert cost(plan, spent) == (jobs, minutes)
 
 
+@pytest.mark.parametrize("landed", ["squashed", "by a merge commit"])
 @pytest.mark.parametrize("failed, job, left", [
     ("tests/test_kit.py", "test (virgin, shard 1/1)", {}),
     ("tests/test_add.py", "test (virgin, shard 1/1)", {"virgin": ["tests/test_add.py"]}),
     ("tests/test_guide.py", "test-postgres (shard 1/4)", {"postgres": ["tests/test_guide.py"]}),
 ])
-def test_the_replay_names_a_failed_test_the_choice_would_leave_out(three, tmp_path, failed, job, left):
+def test_the_replay_names_a_failed_test_the_choice_would_leave_out(three, tmp_path, landed, failed, job, left):
     three.after({"app/names.py": "NAME = 'm'\n"})
     head = repo.git(three.root, "rev-parse", "HEAD")
     (tmp_path / "1.log").write_text(f"FAILED {failed}::test_it - boom\n")
     index = tmp_path / "index.tsv"
-    index.write_text(f"7\t{head}\t\t\n7\t{head}\t{job}\t1.log\n")
-    (row,) = replay(three.root, "main", affected_tests_pick.cases_of(index), [three.map_file], None)
+    base = repo.git(three.root, "rev-parse", "main")
+    if landed == "by a merge commit":  # the commit is then part of main
+        repo.git(three.root, "checkout", "-q", "main")
+        repo.git(three.root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", "work")
+    index.write_text(f"7\t{head}\t{base}\t\t\n7\t{head}\t{base}\t{job}\t1.log\n")
+    (row,) = replay(three.root, affected_tests_pick.cases_of(index), [three.map_file], None)
     assert row["left_out"] == left
     assert row["chosen"]["production-like"] == str(len(NAMED))
-    code = affected_tests_pick.main(["--root", str(three.root), "replay", "--base", "main", "--index", str(index),
+    code = affected_tests_pick.main(["--root", str(three.root), "replay", "--index", str(index),
                                      "--maps", str(three.map_file.parent), "--out", str(tmp_path / "table.md")])
     assert code == (1 if left else 0)
     assert "| #7 |" in (tmp_path / "table.md").read_text()

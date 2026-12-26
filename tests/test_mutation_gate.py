@@ -383,6 +383,18 @@ def test_the_result_is_kept_for_the_same_diff_only(tmp_path, path, text, same):
     assert (mg.diff_key(repo, "HEAD~2", ["src", "tests"]) == before) is same
 
 
+@pytest.mark.parametrize("bytes_now,same", [(b"\0one", True), (b"\0two", False)])
+def test_a_fixture_with_other_bytes_is_another_diff(tmp_path, bytes_now, same):
+    repo = _repo(tmp_path, STRONG)
+    keys = []
+    for data in (b"\0one", bytes_now):
+        (repo / "tests" / "page.bin").write_bytes(data)
+        (repo / "note.txt").write_text(f"{len(keys)}")
+        _commit(repo, "fixture")
+        keys.append(mg.diff_key(repo, _git_out(repo, "rev-list", "--max-parents=0", "HEAD"), ["src", "tests"]))
+    assert (keys[0] == keys[1]) is same
+
+
 @pytest.mark.parametrize("moved,same", [("src/pkg/other.py", True), ("src/pkg/__init__.py", True)])
 def test_main_merged_in_keeps_the_result(tmp_path, moved, same):
     repo = _repo(tmp_path, STRONG)

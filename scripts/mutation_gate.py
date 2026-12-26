@@ -298,7 +298,7 @@ def diff_key(repo: Path, base: str, roots: Sequence[str]) -> str:
     """A name for what the gate would judge: the pull request's own diff of the
     sources and the tests, and this script. The same diff on a newer base has
     the same name; line numbers and object ids are not part of it."""
-    diff = git("diff", "--no-color", "--no-ext-diff", f"{base}...HEAD", "--", *roots, cwd=repo)
+    diff = git("diff", "--binary", "--no-color", "--no-ext-diff", f"{base}...HEAD", "--", *roots, cwd=repo)
     kept = [re.sub(r"^@@ .*? @@.*", "@@", line) for line in diff.split("\n") if not line.startswith("index ")]
     return hashlib.sha256("\n".join([*kept, Path(__file__).read_text("utf-8")]).encode("utf-8")).hexdigest()
 

@@ -72,7 +72,8 @@ def history(tmp_path) -> tuple[Path, dict[str, str]]:
     ({"app/x.py": "A = 3\n"}, "false"), ({"docs/a.md": "x\n"}, "false"),
     ({"requirements-ml.txt": "b==1\n"}, "true"), ({"Dockerfile": "FROM b\n", "app/x.py": "A = 3\n"}, "true"),
     ({"app/main.py": "A = 1\n"}, "true"), ({"docker-compose.edge.yml": "a: 1\n"}, "true"),
-    ({"frontend/src/Dockerfile.ts": "x\n"}, "false"),
+    ({"frontend/src/App.tsx": "x\n"}, "true"), ({"tests/Dockerfile.ts": "x\n"}, "false"),
+    ({"app/worker/ingest_worker.py": "x = 1\n"}, "true"),
 ])
 def test_a_pull_request_builds_the_image_when_an_input_of_it_changed(history, tmp_path, files, changed):
     root, _names = history
@@ -81,13 +82,20 @@ def test_a_pull_request_builds_the_image_when_an_input_of_it_changed(history, tm
     assert given["changed"] == changed
 
 
-@pytest.mark.parametrize("green, changed", [("needs", "false"), ("base", "true"), ("", "true"), ("0" * 40, "true")])
-def test_main_is_compared_with_its_last_green_build(history, tmp_path, green, changed):
-    """The requirements changed one push ago. If that push was never built
-    green, this one still has to be."""
-    root, names = history
-    runs = [{"head_sha": names.get(green, green)}] if green else []
-    given = _run(_step("docker-publish.yml", "inputs", "diff"), root, tmp_path, {"BASE_BRANCH": "", "REF": "main"}, runs)
+@pytest.mark.parametrize("old, new, changed", [
+    ("Dockerfile", "build/Dockerfile.old", "true"), ("app/x.py", "app/y.py", "false")])
+def test_an_input_that_was_moved_away_is_an_input_that_changed(history, tmp_path, old, new, changed):
+    root, _names = history
+    repo.commit(root, {old: None, new: (root / old).read_text()})
+    given = _run(_step("docker-publish.yml", "inputs", "diff"), root, tmp_path, {"BASE_BRANCH": "main"}, [])
+    assert given["changed"] == changed
+
+
+@pytest.mark.parametrize("base, changed", [("main", "false"), ("no-such-branch", "true")])
+def test_what_cannot_be_compared_is_built(history, tmp_path, base, changed):
+    root, _names = history
+    repo.commit(root, {"app/x.py": "A = 3\n"})
+    given = _run(_step("docker-publish.yml", "inputs", "diff"), root, tmp_path, {"BASE_BRANCH": base}, [])
     assert given["changed"] == changed
 
 
@@ -127,10 +135,13 @@ def _files_the_image_starts_from() -> set[str]:
     found |= {m.replace(".", "/") + ".py" for m in re.findall(r"uvicorn (app[\w.]*):", entry)}
     for service in compose["services"].values():
         found |= {w.replace(".", "/") + ".py" for w in service.get("command", []) if w.startswith("app.")}
-    return {f for f in found if (ROOT / f).is_file()} | {"entrypoint.sh", "Dockerfile", ".dockerignore", "docker-compose.yml"}
+    # A folder copied by itself is compiled there; `COPY . .` is the app's code.
+    folders = {w.rstrip("/") for w in found if w.strip("./") and (ROOT / w).is_dir()}
+    found |= {f"{f}/any/file.x" for f in folders}
+    return {f for f in found if (ROOT / f).is_file() or f.endswith("/any/file.x")} | {"entrypoint.sh", "Dockerfile", ".dockerignore", "docker-compose.yml"}
 
 
-@pytest.mark.parametrize("least", ["app/main.py", "requirements.txt"])
+@pytest.mark.parametrize("least", ["app/main.py", "requirements.txt", "frontend/any/file.x"])
 def test_every_file_the_image_starts_from_is_an_input_of_it(least):
     pattern = _step("docker-publish.yml", "inputs", "diff")["env"]["INPUTS"].replace(" ", "")
     files = _files_the_image_starts_from()

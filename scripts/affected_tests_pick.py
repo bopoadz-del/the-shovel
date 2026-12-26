@@ -980,11 +980,13 @@ def suite_of(job: str) -> str:
 
 def cases_of(index: Path) -> list[dict]:
     """One case per commit of a pull request, from lines of ``number, commit,
-    job, log file``; a commit on which nothing failed has no job and no log."""
+    base, job, log file``; a commit on which nothing failed has no job and no
+    log. ``base`` is main as it was before the merge: a pull request landed by a
+    merge commit is part of today's main, and compared with it changes nothing."""
     cases: dict[tuple[str, str], dict] = {}
     for line in index.read_text(encoding="utf-8").splitlines():
-        number, head, job, log = (line.split("\t") + ["", ""])[:4]
-        case = cases.setdefault((number, head), {"pr": number, "head": head, "failed": {}})
+        number, head, base, job, log = (line.split("\t") + ["", ""])[:5]
+        case = cases.setdefault((number, head), {"pr": number, "head": head, "base": base, "failed": {}})
         if log:
             text = (index.parent / log).read_text(encoding="utf-8", errors="replace")
             failed = {t for t in failed_in(text) if is_test(t)}
@@ -992,9 +994,10 @@ def cases_of(index: Path) -> list[dict]:
     return list(cases.values())
 
 
-def _again(root: Path, base: str, case: dict, held: list[tuple[int, str, Path]]) -> dict:
+def _again(root: Path, case: dict, held: list[tuple[int, str, Path]]) -> dict:
     """What would be chosen for the commit of ``case``, and which of the test
     files that failed there are left out of the suite they failed in."""
+    base = case["base"]
     start = git(root, "merge-base", base, case["head"]).strip()
     older = [h for h in held if not git(root, "rev-list", "-n1", f"{start}..{h[1]}").strip()]
     with tempfile.TemporaryDirectory() as folder:
@@ -1014,7 +1017,7 @@ def _again(root: Path, base: str, case: dict, held: list[tuple[int, str, Path]])
             "left_out": {p: t for p, t in left.items() if t}}
 
 
-def replay(root: Path, base: str, cases: Sequence[dict], maps: Iterable[Path], facts: dict | None) -> list[dict]:
+def replay(root: Path, cases: Sequence[dict], maps: Iterable[Path], facts: dict | None) -> list[dict]:
     """The choice on commits whose result is known, each with the newest map
     that existed when its branch began (or the oldest there is). ``facts`` on
     the profiles stand in for those of a map made before maps held them."""
@@ -1028,7 +1031,7 @@ def replay(root: Path, base: str, cases: Sequence[dict], maps: Iterable[Path], f
         raise SystemExit("no map to replay with")
     held.sort()
     with ProcessPoolExecutor(max_workers=WORKERS) as pool:
-        return list(pool.map(_again, *zip(*((root, base, case, held) for case in cases), strict=True)))
+        return list(pool.map(_again, *zip(*((root, case, held) for case in cases), strict=True)))
 
 
 def table(rows: Sequence[dict]) -> str:
@@ -1086,7 +1089,7 @@ def _profiles(a: argparse.Namespace) -> int:
 
 def _replay(a: argparse.Namespace) -> int:
     facts = load_map(a.profiles).get("profiles") if a.profiles else None
-    rows = replay(a.root, a.base, cases_of(a.index), sorted(a.maps.rglob("map.json")), facts)
+    rows = replay(a.root, cases_of(a.index), sorted(a.maps.rglob("map.json")), facts)
     a.out.write_text(table(rows), encoding="utf-8")
     print(table(rows))
     return 1 if any(row["left_out"] for row in rows) else 0
@@ -1118,8 +1121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     prof.add_argument("--of", required=True, type=Path, help="folder with one map per suite, <profile>.json")
     prof.set_defaults(run=_profiles)
     again = sub.add_parser("replay", help="hold the choice against runs that failed")
-    again.add_argument("--base", default="origin/main")
-    again.add_argument("--index", required=True, type=Path, help="lines of: number, commit, job, log file")
+    again.add_argument("--index", required=True, type=Path, help="lines of: number, commit, base, job, log file")
     again.add_argument("--maps", required=True, type=Path)
     again.add_argument("--profiles", type=Path, help="a map whose facts on the profiles are used throughout")
     again.add_argument("--out", required=True, type=Path)

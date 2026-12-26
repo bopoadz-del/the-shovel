@@ -35,7 +35,9 @@ permissions:
   actions: read # this workflow's last run on main
 
 concurrency:
-  group: dependency-audit-${{ github.ref }}
+  # The weekly audit has a name of its own: a push would replace it while it
+  # waits, and then find the requirements unchanged.
+  group: dependency-audit-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -100,7 +102,7 @@ jobs:
                     | select(.conclusion == "success") | .head_sha' || true)
           fi
           audit=true
-          if [ -n "$base" ] && files=$(git diff --name-only "$base" HEAD); then
+          if [ -n "$base" ] && files=$(git diff --no-renames --name-only "$base" HEAD); then
             printf '%s\n' "$files" | grep -qE '^(requirements[^/]*\.txt|\.github/workflows/dependency-audit\.yml)$' || audit=false
           fi
           echo "audit=$audit" >> "$GITHUB_OUTPUT"
