@@ -97,7 +97,7 @@ def formwork_striking_time(
         and concrete_strength_7h >= design_required_strength
     )
     notes = [
-        f"BS 8110 asks for at least {bs8110_minimum_hours} hours for wall formwork.",
+        f"BS 8110 asks for at least {bs8110_minimum_hours} hours before formwork is struck.",
         f"CIRIA asks for a surface strength of at least {ciria_surface_strength} N/mm².",
         f"The design required strength is {design_required_strength} N/mm².",
         (f"The concrete strength at striking is {concrete_strength_7h} N/mm²." if tested

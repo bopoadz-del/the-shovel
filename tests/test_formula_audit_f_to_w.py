@@ -533,23 +533,23 @@ class TestWindLoadOnFormwork:
 
     def test_30mps_50m2(self):
         # q=0.613×900=551.7 Pa = 0.5517 kPa → 0.552 kPa.
-        # F=551.7×50=27_585 N = 27.585 kN; M=27_585×1.5=41_377.5 N·m.
-        # Z=8×9/6=12 m³; σ=41_377.5/12=3448.125 N/m².
+        # F=551.7×50=27_585 N = 27.585 kN; M=27_585×2.5=68_962.5 N·m.
+        # Z=10×25/6=41.667 m³; σ=68_962.5/41.667=1655.1 N/m².
         r = _ok(
             "wind_load_on_formwork",
             wind_velocity_m_s=30, formwork_area_m2=50,
-            formwork_height_m=3, formwork_width_m=8,
+            formwork_height_m=5, formwork_width_m=10,
         )
         assert r["wind_pressure_kpa"] == pytest.approx(0.552, abs=0.001)
         assert r["wind_force_kn"] == pytest.approx(27.585, abs=0.002)
-        assert r["overturning_moment_kn_m"] == pytest.approx(41.378, abs=0.002)
-        assert r["bending_stress_n_m2"] == pytest.approx(3448.13, abs=0.05)
+        assert r["overturning_moment_kn_m"] == pytest.approx(68.963, abs=0.002)
+        assert r["bending_stress_n_m2"] == pytest.approx(1655.1, abs=0.05)
 
     def test_zero_wind(self):
         r = _ok(
             "wind_load_on_formwork",
             wind_velocity_m_s=0, formwork_area_m2=50,
-            formwork_height_m=3, formwork_width_m=8,
+            formwork_height_m=5, formwork_width_m=10,
         )
         assert r["wind_force_kn"] == pytest.approx(0.0, abs=1e-9)
 
