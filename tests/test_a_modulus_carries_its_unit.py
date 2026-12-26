@@ -35,22 +35,22 @@ METRIC = {"code": "metric_technical"}
 
 # ── the metric form is unchanged when asked for, and says what it is ───────
 
-def test_the_metric_value_is_unchanged_when_asked_for():
+@pytest.mark.parametrize("fck", [40, 25])
+def test_the_metric_value_is_unchanged_when_asked_for(fck):
     # 1 N/mm² = 10.197 kg/cm², then Ec = 15000 √(f'c).
-    assert _result({"fck_n_mm2": 40, **METRIC})["value"] == pytest.approx(
-        round(15_000 * math.sqrt(40 * 10.197)), abs=0.5)
-    assert _result({"fck_n_mm2": 25, **METRIC})["value"] == pytest.approx(
-        round(15_000 * math.sqrt(25 * 10.197)), abs=0.5)
+    assert _result({"fck_n_mm2": fck, **METRIC})["value"] == pytest.approx(
+        round(15_000 * math.sqrt(fck * 10.197)), abs=0.5)
 
 
-def test_the_default_value_is_si_in_mpa_and_names_its_code():
-    r = _result({"fck_n_mm2": 35})
+@pytest.mark.parametrize("fck", [35, 28])
+def test_the_default_value_is_si_in_mpa_and_names_its_code(fck):
+    r = _result({"fck_n_mm2": fck})
     assert r["unit"] == "MPa"
-    assert r["value"] == pytest.approx(round(4700 * math.sqrt(35)), abs=0.5)
+    assert r["value"] == pytest.approx(round(4700 * math.sqrt(fck)), abs=0.5)
     assert "ACI 318-19" in r["defaults_note"] and "assumed default" in r["defaults_note"]
-    metric = _result({"fck_n_mm2": 35, **METRIC})
+    metric = _result({"fck_n_mm2": fck, **METRIC})
     assert metric["unit"] == "kg/cm2"
-    assert metric["value"] == pytest.approx(round(15_000 * math.sqrt(35 * 10.197)), abs=0.5)
+    assert metric["value"] == pytest.approx(round(15_000 * math.sqrt(fck * 10.197)), abs=0.5)
 
 
 def test_the_mpa_conversion_is_done_here_not_guessed():
