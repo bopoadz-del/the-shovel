@@ -91,6 +91,8 @@ interface Props {
   onRenameConversation?: (id: string, title: string) => Promise<void>
   /** Delete a session the caller owns (asks first). */
   onDeleteConversation?: (id: string) => Promise<void>
+  /** The optional blocks the server lists as on (chat/blocks.js). */
+  blocksOn?: readonly string[]
 }
 
 /** "Today" / "Yesterday" / "N days ago" — matches the standalone's history
@@ -142,6 +144,7 @@ export default function LeftPanel({
   onNewConversation,
   onRenameConversation,
   onDeleteConversation,
+  blocksOn,
 }: Props) {
   const { logout, user, loading: authLoading } = useAuth()
   const supportEmail = useSupportEmail()
@@ -339,7 +342,7 @@ export default function LeftPanel({
                           aria-label={`Delete session ${sessionListTitle(c.title)}`}
                           title="Delete session"
                           onClick={() => {
-                            if (!window.confirm(deleteSessionQuestion(c.title))) return
+                            if (!window.confirm(deleteSessionQuestion(c.title, blocksOn))) return
                             setDeleteError(null)
                             void onDeleteConversation(c.id).catch((err: unknown) => {
                               setDeleteError(err instanceof Error ? err.message : 'Could not delete')

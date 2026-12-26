@@ -144,3 +144,56 @@ def test_main_initializes_agent_memory():
     with TestClient(app):
         # Lifespan has run; _initialized should be True on the same module object
         assert agent_memory._initialized is True
+
+
+# ── whose chats a read returns, and an older database ────────────────────────
+
+@pytest.mark.parametrize("said", ["the pile length", "the kerb radius"])
+def test_a_users_own_chats_are_never_another_users_nor_nobodys(tmp_path, monkeypatch, said):
+    am = _reload(tmp_path, monkeypatch)
+    for cid, owner in (("ws-p1-1", "u1"), ("ws-p1-2", "u2"), ("ws-p1-3", None), ("ws-p2-4", "u1")):
+        am.get_or_create_conversation(cid, "scout", project_id=cid[3:5], owner_id=owner)
+        am.append_message(cid, "user", said)
+
+    def ids(rows, key="id"):
+        return [r[key] for r in rows]
+
+    assert ids(am.own_sessions(["p1"], "u1")) == ["ws-p1-1"] == ids(am.own_messages(["p1"], "u1"), "conversation_id")
+    assert ids(am.own_sessions(["p1", "p2"], "u1", leave_out="ws-p1-1")) == ["ws-p2-4"]
+    assert ids(am.own_messages(["p1", "p2"], "u1", leave_out="ws-p2-4"), "conversation_id") == ["ws-p1-1"]
+    assert ids(am.list_visible_sessions(["p1"], "u2", "u1")) == ["ws-p1-2"]
+    assert set(ids(am.list_visible_sessions(["p1"], "u1", "u1"))) == {"ws-p1-1", "ws-p1-3"}
+    # No user is not the user of the chats nobody is recorded for.
+    for nobody in (None, ""):
+        assert am.own_sessions(["p1"], nobody) == am.own_messages(["p1"], nobody) == []
+        assert am.list_visible_sessions(["p1"], nobody, None) == []
+    assert am.own_sessions([], "u1") == am.own_messages([None], "u1") == am.list_visible_sessions([], "u1", None) == []
+
+
+@pytest.mark.parametrize("dated", [True, False])
+def test_an_older_sqlite_database_gains_the_record_of_documents_read(tmp_path, monkeypatch, dated):
+    from sqlalchemy import create_engine, text
+
+    am = _reload(tmp_path, monkeypatch)
+    url = f"sqlite:///{(tmp_path / 'old.db').as_posix()}"
+    old = create_engine(url)
+    with old.connect() as conn:
+        conn.execute(text(f"CREATE TABLE conversations (id TEXT PRIMARY KEY{', updated_at TEXT' if dated else ''})"))
+        conn.execute(text("CREATE TABLE messages (id TEXT PRIMARY KEY, content TEXT)"))
+        conn.commit()
+    monkeypatch.setattr(am, "engine", old)
+
+    def state():
+        with old.connect() as conn:
+            return ({r[1] for r in conn.execute(text("PRAGMA table_info(messages)"))},
+                    {r[1] for r in conn.execute(text("PRAGMA index_list(conversations)"))})
+
+    before = state()
+    am._patch_conversation_columns("postgresql://not-this-one")  # Alembic's, never patched here
+    assert state() == before and "read_documents" not in before[0]
+    am._patch_conversation_columns(url)
+    am._patch_conversation_columns(url)  # a second start changes nothing
+    columns, indexes = state()
+    old.dispose()
+    assert "read_documents" in columns
+    assert ("idx_conversations_owner_updated" in indexes) is dated

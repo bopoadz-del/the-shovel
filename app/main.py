@@ -49,6 +49,7 @@ from app.routers import (
     execute,
     feedback as feedback_router,
     health,
+    features as features_router,
     hydration as hydration_router,
     memory,
     mcp,
@@ -974,6 +975,7 @@ mcp.mount_message_endpoint(app)
 app.include_router(drive.router)
 app.include_router(agents_router.router)
 app.include_router(hydration_router.router)
+app.include_router(features_router.router)
 # Debug routes — only in non-production environments. The allow-list lives
 # in app.routers.debug beside the endpoint's own gate, so the mount decision
 # and the payload gate cannot drift apart again.

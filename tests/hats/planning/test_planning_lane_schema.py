@@ -39,7 +39,7 @@ def test_every_planning_formula_and_tool_declares_its_schema():
         # A numeric input with no converter family keeps unit '-', and that
         # one gap stays until the converter can name the quantity.
         allowed = {
-            f"formula:{spec.name}.{name}:unit"
+            f"formula:{spec.name}.{name}:unit (a pure number is a count or a ratio)"
             for name, param in parameters(spec).items()
             if param.kind in NUMERIC_KINDS and param.unit == "-"
         }

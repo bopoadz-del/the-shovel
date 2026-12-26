@@ -346,3 +346,60 @@ test('a figure the user gave in words says so; one the working misplaces says wh
   assert.doesNotMatch(text, /From your message/)
   assert.match(text, /2\.57 m[\s\S]*the working says: bill p\. 9; not found there/)
 })
+
+// A figure no source of this turn holds, said in one of the user's earlier
+// chats: the panel says which day, that it was not checked, and opens the chat.
+const SAID_CASES = [
+  { chat: 'ws-p1-1700000000001', on: '2026-12-03', day: '3 December 2026', figure: '18.5 m' },
+  { chat: 'ws-p2-1700000000002', on: '2025-11-19', day: '19 November 2025', figure: '2400 mm' },
+]
+
+for (const c of SAID_CASES) {
+  test(`a figure said in the chat of ${c.on} reads as said then, not checked, and opens that chat`, async () => {
+    const opened = []
+    const entry = { figure: c.figure, source: null, traces_to: null, flag: 'no source found',
+      said_in: { chat: c.chat, on: c.on } }
+    const ui = await mount({ entries: [entry], onOpenChat: (id) => opened.push(id) })
+    const words = `From your chat of ${c.day.replace(` ${new Date().getFullYear()}`, '')}, not checked in this answer`
+    const link = ui.q('.why-row__srclink')
+    assert.ok(link, 'the earlier chat renders as a link')
+    assert.equal(link.textContent, words)
+    assert.ok(ui.container.textContent.includes('no source found')) // still unsourced
+    assert.ok(!ui.container.textContent.includes(c.chat)) // the id is never shown
+    await ui.click(link)
+    assert.deepEqual(opened, [c.chat])
+    ui.unmount()
+
+    // The same figure with no earlier chat: no such line, no link.
+    const plain = await mount({ entries: [{ ...entry, said_in: undefined }], onOpenChat: () => {} })
+    assert.equal(plain.q('.why-row__srclink'), null)
+    assert.ok(!plain.container.textContent.includes('From your chat'))
+    plain.unmount()
+  })
+
+  test(`the user's own words of the chat of ${c.on} are not "from your message"`, () => {
+    const text = visibleText(render([{ figure: c.figure, source: 'user_input', flag: '',
+      said_in: { chat: c.chat, on: c.on } }]))
+    assert.match(text, /From your chat of \d+ \w+( \d{4})?, not checked in this answer/)
+    assert.doesNotMatch(text, /From your message/)
+    assert.ok(!text.includes(c.chat))
+    assert.match(visibleText(render([{ figure: c.figure, source: 'user_input', flag: '' }])), /From your message/)
+  })
+
+  test(`a calculator input said in the chat of ${c.on} is named and dated under the result`, async () => {
+    const opened = []
+    const entry = { figure: '55.5 m3', source: 'calculator', formula: 'excavation_volume', inputs: [
+      { name: 'length', value: 18.5, unit: 'm', source: 'unresolved', said_in: { chat: c.chat, on: c.on } },
+      { name: 'width', value: 3, unit: 'm', source: 'user_text' },
+    ] }
+    const ui = await mount({ entries: [entry], onOpenChat: (id) => opened.push(id) })
+    await ui.click(ui.q('.why-row__toggle'))
+    const links = [...ui.container.querySelectorAll('.why-row__srclink')]
+    assert.equal(links.length, 1) // only the input that was said before
+    assert.match(links[0].textContent, /^from your chat of \d+ \w+( \d{4})?, not checked$/)
+    assert.ok(ui.container.textContent.includes('unresolved'))
+    await ui.click(links[0])
+    assert.deepEqual(opened, [c.chat])
+    ui.unmount()
+  })
+}

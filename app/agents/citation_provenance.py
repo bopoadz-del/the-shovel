@@ -74,9 +74,25 @@ FLAG_ENV = "CITATION_PROVENANCE_GATE"
 
 UNVERIFIED_NOTE = (
     "\n\n_Unverified attribution removed: this answer named a source that "
-    "nothing in this turn actually read. The answer's content is unchanged; "
-    "only the unbacked attribution was taken out._"
+    "nothing in this turn actually read. Only that attribution was taken "
+    "out._"
 )
+
+
+def _sentences_removed_note(count: int) -> str:
+    """The note for whole sentences taken out of an answer: how many, and why."""
+    if not count:
+        return ""
+    said = ("1 sentence was removed from this answer: it credits" if count == 1 else
+            f"{count} sentences were removed from this answer: they credit")
+    return f"\n\n_{said} documents, and nothing this turn read backs that._"
+
+
+def _removal_notes(cut: tuple[bool, int]) -> str:
+    """The notes for what was taken out: (a source was named, sentences cut)."""
+    named, sentences = cut
+    return (UNVERIFIED_NOTE if named else "") + _sentences_removed_note(sentences)
+
 
 # PREFIX-YEAR-SEQ, identical in shape to
 # ``app.core.rag.retriever._CONTRACT_DOC_ID_RE`` so an id this module strips
@@ -291,6 +307,9 @@ class Evidence:
     """Every record for one turn, and the questions the gate asks of them."""
 
     records: list[EvidenceRecord] = field(default_factory=list)
+    #: What the turn read of the user's own earlier chats (``_said_records``).
+    #: Not evidence: no question below is asked of it.
+    said: list[EvidenceRecord] = field(default_factory=list)
 
     def any_corpus_read(self) -> bool:
         return any(r.reads_corpus for r in self.records)
@@ -454,6 +473,17 @@ def _told_note_records(content: Any) -> list[EvidenceRecord]:
                            source_class="user_note")]
 
 
+def _said_records(messages: Iterable[dict[str, Any]] | None) -> list[EvidenceRecord]:
+    """What the turn read of the user's own earlier chats: the result of each
+    private tool, whole. Kept apart from the records: nothing that reads the
+    turn's evidence finds it there, so it backs no figure, citation or given."""
+    from app.agents.core import tool_registry
+
+    return [EvidenceRecord(kind="said", text=str(m.get("content") or ""), tool=m.get("name"), source_class="said")
+            for m in messages or []
+            if isinstance(m, dict) and m.get("role") == "tool" and tool_registry.is_private(m.get("name"))]
+
+
 def _is_notes(name: Any) -> bool:
     from app.agents.core.tool_registry import is_notes
 
@@ -575,9 +605,16 @@ def build_evidence(
 ) -> Evidence:
     """The turn's evidence objects. This is what a citation is rendered from.
     ``tool_passages``: also count passages returned by retrieval tools."""
+    from app.agents import answer_exit
+
     messages = list(messages or [])
     extra = _tool_passage_records(messages) if tool_passages else []
-    return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages))
+    said = _said_records(messages)
+    if said and answer_exit.turn_opened_a_document(
+            answer_exit.Turn(tool_messages=[m for m in messages if isinstance(m, dict)])):
+        said = []  # the figures of such a turn are read as if no earlier chat had been
+    return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages),
+                    said=said)
 
 
 # A removal leaves a hole. Marking it lets the tidy pass clean up exactly the
@@ -934,7 +971,8 @@ def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
         except Exception:  # noqa: BLE001 -- a missing badge must not drop the credit
             envelope = {}
 
-        raw_inputs = _governing_inputs(rec.inputs)
+        read = payload.get("read_from_words")
+        raw_inputs = {**(read if isinstance(read, dict) else {}), **_governing_inputs(rec.inputs)}
         src_map = payload.get("_input_sources")
         src_map = src_map if isinstance(src_map, dict) else {}
         credits.append(_CalculatorCredit(
@@ -1370,8 +1408,10 @@ def gate(
 ) -> str:
     """Strip attributions no evidence record backs; flag the answer when any
     were removed. ``annotate=False`` strips only (one piece of a streamed
-    answer; see ``closing_notes``). Content is never rewritten. Never raises -- a gate that can
-    break an answer is a gate that gets switched off."""
+    answer; see ``closing_notes``). Where a calculator gave the figure, a whole
+    sentence that credits documents the turn never read is taken out; the note
+    says how many were. Never raises -- a gate that can break an answer is a
+    gate that gets switched off."""
     try:
         if not _enabled() or not text or not text.strip():
             return text
@@ -1383,8 +1423,7 @@ def gate(
         removed += r
         out, r = _strip_source_lines(out, ev, credits, text)
         removed += r
-        out, r = _strip_unbacked_retrieval_prose(out, ev, credits, text)
-        removed += r
+        out, sentences = _strip_unbacked_retrieval_prose(out, ev, credits, text)
         out, r = _strip_inline_chunk_credits(out, ev, credits, text)
         removed += r
 
@@ -1405,29 +1444,27 @@ def gate(
         if not annotate:
             # A piece of a streamed answer: strip only; the stream adds the
             # calculator credit and the note once, at its end (closing_notes).
-            if removed:
+            if removed or sentences:
                 _LOG.warning(
                     "citation_provenance: removed %d unbacked attribution(s): %s",
-                    len(removed), removed[:5],
+                    len(removed + sentences), (removed + sentences)[:5],
                 )
-                if any(names_a_reference(r) for r in removed):
-                    _REMOVED_IN_PIECE.set(True)
+                named, cut = _REMOVED_IN_PIECE.get()
+                _REMOVED_IN_PIECE.set((named or any(names_a_reference(r) for r in removed), cut + len(sentences)))
             return text if out == text else out
         credit = _missing_calculator_credit(out, credits, text)
         defaults = _missing_default_lines(out, credits, text)
         extra = "\n".join(part for part in (defaults, credit) if part)
-        if not removed and not extra:
+        if not removed and not sentences and not extra:
             return text if out == text else out
-        if removed:
+        if removed or sentences:
             _LOG.warning(
                 "citation_provenance: removed %d unbacked attribution(s): %s",
-                len(removed), removed[:5],
+                len(removed + sentences), (removed + sentences)[:5],
             )
         if extra:
             out = out.rstrip() + "\n\n" + extra
-        if any(names_a_reference(r) for r in removed):
-            out += UNVERIFIED_NOTE
-        return out
+        return out + _removal_notes((any(names_a_reference(r) for r in removed), len(sentences)))
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("citation_provenance failed; passing answer through")
         return text
@@ -1456,29 +1493,34 @@ def names_a_reference(attribution: str) -> bool:
                 or _PASSAGE_KEY_RE.search(text))
 
 
-#: Set when a piece checked with annotate=False had an attribution removed.
-_REMOVED_IN_PIECE: "_contextvars.ContextVar[bool]" = _contextvars.ContextVar(
-    "citation_removed_in_piece", default=False)
+#: What the pieces checked with annotate=False lost so far this turn: whether a
+#: source was named, and how many whole sentences were cut.
+_REMOVED_IN_PIECE: "_contextvars.ContextVar[tuple[bool, int]]" = _contextvars.ContextVar(
+    "citation_removed_in_piece", default=(False, 0))
 
 
 def closing_notes(answer: str, messages: list[dict[str, Any]] | None, *,
-                  tool_passages: bool = False, removed: bool = False) -> str:
+                  tool_passages: bool = False, removed: tuple[bool, int] = (False, 0),
+                  said: Iterable[tuple[str, str, Any]] = ()) -> str:
     """What a streamed answer gets once, at its end: the calculator credit it
-    does not already carry, and the note when any piece lost an attribution."""
+    does not already carry, and the notes for what its pieces lost. ``said``:
+    the defaults (calculation, input, value) the answer already states."""
+    from app.lib.source_labels import default_sentence
+
     try:
         ev = build_evidence(None, messages, tool_passages=tool_passages)
         credits = _calculator_credits(ev)
         credit = _missing_calculator_credit(answer, credits, answer)
-        defaults = _missing_default_lines(answer, credits, answer)
+        stated = {default_sentence(*row) for row in said}
+        defaults = "\n".join(line for line in _missing_default_lines(answer, credits, answer).split("\n")
+                             if line not in stated)
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("closing_notes failed; no credit appended")
         credit = ""
         defaults = ""
     extra = "\n".join(part for part in (defaults, credit) if part)
     out = ("\n\n" + extra) if extra else ""
-    if removed:
-        out += UNVERIFIED_NOTE
-    return out
+    return out + _removal_notes(removed)
 
 
 # ── Figure provenance ────────────────────────────────────────────────────────
@@ -1631,7 +1673,7 @@ def _input_unit(calculation: str, name: str) -> str:
 
 
 def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any],
-                stamped: dict[str, str] | None = None) -> list[dict[str, Any]]:
+                stamped: dict[str, str] | None = None, said: list[Any] | None = None) -> list[dict[str, Any]]:
     """S-12a: each calculator input as {name, value, unit, source}. The unit is
     the declared registry Param. The source is, in order: the origin STAMPED at
     compose time (project_data / user_text / document:<chunk_id>); else
@@ -1639,7 +1681,13 @@ def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any
     one document of the turn holds it, and only one; else the model's own
     working or its assumption, when that gave it; else "unresolved". An
     unstamped operand is never guessed as "derived" -- that would invent a fact
-    (ruling A). ``texts`` are the turn's own texts (``figure_sources``)."""
+    (ruling A). ``texts`` are the turn's own texts (``figure_sources``).
+
+    ``said`` is what the turn read of the user's earlier chats
+    (``figure_sources.said_before``), tried last: an input found only in an
+    earlier answer stays "unresolved" and gains ``said_in`` {chat, on}, so an
+    old figure passed straight to the calculator is named and dated under the
+    result; one found in the user's own earlier words is the user's, dated."""
     from app.agents import figure_sources
 
     stamped = stamped or {}
@@ -1655,7 +1703,13 @@ def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any
             continue
         unit = _input_unit(calculation, name)
         source = stamped.get(name) or figure_sources.source_of_input(value, unit, texts)
-        rows.append({"name": name, "value": value, "unit": unit, "source": source or "unresolved"})
+        row = {"name": name, "value": value, "unit": unit, "source": source or "unresolved"}
+        if not source and said:
+            marks = figure_sources.said_of_input(value, unit, said)
+            if marks:
+                row["said_in"] = marks["said_in"]
+                row["source"] = "user_text" if marks.get("source") else "unresolved"
+        rows.append(row)
     return rows
 
 
@@ -1731,7 +1785,7 @@ def _finite_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _credit_entry(credit: _CalculatorCredit, texts: list[Any]) -> dict[str, Any]:
+def _credit_entry(credit: _CalculatorCredit, texts: list[Any], said: list[Any] | None = None) -> dict[str, Any]:
     """The panel entry of a calculator run: its formula, its inputs each with
     its own source, and the badge of the method it used. The weakest source
     among its inputs is its own."""
@@ -1740,7 +1794,7 @@ def _credit_entry(credit: _CalculatorCredit, texts: list[Any]) -> dict[str, Any]
 
     entry: dict[str, Any] = {
         "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
-        "inputs": _input_rows(credit.calculation, credit.inputs, texts, credit.input_sources)}
+        "inputs": _input_rows(credit.calculation, credit.inputs, texts, credit.input_sources, said)}
     given_by = {row["source"] for row in entry["inputs"]}
     entry["source"] = next((s for s in (ASSUMPTION, pt.SOURCE_OWN) if s in given_by), entry["source"])
     # Thread the envelope_provenance badge + the default lines onto the
@@ -1780,7 +1834,7 @@ def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, A
     return figure_sources.Turn(
         held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet, own)),
         "\n".join(str(g.get("source") or "") for g in (sheet or {}).get("givens") or [] if isinstance(g, dict)),
-        handed=rag_sys_msg is not None)
+        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev))
 
 
 def _rested(ev: Any, sheet: dict[str, Any] | None, own: Any) -> Callable[[str], str]:

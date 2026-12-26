@@ -3,6 +3,8 @@ what that turn selected and dispatched: the tool it ran, the workflow it
 ran, and the answer it streamed."""
 from __future__ import annotations
 
+import inspect
+
 import pytest
 
 from app.core.predefined_reasoning import DELIVER_REGISTRY, WORKFLOW_REGISTRY
@@ -57,14 +59,16 @@ def test_a_percent_outside_0_to_100_is_rejected(monkeypatch):
     assert "0.015" not in answer_text(events)
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 12 a workflow answer credits its display name and is not the ask")
-def test_a_workflow_answer_credits_its_display_name_and_is_not_the_ask(monkeypatch):
+@pytest.mark.parametrize("built", [True, False])
+def test_a_workflow_that_built_its_answer_is_credited_by_its_display_name(monkeypatch, built):
+    """The reader is told which workflow prepared the answer, once; one that
+    built nothing is credited with nothing."""
     user = "Prepare the panel ledger."
 
-    def deliver(_session, _deliverable, _message):
+    def deliver(session, _deliverable, _message):
+        session.data["schedule_summary"] = {"total": 17} if built else {}
         return "The stored total is 17."
 
-    deliver.display_name = "Panel ledger"
     saved = WORKFLOW_REGISTRY.get("lane5_panel_ledger")
     saved_d = DELIVER_REGISTRY.get("lane5_panel_ledger")
     WORKFLOW_REGISTRY["lane5_panel_ledger"] = _plan
@@ -90,20 +94,25 @@ def test_a_workflow_answer_credits_its_display_name_and_is_not_the_ask(monkeypat
     assert tools == ["run_workflow:lane5_panel_ledger"], events
     text = answer_text(events)
     assert text.strip() != user
-    assert "Panel ledger" in text
+    assert text.count("Prepared with: Lane5 panel ledger") == int(built)
     assert "lane5_panel_ledger" not in text
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 23 a tool error shows raw parameter names")
-def test_a_tool_error_uses_the_display_label(monkeypatch):
-    name = "lane5_mode_label"
+@pytest.mark.parametrize("param, label", [("alpha_m", "clear span"), ("beta_m", "wall height")])
+def test_what_the_user_is_asked_uses_the_display_label(monkeypatch, param, label):
+    """The user reads the input's label. The model, which has to send it, is
+    told the parameter's own name as well."""
+    name = f"lane5_mode_label_{param}"
 
-    def fn(alpha_m: float) -> dict:
-        return {"value": alpha_m}
+    def fn(**given: float) -> dict:
+        return {"value": given[param]}
+
+    fn.__signature__ = inspect.Signature(
+        [inspect.Parameter(param, inspect.Parameter.KEYWORD_ONLY, annotation=float)])
 
     user = "calculate the qxnet label gate"
     with registered(name, fn, "Qxnet label gate", {
-        "alpha_m": Param("m", lo=0, hi=1e6, label="clear span"),
+        param: Param("m", lo=0, hi=1e6, label=label),
     }, {"value": "m"}):
         events, seen = drive(monkeypatch, user, [
             {"content": "", "tool_calls": [call("construction_calc", {
@@ -117,9 +126,9 @@ def test_a_tool_error_uses_the_display_label(monkeypatch):
     from tests.lane5_core_support import tool_envelope
 
     env = tool_envelope(seen)
-    blob = str(env.get("error") or env.get("question") or "") + answer_text(events)
-    assert "clear span" in blob
-    assert "alpha_m" not in blob
+    asked = str(env.get("question") or "") + answer_text(events)
+    assert label in asked and param not in asked
+    assert param in str(env.get("error"))
 
 
 def test_an_empty_driver_answer_is_the_calculator_prose(monkeypatch):

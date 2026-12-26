@@ -1,5 +1,5 @@
 [
- "formula:fall_arrest_force.g:unit",
- "formula:productivity_manpower_duration.daily_production:unit",
+ "formula:fall_arrest_force.g:unit (a pure number is a count or a ratio)",
+ "formula:productivity_manpower_duration.daily_production:unit (a pure number is a count or a ratio)",
  "tool:commissioning_checklist:params"
 ]

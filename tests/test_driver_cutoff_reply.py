@@ -25,8 +25,8 @@ from tests.test_driver_end_agrees_with_words import _turn, text_reply, tool_repl
 
 EN_CUT = computed_answer.LABELS["en"]["cut_short"]
 AR_CUT = computed_answer.LABELS["ar"]["cut_short"]
-EN_INCOMPLETE = computed_answer.LABELS["en"]["incomplete"]
-AR_INCOMPLETE = computed_answer.LABELS["ar"]["incomplete"]
+EN_INCOMPLETE = computed_answer.LABELS["en"]["incomplete"].split("{why}")[0]  # then the reason
+AR_INCOMPLETE = computed_answer.LABELS["ar"]["incomplete"].split("{why}")[0]  # then the reason
 
 #: Longer than computed_answer.SHORT_REPLY_CHARS, no figures and no
 #: citation-like words, so the exit check leaves them as written.

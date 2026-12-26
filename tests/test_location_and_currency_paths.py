@@ -145,7 +145,7 @@ def test_a_shaped_result_carries_its_unit_and_an_unlisted_one_is_left_alone(name
 
 def _bill(monkeypatch, file_path):
     monkeypatch.setattr(exports, "_check_owner", lambda pid, uid: {"name": "P"})
-    monkeypatch.setattr(exports, "_require_document_in_project", lambda pid, did: {"file_path": file_path})
+    monkeypatch.setattr(exports, "_require_document_in_project", lambda pid, did, uid: {"file_path": file_path})
 
 
 async def _price(asset, currency=None):

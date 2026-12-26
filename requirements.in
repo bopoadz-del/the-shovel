@@ -125,3 +125,6 @@ pywin32==312; platform_system == "Windows"
 dnspython>=2.9.2
 # The exit check reads an answer as markdown (app/agents/unheld_numbers.py).
 markdown-it-py==4.2.0
+# The turn's date and a timed action's times are worked in the user's own time
+# zone (app/core/turn_facts.py); the zone data is shipped, not left to the image.
+tzdata>=2026.1

@@ -235,7 +235,7 @@ def _by_layer(lines: list, shapes: list) -> list:
 #: What the drawing reader says about its own reading, passed on as it is.
 _READING_FACTS = ("source_format", "drawing_units", "to_metres_factor", "entity_count",
                   "total_length_m", "total_area_m2", "entities_skipped", "hatches_skipped",
-                  "pages_inspected", "pages_geometry_skipped", "rooms_count", "net_room_area_m2",
+                  "pages_inspected", "pages_not_read", "pages_geometry_skipped", "rooms_count", "net_room_area_m2",
                   "measurements_count", "areas_count")
 
 

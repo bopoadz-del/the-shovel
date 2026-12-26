@@ -31,8 +31,8 @@ from app.lib import formula_registry as fr
 from tests._dev_key import DEV_KEY
 
 NAME = "syn_plank_area"
-EN = computed_answer.LABELS["en"]["incomplete"]
-AR = computed_answer.LABELS["ar"]["incomplete"]
+EN = computed_answer.LABELS["en"]["incomplete"].split("{why}")[0]  # then the reason
+AR = computed_answer.LABELS["ar"]["incomplete"].split("{why}")[0]  # then the reason
 
 
 @pytest.fixture(autouse=True)

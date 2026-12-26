@@ -1976,3 +1976,108 @@ def test_an_exported_schedule_with_no_crew_leaves_heads_blank_then_counts_the_cr
     basis = bridge_assumptions(req.crew_per_trade, req.day_rate)
     assert f"x {crew} heads/trade, the caller's figure" in basis[0], basis
     assert f"man-days x {rate:,.0f}/day" in basis[-1], basis
+
+
+# -- door (earlier chats): what was said before leads to the document and the calculator --
+
+@pytest.mark.parametrize("about, document, length, width, depth, said_on", [
+    ("abutment trench", "Abutment Excavation Specification.pdf", 42.5, 3, 2, "trench length"),
+    ("headwall footing", "Headwall General Notes.pdf", 17.25, 4, 1.5, "footing length"),
+])
+def test_an_earlier_chat_is_searched_read_and_its_document_opened_before_the_figure_is_worked_out(
+        monkeypatch, about, document, length, width, depth, said_on):
+    """Search, read, open the document the chat names, calculate: each step is
+    fed by the one before, and the figure belongs to the document and the
+    calculator, never to the chat."""
+    import json
+    import uuid
+
+    from app.agents import provenance_trail as pt
+    from app.agents.base import earlier_chats as chat_tools
+    from app.agents.core.tool_registry import ToolCall
+    from app.agents.driver import llm, loop
+    from app.agents.runtime import Agent
+    from app.core import agent_memory, earlier_chats, users
+    from app.core import projects as store
+    from app.core.privileges import set_caller_user
+    from app.lib import construction_formulas as cf
+    from tests._fixture_values import PASSWORD
+    from tests.lane5_core_support import install_driver_stream
+
+    monkeypatch.setenv(earlier_chats.FEATURE.switch, "true")
+    install_driver_stream(monkeypatch)
+    owner = users.create_user(f"seat-{uuid.uuid4().hex[:10]}@example.com", PASSWORD)["id"]
+    pid = store.create_project(f"Seat {uuid.uuid4().hex[:6]}", user_id=owner)["id"]
+    doc = store.add_document(pid, document)["id"]
+    old = f"ws-{pid}-1"
+    agent_memory.get_or_create_conversation(old, "project-assistant", pid, owner_id=owner)
+    agent_memory.append_message(old, "user", f"How long is the {about}?")
+    agent_memory.append_message(old, "assistant", f"The {about} is {length} m long.", [
+        {"figure": f"{length} m", "source": pt.SOURCE_PROJECT, "doc_id": doc, "doc_name": document, "page": 2}])
+
+    results = []
+
+    def call(name, args, cid):
+        return {"content": "", "tool_calls": [
+            {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+    volume = length * width * depth
+
+    async def scripted(agent, messages, offered, model="", timeout=120.0):
+        # The model's next move is read off the last result, as a model would.
+        step = len(results)
+        if step == 0:
+            message = call("search_earlier_chats", {"query": about}, "c1")
+        elif step == 1:
+            message = call("read_earlier_chat", {"chat": results[0]["result"]["chats"][0]["id"]}, "c2")
+        elif step == 2:
+            named = results[1]["result"]["messages"][1]["documents"][0]
+            assert named == {"id": doc, "name": document, "state": "in the project"}
+            message = call("search_project_documents", {"query": named["name"]}, "c3")
+        elif step == 3:
+            message = call("construction_calc", {"calculation": "excavation_volume", "length_m": length,
+                                                 "width_m": width, "depth_m": depth}, "c4")
+        else:
+            message = {"content": f"The {said_on} is {length} m ({document}). The volume is {volume:g} m3."}
+        return {"status": "success", "message": message}
+
+    monkeypatch.setattr(llm, "call", scripted)
+    agent = Agent(name="seat-probe", description="probe", system_prompt="", allowed_blocks=[])
+    set_caller_user(owner)
+
+    async def run_tool(tool_call, api_key=None, project_id=None, conversation_id=None, **_kw):
+        name, args = tool_call["function"]["name"], json.loads(tool_call["function"]["arguments"])
+        if name in ("search_earlier_chats", "read_earlier_chat"):
+            handler = getattr(chat_tools, f"handle_{name}")
+            out = await handler(ToolCall(agent=agent, name=name, args=args, project_id=project_id,
+                                         conversation_id=conversation_id))
+        elif name == "search_project_documents":
+            out = {"name": name, "ok": True, "result": {"results": [
+                {"document_id": doc, "filename": document, "page": 2, "layer": "own",
+                 "snippet": f"The {said_on} shall be {length} m."}]}}
+        else:
+            inputs = {k: v for k, v in args.items() if k != "calculation"}
+            out = {"name": name, "ok": True, "result": cf.run_calculation(args["calculation"], inputs)}
+        results.append(out)
+        return out
+
+    monkeypatch.setattr(agent, "_run_tool_call", run_tool)
+
+    async def go():
+        return [e async for e in loop.stream(
+            agent, user_message=f"Dig {width} m wide and {depth} m deep over the length we found for the {about}.",
+            project_id=pid, user_id=owner, conversation_id=f"ws-{pid}-2")]
+
+    try:
+        end = asyncio.run(go())[-1]
+    finally:
+        set_caller_user(None)
+    assert len(results) == 4 and all(r["ok"] for r in results), results
+    by_figure = {e["figure"]: e for e in end["provenance"]}
+    read_again, worked = by_figure[f"{length} m"], by_figure[f"{volume:g} m3"]
+    assert (read_again["source"], read_again["doc_id"]) == (pt.SOURCE_PROJECT, doc)
+    assert worked["source"] == pt.SOURCE_CALCULATOR
+    inputs = {i["name"]: i for i in worked["inputs"]}
+    assert inputs["length_m"]["source"].startswith(f"document:{doc}")
+    # Nothing in the trail rests on the chat, though the chat was read this turn.
+    assert "said_in" not in json.dumps(end["provenance"], default=str)

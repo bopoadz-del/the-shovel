@@ -192,7 +192,7 @@ async def _chat_stream_impl(
         prior_turns = [
             {"role": m["role"], "content": m["content"]}
             for m in prior
-            if m.get("role") in ("user", "assistant")
+            if m.get("role") in ("user", "assistant") and m["id"] != agent_memory.question_stored(conversation_id)
         ]
         # The stored conversation is authoritative. The UI mirrors the same
         # thread back as `history` every turn, so concatenating both

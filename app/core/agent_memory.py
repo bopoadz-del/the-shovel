@@ -174,6 +174,15 @@ def _patch_conversation_columns(url: str) -> None:
         if cols and "citations" not in cols:
             conn.execute(sqla_text("ALTER TABLE messages ADD COLUMN citations TEXT"))
             conn.commit()
+        if cols and "read_documents" not in cols:  # Alembic 0044
+            conn.execute(sqla_text("ALTER TABLE messages ADD COLUMN read_documents TEXT"))
+            conn.commit()
+        cols = {row[1] for row in conn.execute(sqla_text("PRAGMA table_info(conversations)"))}
+        if {"owner_id", "updated_at"} <= cols:
+            conn.execute(sqla_text(
+                "CREATE INDEX IF NOT EXISTS idx_conversations_owner_updated "
+                "ON conversations (owner_id, updated_at)"))
+            conn.commit()
         cols = {row[1] for row in conn.execute(sqla_text("PRAGMA table_info(agent_facts)"))}
         for column in ("verified_by", "verified_at"):  # Alembic 0040
             if cols and column not in cols:
@@ -325,13 +334,7 @@ def list_visible_sessions(
     ids = [pid for pid in dict.fromkeys(project_ids) if pid]
     if not ids or not user_id:
         return []
-    bound = [Conversation.project_id.in_(ids)]
-    for pid in ids:
-        legacy = f"ws-{pid}"
-        bound.append(Conversation.id == legacy)
-        bound.append(
-            Conversation.id.like(f"ws-{_like_literal(pid)}-%", escape="\\")
-        )
+    bound = _bound_to_projects(ids)
     if project_owner_id and project_owner_id == user_id:
         visible = or_(
             Conversation.owner_id == user_id,
@@ -348,6 +351,113 @@ def list_visible_sessions(
             .limit(limit)
         ).all()
     return [_conversation_as_dict(c) for c in rows]
+
+
+def _bound_to_projects(ids: List[str]) -> list:
+    """SQL clauses, any of which binds a conversation to one of ``ids``: its
+    stored ``project_id``, the legacy ``ws-{id}`` thread, or ``ws-{id}-{suffix}``."""
+    bound = [Conversation.project_id.in_(ids)]
+    for pid in ids:
+        legacy = f"ws-{pid}"
+        bound.append(Conversation.id == legacy)
+        bound.append(
+            Conversation.id.like(f"ws-{_like_literal(pid)}-%", escape="\\")
+        )
+    return bound
+
+
+def _own_chats(project_ids: Iterable[str], user_id: Optional[str], leave_out: Optional[str]):
+    """The WHERE clauses for the chats ``user_id`` wrote on these projects,
+    less ``leave_out``; None when there can be none. A chat with no recorded
+    writer is nobody's here: it is never matched, whoever owns the project."""
+    ids = [pid for pid in dict.fromkeys(project_ids) if pid]
+    if not ids or not user_id:
+        return None
+    clauses = [or_(*_bound_to_projects(ids)), Conversation.owner_id == user_id]
+    if leave_out:
+        clauses.append(Conversation.id != leave_out)
+    return clauses
+
+
+def own_sessions(
+    project_ids: Iterable[str], user_id: Optional[str], leave_out: Optional[str] = None,
+    limit: int = 8,
+) -> List[Dict[str, Any]]:
+    """The chats ``user_id`` wrote on these projects, newest first, less
+    ``leave_out`` (the chat being written now)."""
+    _ensure_db()
+    clauses = _own_chats(project_ids, user_id, leave_out)
+    if clauses is None:
+        return []
+    with SessionLocal() as session:
+        rows = session.scalars(
+            select(Conversation).where(*clauses)
+            .order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit)
+        ).all()
+    return [_conversation_as_dict(c) for c in rows]
+
+
+def own_messages(
+    project_ids: Iterable[str], user_id: Optional[str], leave_out: Optional[str] = None,
+    since: Optional[str] = None, until: Optional[str] = None, limit: Optional[int] = 2000,
+    only: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """The messages of the chats ``user_id`` wrote on these projects, newest
+    first, less the chat ``leave_out``; at most ``limit``. ``since`` and
+    ``until`` bound ``created_at`` (ISO text, as stored), both included.
+    ``only`` keeps the messages of that one chat; ``limit`` None reads all.
+
+    Each row is the message (with its stored provenance and
+    ``read_documents``) plus ``chat_title``. Read live: a chat deleted a
+    moment ago is not here.
+    """
+    _ensure_db()
+    clauses = _own_chats(project_ids, user_id, leave_out)
+    if clauses is None:
+        return []
+    query = (select(Message, Conversation.title)
+             .join(Conversation, Conversation.id == Message.conversation_id)
+             .where(*clauses))
+    if only:
+        query = query.where(Conversation.id == only)
+    if since:
+        query = query.where(Message.created_at >= since)
+    if until:
+        query = query.where(Message.created_at <= until)
+    with SessionLocal() as session:
+        rows = session.execute(
+            query.order_by(Message.created_at.desc(), Message.id.desc()).limit(limit)
+        ).all()
+    return [{**_message_as_dict(message), "chat_title": title,
+             "read_documents": _read_documents_of(message)} for message, title in rows]
+
+
+def _read_documents_of(message: Message) -> Optional[Dict[str, Any]]:
+    raw = getattr(message, "read_documents", None)
+    if not raw:
+        return None
+    try:
+        held = json.loads(raw)
+    except ValueError:
+        logger.warning("message %s: its record of documents read is not JSON; it counts as not known", message.id)
+        return None
+    return held if isinstance(held, dict) else None
+
+
+def attach_read_documents(message_id: str, ids: Iterable[str], complete: bool) -> bool:
+    """Record which documents an assistant answer was made from, and whether
+    that list is known to be the whole of it. Stored once, on the assistant
+    message the turn stored. Returns True when it was stored."""
+    _ensure_db()
+    held = json.dumps({"ids": [str(i) for i in dict.fromkeys(ids) if i], "complete": bool(complete)})
+    with _lock:
+        with SessionLocal() as session:
+            message = session.get(Message, message_id)
+            if message is None or message.role != "assistant" or message.read_documents:
+                return False
+            message.read_documents = held
+            session.commit()
+    return True
 
 
 def collapse_session_title(raw: str) -> str:
@@ -461,6 +571,26 @@ def clear_conversation(conversation_id: str) -> Dict[str, int]:
 
 # ── messages ─────────────────────────────────────────────────────────────────
 
+#: The question of the request now running, once it is stored
+#: (``one_question``): ``{(conversation, words): message id}``.
+_QUESTION: "contextvars.ContextVar[Optional[Dict[Any, str]]]" = contextvars.ContextVar(
+    "agent_memory_question", default=None)
+
+
+def one_question() -> None:
+    """From here on this request stores its user's question once. The answer is
+    started before the router has decided and started again when it redirects;
+    both store the question they answer. Set before the request's tasks exist,
+    so they share the record."""
+    _QUESTION.set({})
+
+
+def question_stored(conversation_id: Optional[str]) -> Optional[str]:
+    """The id of this request's own question when it is stored already: it is
+    no earlier message of the chat."""
+    return next((mid for (chat, _), mid in list((_QUESTION.get() or {}).items()) if chat == conversation_id), None)
+
+
 def append_message(
     conversation_id: str, role: str, content: str, provenance: Optional[list] = None,
 ) -> Dict[str, Any]:
@@ -487,8 +617,13 @@ def append_message(
         from app.agents import answer_exit
 
         content = answer_exit.check_text_or_fallback(content)
+    asked = _QUESTION.get() if role == "user" else None
     with _lock:
         with SessionLocal() as session:
+            if asked and (conversation_id, content) in asked:
+                stored = session.get(Message, asked[conversation_id, content])
+                if stored is not None:
+                    return _message_as_dict(stored)
             session.add(
                 Message(
                     id=mid,
@@ -516,10 +651,17 @@ def append_message(
                         .values(title=title)
                     )
             session.commit()
+        if asked is not None:
+            asked[conversation_id, content] = mid
     if role == "assistant":
         holder = _STORED_ANSWER.get()
         if holder is not None:
-            holder["message_id"] = mid
+            from app.agents import answer_exit
+
+            # With the turn that made it: the agent of a page turn runs in a
+            # task of its own, so the frame that later reads what the turn
+            # read cannot see it from outside.
+            holder.update(message_id=mid, turn=answer_exit.current_turn())
     with SessionLocal() as session:
         message = session.get(Message, mid)
     return _message_as_dict(message)  # type: ignore[arg-type]

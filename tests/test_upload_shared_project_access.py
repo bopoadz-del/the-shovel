@@ -1,10 +1,5 @@
-"""Upload access follows OPEN access (2026-07-25 triage follow-up).
-
-The pilot works on shared projects: anyone who can open a project can add
-documents to it. The old owner-only gate 404'd the upload button on every
-project the caller didn't create — reported as "upload is broken".
-Destructive mutations stay owner-only.
-"""
+"""Who may add a document to a project: its owner or an admin. A project
+shared with every account takes documents from an admin only."""
 import io
 import pytest
 from fastapi.testclient import TestClient
@@ -55,14 +50,7 @@ def test_admin_can_upload_to_another_users_project(client):
     assert r.json()["document"]["original_name"] == "note.txt"
 
 
-def test_user_can_upload_to_admin_approved_shared_project(client):
-    tok_a, uid_a = _register(client, "owner-c@example.com")
-    tok_b, _ = _register(client, "tester-c@example.com")
-
-    r = client.post("/v1/projects", json={"name": "Shared pilot project up"},
-                    headers={"Authorization": f"Bearer {tok_a}"})
-    pid = r.json()["id"]
-    # mark as admin-approved shared platform project
+def _share(pid):
     from app.core.db import SessionLocal
     from app.core.models import Project
     with SessionLocal() as db:
@@ -71,8 +59,19 @@ def test_user_can_upload_to_admin_approved_shared_project(client):
         p.is_approved = True
         db.commit()
 
-    r = _upload(client, tok_b, pid, "tester-doc.txt")
-    assert r.status_code == 201, r.text
+
+@pytest.mark.parametrize("name", ["tester-doc.txt", "second-tester-doc.txt"])
+def test_user_adds_no_document_to_an_admin_approved_shared_project(client, name):
+    tok_a, _ = _register(client, f"owner-c-{name[:6]}@example.com")
+    tok_b, _ = _register(client, f"tester-c-{name[:6]}@example.com")
+
+    r = client.post("/v1/projects", json={"name": f"Shared pilot project {name}"},
+                    headers={"Authorization": f"Bearer {tok_a}"})
+    pid = r.json()["id"]
+    _share(pid)
+
+    assert _upload(client, tok_b, pid, name).status_code == 404
+    assert store.list_documents(pid) == []
 
 
 def test_regular_user_still_404_on_private_project(client):
