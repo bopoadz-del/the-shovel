@@ -37,11 +37,14 @@ def _with_search(monkeypatch, user, replies, hit):
     return events, seen
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 3 provenance tags user-typed figures as knowledge-base documents")
-def test_a_user_typed_magnitude_is_not_tagged_as_a_knowledge_base_document(monkeypatch):
-    user = "The reach is 10 million m. State that stored length."
+@pytest.mark.parametrize("typed, figure", [("10 million m", "10000000"), ("2.5 thousand m", "2500")])
+def test_a_user_typed_magnitude_is_not_tagged_as_a_knowledge_base_document(monkeypatch, typed, figure):
+    """The figure is the user's, although a passage read this turn holds it in
+    the digits the answer writes. (The passage itself was read and holds the
+    sentence, so the panel may list it.)"""
+    user = f"The reach is {typed}. State that stored length."
     hit = {
-        "text": "The stored length is 10000000 m.",
+        "text": f"The stored length is {figure} m.",
         "filename": "alpha_store_9f3a",
         "title": "Alpha memo",
         "document_id": "alpha_store_9f3a",
@@ -50,15 +53,13 @@ def test_a_user_typed_magnitude_is_not_tagged_as_a_knowledge_base_document(monke
     }
     events, _seen = _with_search(monkeypatch, user, [
         {"content": "", "tool_calls": [call("search_general_knowledge", {"query": "stored length"}, "c1")]},
-        {"content": "The stored length is 10000000 m."},
+        {"content": f"The stored length is {figure} m."},
     ], hit)
     end = events[-1]
-    sources = end.get("sources") or []
     trail = end.get("provenance") or []
-    million = [row for row in trail if "10000000" in str(row.get("figure") or "").replace(",", "")]
+    million = [row for row in trail if figure in str(row.get("figure") or "").replace(",", "")]
     assert million, trail
     assert all(row.get("source") == "user_input" for row in million), million
-    assert all(row.get("layer_label") != "Knowledge base" for row in sources)
 
 
 def test_a_calculator_answer_does_not_cite_an_unrelated_passage(monkeypatch):

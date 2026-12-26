@@ -151,3 +151,30 @@ def test_a_session_removed_by_a_concurrent_request_is_not_reported_deleted(
     res = client.delete(f"/v1/projects/{pid}/conversations/{cid}", headers=headers)
     assert res.status_code == 404, res.text
     assert am.get_conversation(cid) is None
+
+
+@pytest.mark.parametrize("said, answer, word", [
+    ("piling rig access route", "The rig enters from the north gate.", "piling"),
+    ("formwork strike times", "Strike the soffit after 14 days.", "formwork"),
+])
+def test_a_session_deleted_by_its_route_is_not_used_by_the_next_question(client, monkeypatch, said, answer, word):
+    """The assistant reads earlier chats live: once the owner deletes one, the
+    next question finds no word, title or id of it. The other session stays."""
+    from app.core import earlier_chats
+
+    monkeypatch.setenv(earlier_chats.FEATURE.switch, "true")
+    headers = _register(client, f"gone-{word}")
+    pid, owner = _project(client, headers, f"Gone-{word}-{_RUN}"), _owner_id(client, headers)
+    gone = _session(pid, owner, [("user", said), ("assistant", answer)])
+    kept = _session(pid, owner, [("user", f"another matter about {word}"), ("assistant", "Noted.")])
+
+    def found():
+        return {c["id"] for c in earlier_chats.find(pid, owner, word, leave_out=None)["chats"]}
+
+    assert found() == {gone, kept}
+    res = client.delete(f"/v1/projects/{pid}/conversations/{gone}", headers=headers)
+    assert res.status_code in (200, 204), res.text
+    assert found() == {kept}
+    assert "error" in earlier_chats.read(pid, owner, gone)
+    listed = earlier_chats.recent_block(pid, owner, None)
+    assert kept in listed and gone not in listed and said not in listed

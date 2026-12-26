@@ -398,12 +398,14 @@ def _count(rows, heading) -> str:
 
 
 _UNANSWERED = EN["unanswered"].split("{")[0]
+#: What a turn with no written answer says over the tools' own text.
+_FROM_TOOLS = EN["from_tools"] + "\n\n"
 
 
 @pytest.mark.parametrize("a,b,rows", STREAM_BILLS)
 def test_stream_a_failed_call_then_a_result_for_the_same_ids_shows_the_result_alone(monkeypatch, a, b, rows):
     out = _stream(monkeypatch, rows, [a, a], [False, True])
-    assert out.startswith("Bill row count and total:"), out
+    assert out.startswith(_FROM_TOOLS + "Bill row count and total:"), out
     assert _count(rows, a) in out
     assert EN["not_returned"] not in out and EN["several"].format(n=2) not in out, out
 
@@ -419,7 +421,7 @@ def test_stream_the_same_result_twice_is_shown_once(monkeypatch, a, b, rows):
 def test_stream_two_different_results_both_shown_in_call_order(monkeypatch, a, b, rows):
     out = _stream(monkeypatch, rows, [a, b], [True, True])
     assert out.index(_count(rows, b)) < out.index(EN["several"].format(n=2)), out
-    assert _count(rows, a) in out.splitlines()[0], out
+    assert _count(rows, a) in out.removeprefix(_FROM_TOOLS).splitlines()[0], out
     assert out.index(_count(rows, a)) < out.index(_count(rows, b)), out
 
 
@@ -429,7 +431,7 @@ def test_stream_two_failed_calls_are_the_plain_answer(monkeypatch, a, b, rows, s
     out = _stream(monkeypatch, rows, [a, a] if same_part else [a, b], [False, False])
     # With no result the failed calls ARE the answer, one per part, each
     # under its heading -- not the trailing "not answered" line.
-    assert out.startswith("Bill row count and total:"), out
+    assert out.startswith(_FROM_TOOLS + "Bill row count and total:"), out
     assert out.count(f"{EN['not_returned']}:") == blocks, out
     assert _UNANSWERED not in out, out
     assert "unable to generate" not in out.lower()
@@ -438,7 +440,7 @@ def test_stream_two_failed_calls_are_the_plain_answer(monkeypatch, a, b, rows, s
 @pytest.mark.parametrize("a,b,rows", STREAM_BILLS)
 def test_stream_an_unanswered_part_follows_the_result_in_one_line(monkeypatch, a, b, rows):
     out = _stream(monkeypatch, rows, [b, a], [False, True])
-    assert out.startswith("Bill row count and total:"), out
+    assert out.startswith(_FROM_TOOLS + "Bill row count and total:"), out
     line = next(ln for ln in out.splitlines() if ln.startswith(_UNANSWERED))
     assert out.index(_count(rows, a)) < out.index(line)
     assert _count(rows, b) not in out, out

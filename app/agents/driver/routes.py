@@ -107,6 +107,11 @@ def card_inputs(name: str) -> Dict[str, str]:
     return inputs
 
 
+def display_name(name: str) -> str:
+    """A workflow's name as people read it: "Variation order manager"."""
+    return name.replace("_", " ").strip().capitalize()
+
+
 def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
 

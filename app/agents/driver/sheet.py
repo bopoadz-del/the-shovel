@@ -49,7 +49,7 @@ import json
 import math
 import re
 from collections.abc import Sequence
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.agents.provenance_trail import SOURCE_OWN
 
@@ -1177,26 +1177,38 @@ def _assumption_words(sheet: Dict[str, Any], step: Dict[str, Any]) -> List[str]:
     return out
 
 
-def assumed_lines(sheet: Any) -> List[str]:
+def defaults_stated(sheet: Any) -> List[Tuple[str, str, Any]]:
+    """The defaults the sheet's finished steps took, as (calculation, input,
+    value): those ``assumed_lines`` states."""
+    from app.agents.driver import render
+
+    steps = sheet.get("steps") or [] if isinstance(sheet, dict) else []
+    return [row for st in steps if _kept(st) for row in render.defaults_taken(
+        {"calculation": str(st.get("entry") or "").partition(":")[2], "defaults_used": st.get("defaults_used")})]
+
+
+def assumed_lines(sheet: Any, said: Iterable[Tuple[str, str, Any]] = ()) -> List[str]:
     """What the turn assumed, for the user: each assumption (an input and the
     value taken for it, or a given the model wrote as its assumption, with its
     reason) is said once, with every figure it touches named once
     -- the figures of the steps that took it, then those carried from them.
     Assumptions that touch the same figures share one line. An assumption is
     said because a step took the default, a fact the sheet holds; nothing
-    about the answer's wording decides it. Anything not shaped like a sheet
-    gives []."""
+    about the answer's wording decides it. ``said``: the defaults a result
+    block of this answer already states, left out here. Anything not shaped
+    like a sheet gives []."""
     from app.agents.driver import render
 
     if not isinstance(sheet, dict):
         return []
-    done = [st for st in sheet.get("steps") or [] if _kept(st)]
+    done, told = [st for st in sheet.get("steps") or [] if _kept(st)], list(said)
     touched: Dict[str, Tuple[List[str], List[str]]] = {}  # assumption -> its figures, those carried from them
     for st in done:
         later = [_figure_label(s) for s in done
                  if any(r.get("step") == st.get("id") for r in s.get("rests_on_defaults") or [])]
         entry = str(st.get("entry") or "").partition(":")[2]
-        taken = [render.assumed_words([row]) for row in render.assumed_defaults(entry, st.get("defaults_used"))]
+        taken = [render.assumed_words([row]) for row in render.assumed_defaults(entry, st.get("defaults_used"))
+                 if (entry, str(row["parameter"]), row.get("value")) not in told]
         for words in taken + _assumption_words(sheet, st):
             figures, carried = touched.setdefault(words, ([], []))
             figures.append(_figure_label(st))

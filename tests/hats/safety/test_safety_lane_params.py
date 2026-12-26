@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.agents.hats.safety.formulas.construction_formulas import wind_load_on_formwork
 from app.lib.construction_formulas import run_calculation
 from app.lib.formula_registry import NUMERIC_KINDS, all_specs, parameters
 
@@ -185,3 +186,41 @@ def test_lane_source_names_no_company_or_client():
             if re.search(r"\b(?:SABIC|Aramco|ADNOC|NEOM)\b", node.value):
                 named.append(f"{path.name}:{node.lineno}")
     assert not named, named
+
+
+@pytest.mark.parametrize("area, width, height", [(10, 2, 3), (45, 6, 7.25), (30.01, 5, 6)])
+def test_wind_load_refuses_an_area_that_is_not_its_two_sides(area, width, height):
+    env = run_calculation("wind_load_on_formwork", {
+        "wind_velocity_m_s": 30, "formwork_area_m2": area,
+        "formwork_width_m": width, "formwork_height_m": height,
+    })
+    assert env["status"] == "error", env
+    assert "result" not in env
+    for figure in (area, width, height):
+        assert re.search(rf"(?<![\d.]){re.escape(str(figure))} m", env["error"]), env["error"]
+
+
+@pytest.mark.parametrize("speed, area, width, height, force, moment", [
+    (20, 12, 4, 3, 2.942, 4.414),  # 0.613 x 400 x 12 = 2942.4 N; x 1.5 m = 4413.6 N m
+    (30, 6, 2, 3, 3.310, 4.965),   # 0.613 x 900 x 6 = 3310.2 N; x 1.5 m = 4965.3 N m
+])
+def test_wind_load_takes_an_area_that_agrees_with_its_sides(speed, area, width, height, force, moment):
+    r = run_calculation("wind_load_on_formwork", {
+        "wind_velocity_m_s": speed, "formwork_area_m2": area,
+        "formwork_width_m": width, "formwork_height_m": height,
+    })["result"]
+    assert r["wind_force_kn"] == pytest.approx(force, abs=0.001)
+    assert r["overturning_moment_kn_m"] == pytest.approx(moment, abs=0.001)
+
+
+@pytest.mark.parametrize("speed, area", [(20, 12), (30, 50)])
+@pytest.mark.parametrize("call", [
+    wind_load_on_formwork,
+    lambda **given: run_calculation("wind_load_on_formwork", given)["result"],
+], ids=["the function", "through the calculator"])
+def test_wind_load_says_which_shape_factor_it_took(call, speed, area):
+    taken = call(wind_velocity_m_s=speed, formwork_area_m2=area)
+    assert [(row["parameter"], row["value"]) for row in taken["defaults_used"]] == [("shape_factor", 1.0)]
+    stated = call(wind_velocity_m_s=speed, formwork_area_m2=area, shape_factor=1.3)
+    assert "defaults_used" not in stated
+    assert stated["wind_force_kn"] == pytest.approx(1.3 * taken["wind_force_kn"], abs=0.002)

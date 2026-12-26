@@ -151,7 +151,6 @@ def test_the_projects_document_list_holds_no_sessions_files(client, second_sessi
     owner_id = client.get("/v1/users/me", headers=owner).json()
     owner_id = owner_id.get("user_id") or owner_id.get("id")
     pid = _project(client, owner, f"W2scope-plist-{second_session_suffix[:4]}-{_RUN}")
-    store.approve_project(pid)  # shared: every user opens it, as on Master Corpus
 
     # The project's own documents: an upload with no session, a legacy row
     # whose metadata is one JSON string, a row that names the key with no
@@ -163,6 +162,7 @@ def test_the_projects_document_list_holds_no_sessions_files(client, second_sessi
         headers=owner,
     )
     assert plain.status_code in (200, 201), plain.text
+    store.approve_project(pid)  # shared: every user opens it, as on Master Corpus
     plain_id = (plain.json().get("document") or plain.json())["id"]
     legacy_project = store.add_document(pid, "invented_legacy_register.md")["id"]
     _store_metadata_as_json_string(legacy_project, {"provenance": "drive", "uploader_id": owner_id})

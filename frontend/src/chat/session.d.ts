@@ -34,4 +34,7 @@ export declare function afterSessionDeleted<T extends { id: string }>(
   deletedId: string,
   activeId: string | null | undefined,
 ): { rows: T[]; replaceActive: boolean }
-export declare function deleteSessionQuestion(title: string | null | undefined): string
+export declare function deleteSessionQuestion(
+  title: string | null | undefined,
+  blocksOn?: readonly string[],
+): string

@@ -90,7 +90,8 @@ def _error(text: str, **more: Any) -> dict:
 
 # Offered on the driver path, and taught by its line in the base pack.
 @tool(NAME, stores=False, owner="base", display_name="Sandbox code run",
-      schema=SCHEMA, kind="computed", statement=code_statement, own_working=True, driver=True, params={
+      schema=SCHEMA, kind="computed", statement=code_statement, own_working=True, driver=True,
+      opens_no_document=True, params={
           "code": Param(label="the Python to run", kind="text", required=True),
           "values": Param(label="named inputs", kind="object", required=False),
       }, when_to_use="For a sum, a table or a date worked from figures already in hand, "

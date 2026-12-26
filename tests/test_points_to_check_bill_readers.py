@@ -898,7 +898,7 @@ def test_a_grade_keeps_its_half_when_documents_are_compared(a, b, equal):
 
 def _endpoint(monkeypatch, tmp_path, doc, **req):
     monkeypatch.setattr(exports, "_check_owner", lambda project_id, user_id: {"name": "Invented"})
-    monkeypatch.setattr(exports, "_require_document_in_project", lambda project_id, document_id: doc)
+    monkeypatch.setattr(exports, "_require_document_in_project", lambda project_id, document_id, user_id: doc)
     body = exports.PriceBoqRequest(document_id="d1", asset_type="Invented", ingest=False, **req)
     return asyncio.run(exports.price_boq("p1", body, None, {"user_id": 1}))
 

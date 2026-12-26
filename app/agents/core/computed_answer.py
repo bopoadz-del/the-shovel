@@ -57,7 +57,15 @@ LABELS: Dict[str, Dict[str, str]] = {
         "code": "code",
         "unanswered": "Not answered in this turn: {parts}.",
         "zero_line": "No matching rows: {parts}.",
-        "incomplete": "The reply to this question was incomplete. Please ask again.",
+        "incomplete": "The reply to this question was incomplete: {why}. Please ask again.",
+        "why_length": "the model reached its length limit after a few words",
+        "why_content_filter": "the model's provider held the reply back",
+        "why_out_of_time": "the time for this question ran out",
+        "why_tool_calls": "the model asked for a tool in a form that could not be run",
+        "why_stop": "the model ended it with no words",
+        "why_other": "the model's reply broke off after a few words",
+        "by_platform": "Added by the platform from its own calculation, not written by the model:",
+        "from_tools": "The model gave no written answer. This is what the platform's tools returned:",
         "cut_short": "The reply was cut short before it finished. Please ask again to get the rest.",
     },
     "ar": {
@@ -86,7 +94,15 @@ LABELS: Dict[str, Dict[str, str]] = {
         "code": "الرمز",
         "unanswered": "لم تتم الإجابة عنه في هذا الدور: {parts}.",
         "zero_line": "لا توجد بنود مطابقة: {parts}.",
-        "incomplete": "كان الرد على هذا السؤال غير مكتمل. يُرجى طرح السؤال مرة أخرى.",
+        "incomplete": "كان الرد على هذا السؤال غير مكتمل: {why}. يُرجى طرح السؤال مرة أخرى.",
+        "why_length": "بلغ النموذج حد الطول بعد كلمات قليلة",
+        "why_content_filter": "حجب مزود النموذج الرد",
+        "why_out_of_time": "انتهى الوقت المخصص لهذا السؤال",
+        "why_tool_calls": "طلب النموذج أداة بصيغة لا يمكن تشغيلها",
+        "why_stop": "أنهاه النموذج بلا كلمات",
+        "why_other": "انقطع رد النموذج بعد كلمات قليلة",
+        "by_platform": "أضافته المنصة من حسابها ولم يكتبه النموذج:",
+        "from_tools": "لم يقدم النموذج إجابة مكتوبة. هذا ما أعادته أدوات المنصة:",
         "cut_short": "توقّف الرد قبل اكتماله. يُرجى طرح السؤال مرة أخرى للحصول على الباقي.",
     },
 }
@@ -202,6 +218,14 @@ def question_language(question: str) -> str:
 
 def labels_for(language: str) -> Dict[str, str]:
     return LABELS.get(language) or LABELS[DEFAULT_LANGUAGE]
+
+
+def incomplete_line(language: str, finish: str) -> str:
+    """The line that stands in for a reply that is not there, with the reason
+    it is not: ``finish`` is how the reply ended."""
+    lab = labels_for(language)
+    ended = NORMAL_FINISH if finish in ("", UNREPORTED_FINISH) else finish
+    return lab["incomplete"].format(why=lab.get(f"why_{ended}", lab["why_other"]))
 
 
 def _figure_text(value: float) -> str:

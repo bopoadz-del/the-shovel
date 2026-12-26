@@ -238,7 +238,7 @@ def _workflow_entries() -> List[Dict[str, Any]]:
     for name in routes.catalogue():
         card = declared.get(name) or {}
         entry = _entry(
-            "workflow", name, name=name.replace("_", " ").capitalize(),
+            "workflow", name, name=routes.display_name(name),
             inputs=[{"name": k, "label": str(v), "type": "", "unit": "", "range": None,
                      "required": False, "basis": ""} for k, v in (card.get("inputs") or {}).items()],
             outputs=[{"name": "deliverable", "unit": "", "main": True}] if card.get("produces") else [],
@@ -399,6 +399,8 @@ def _state_key() -> Any:
     tool_registry.load()
     return (tuple((s.name, id(s)) for s in formula_registry.all_specs()),
             tuple((n, id(s)) for n, s in sorted(tool_registry._TOOLS.items())),
+            # A block switched on or off changes which tools are explained.
+            tuple(tool_registry.unavailable()),
             tuple(routes.catalogue()), id(routes.cards()),
             tuple(id(h) for h in catalog.list_hats()),
             _knowledge_state(),

@@ -246,6 +246,14 @@ SHEET_UPDATE = "sheet_update"
 RUN_STEP = "run_step"
 
 
+def own() -> List[str]:
+    """The tools the loop runs itself: choosing a hat, the working sheet and
+    its steps, and the table of contents. None of them reads a document."""
+    from app.agents.driver import catalogue
+
+    return [SELECT_HAT, SHEET_UPDATE, RUN_STEP, catalogue.LOOKUP]
+
+
 def sheet_schemas() -> List[Dict[str, Any]]:
     """``sheet_update`` (the model writes givens, plan and missing) and
     ``run_step`` (code runs one planned formula step and writes its result).

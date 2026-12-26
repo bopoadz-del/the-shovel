@@ -22,6 +22,7 @@ import { useState } from 'react'
 import { Calculator, FileText, MessageSquare } from 'lucide-react'
 import type { CitedSource } from './SourcesList'
 import { textLeaksInternalCode } from './userFacingText'
+import { saidInAnswerWords, saidInChat, saidInInputWords } from './blocks'
 import { originWords } from './workingSheet'
 import './WhyThisAnswer.css'
 
@@ -32,6 +33,14 @@ export interface ProvenanceInput {
   unit?: string
   /** user_text | project_data | document:<chunk_id> | unresolved | absent. */
   source?: string
+  /** The value was said in one of the user's earlier chats, on that date. */
+  said_in?: SaidIn
+}
+
+/** An earlier chat of the user's and the day something was said in it. */
+export interface SaidIn {
+  chat: string
+  on: string
 }
 
 export interface ProvenanceEntry {
@@ -58,6 +67,8 @@ export interface ProvenanceEntry {
   sentence?: string
   /** The other givens or steps that hold the same figure, each with its source. */
   also?: Array<{ source?: string; step?: string; doc_name?: string; page?: number | null }>
+  /** No source of this turn holds the figure; it was said in an earlier chat. */
+  said_in?: SaidIn
 }
 
 interface Props {
@@ -70,6 +81,29 @@ interface Props {
   streaming?: boolean
   /** Open a cited document in the preview pane (shared with SourcesList). */
   onOpenSource?: (source: CitedSource) => void
+  /** Open one of the user's earlier chats (the session list's own handler). */
+  onOpenChat?: (chatId: string) => void
+}
+
+/** Where a figure or an input was said before: the words, as a link that
+ *  opens that chat when the page can open it. Nothing when it was not. */
+export function SaidBefore({
+  words,
+  chat,
+  onOpenChat,
+}: {
+  words: string
+  chat: string | null
+  onOpenChat?: (chatId: string) => void
+}) {
+  if (!words) return null
+  return chat && onOpenChat ? (
+    <button type="button" className="why-row__srclink" onClick={() => onOpenChat(chat)}>
+      {words}
+    </button>
+  ) : (
+    <span className="why-row__src">{words}</span>
+  )
 }
 
 /** Match a ``document:<chunk_id>`` input source to the cited source it came
@@ -149,12 +183,14 @@ export function CalcInputs({
   onToggle,
   sources,
   onOpenSource,
+  onOpenChat,
 }: {
   inputs: ProvenanceInput[]
   open: boolean
   onToggle: () => void
   sources?: CitedSource[]
   onOpenSource?: (source: CitedSource) => void
+  onOpenChat?: (chatId: string) => void
 }) {
   if (inputs.length === 0) return null
   return (
@@ -191,6 +227,16 @@ export function CalcInputs({
                 ) : (
                   <span className="why-row__src"> · {word}</span>
                 ))}
+              {inp.said_in && (
+                <>
+                  {' · '}
+                  <SaidBefore
+                    words={saidInInputWords(inp)}
+                    chat={saidInChat(inp)}
+                    onOpenChat={onOpenChat}
+                  />
+                </>
+              )}
             </li>
           )
         })}
@@ -203,10 +249,12 @@ function CalcRow({
   e,
   sources,
   onOpenSource,
+  onOpenChat,
 }: {
   e: ProvenanceEntry
   sources?: CitedSource[]
   onOpenSource?: (source: CitedSource) => void
+  onOpenChat?: (chatId: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const badge = badgeFor(e)
@@ -230,6 +278,7 @@ function CalcRow({
           onToggle={() => setOpen((o) => !o)}
           sources={sources}
           onOpenSource={onOpenSource}
+          onOpenChat={onOpenChat}
         />
         {standard && <div className="why-row__standard">per {standard}</div>}
         {e.defaults && e.defaults.length > 0 && (
@@ -260,7 +309,7 @@ function AlsoHeld({ e }: { e: ProvenanceEntry }) {
 
 /** A figure no user word, document or finished calculation accounts for: the
  *  figure as the answer wrote it, with the backend's mark. */
-function MarkedRow({ e }: { e: ProvenanceEntry }) {
+function MarkedRow({ e, onOpenChat }: { e: ProvenanceEntry; onOpenChat?: (chatId: string) => void }) {
   return (
     <li className="why-row" data-source="marked">
       <Calculator className="why-row__icon" aria-hidden />
@@ -269,12 +318,17 @@ function MarkedRow({ e }: { e: ProvenanceEntry }) {
           <span className="why-row__figure">{e.figure}</span>
         </div>
         <div className="why-row__where">{e.flag}</div>
+        {e.said_in && (
+          <div className="why-row__where">
+            <SaidBefore words={saidInAnswerWords(e)} chat={saidInChat(e)} onOpenChat={onOpenChat} />
+          </div>
+        )}
       </div>
     </li>
   )
 }
 
-function SimpleRow({ e }: { e: ProvenanceEntry }) {
+function SimpleRow({ e, onOpenChat }: { e: ProvenanceEntry; onOpenChat?: (chatId: string) => void }) {
   const isUser = e.source === 'user_input'
   const Icon = isUser ? MessageSquare : FileText
   const page = e.page_or_section || (typeof e.page === 'number' ? `p. ${e.page}` : '')
@@ -290,7 +344,13 @@ function SimpleRow({ e }: { e: ProvenanceEntry }) {
           <span className="why-row__figure">{e.figure}</span>
           {tier && <span className={`why-badge why-badge--${tier.tone}`}>{tier.label}</span>}
         </div>
-        <div className="why-row__where">{(isUser && e.flag) || where}</div>
+        {/* Said in an earlier chat, not in this message: the line below says where. */}
+        {!(isUser && e.said_in) && <div className="why-row__where">{(isUser && e.flag) || where}</div>}
+        {e.said_in && (
+          <div className="why-row__where">
+            <SaidBefore words={saidInAnswerWords(e)} chat={saidInChat(e)} onOpenChat={onOpenChat} />
+          </div>
+        )}
         {e.sentence && <div className="why-row__sentence">{e.sentence}</div>}
         <AlsoHeld e={e} />
       </div>
@@ -298,7 +358,7 @@ function SimpleRow({ e }: { e: ProvenanceEntry }) {
   )
 }
 
-export default function WhyThisAnswer({ entries, sources, streaming, onOpenSource }: Props) {
+export default function WhyThisAnswer({ entries, sources, streaming, onOpenSource, onOpenChat }: Props) {
   // Every figure the turn attributed, and every one it marked as held by no
   // step result; an older stored entry with neither is left out.
   const rows = (entries ?? []).filter((e) => e && (e.source || e.flag))
@@ -317,11 +377,11 @@ export default function WhyThisAnswer({ entries, sources, streaming, onOpenSourc
       <ul className="why-panel__list">
         {rows.map((e, i) =>
           e.source === 'calculator' || (e.source && WEAKER[e.source]) ? (
-            <CalcRow key={i} e={e} sources={sources} onOpenSource={onOpenSource} />
+            <CalcRow key={i} e={e} sources={sources} onOpenSource={onOpenSource} onOpenChat={onOpenChat} />
           ) : e.source ? (
-            <SimpleRow key={i} e={e} />
+            <SimpleRow key={i} e={e} onOpenChat={onOpenChat} />
           ) : (
-            <MarkedRow key={i} e={e} />
+            <MarkedRow key={i} e={e} onOpenChat={onOpenChat} />
           ),
         )}
       </ul>

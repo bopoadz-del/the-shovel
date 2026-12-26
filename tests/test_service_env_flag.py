@@ -26,6 +26,8 @@ _ARN = "arn:aws:secretsmanager:us-west-2:111122223333:secret:svc/app-AbCdEf"
 @pytest.mark.parametrize("key,value,want", [
     ("HYDRATION_ENABLED", "TRUE ", "true"),
     ("HYDRATION_LLM_SUMMARY", "false", "false"),
+    ("EARLIER_CHATS_ENABLED", "True", "true"),
+    ("EARLIER_CHATS_ENABLED", " false", "false"),
     ("HYDRATION_HOUR_UTC", "0", "0"),
     ("HYDRATION_HOUR_UTC", "23", "23"),
     ("PDF_OCR_PAGE_CAP", "080", "80"),
@@ -41,6 +43,8 @@ def test_allowed_values_are_normalised(key, value, want):
     ("hydration_enabled", "true"),         # allowlist is exact
     ("HYDRATION_ENABLED", "yes"),          # bool kind takes true/false only
     ("HYDRATION_ENABLED", ""),
+    ("EARLIER_CHATS_ENABLED", "on"),
+    ("EARLIER_CHATS_ENABLED", "1"),
     ("HYDRATION_HOUR_UTC", "24"),          # hour out of range
     ("HYDRATION_HOUR_UTC", "-1"),
     ("PDF_OCR_PAGE_CAP", "0"),             # posint must be >= 1
@@ -271,6 +275,33 @@ def test_plan_prints_only_the_one_key_and_writes_nothing(key, value, current):
     assert "must-not-print" not in text and "API_TOKEN" not in text
     assert calls == []
     assert json.loads(secrets.value)[key] == current
+
+
+@pytest.mark.parametrize("execute", [False, True])
+@pytest.mark.parametrize("where, held, state", [
+    ("secret", "true", "on"), ("secret", " YES", "on"), ("secret", "1", "on"), ("secret", "false", "off"),
+    ("secret", "an odd text", "off"), ("environment", "true", "on"), ("environment", "0", "off"),
+    ("absent", None, "off"),
+])
+def test_a_read_only_switch_is_told_and_nothing_is_written(where, held, state, execute):
+    key = "ALLOW_OPEN_REGISTRATION"
+    td = _td(secrets=[{"name": key, "valueFrom": f"{_ARN}:{key}::"}] if where == "secret" else [],
+             environment=[{"name": key, "value": held}] if where == "environment" else [])
+    rc, lines, calls, _ = _run(key, "read", execute, td=td, doc={key: held, "API_TOKEN": "must-not-print"})
+    assert (rc, calls) == (0, [])
+    assert lines == [f"mapped_in_task_definition={where}", f"{key} is {state} on live; nothing written"]
+
+
+@pytest.mark.parametrize("key, value", [
+    ("ALLOW_OPEN_REGISTRATION", "true"), ("ALLOW_OPEN_REGISTRATION", "false"),
+    ("DATABASE_URL", "read"), ("HYDRATION_ENABLED", "read"),
+])
+@pytest.mark.parametrize("map_key", [False, True])
+def test_a_read_only_switch_is_never_written_and_nothing_else_is_read_that_way(key, value, map_key):
+    built, lines = [], []
+    rc = sef.run(key, value, True, lambda: built.append(1), "c", "s", out=lines.append, map_key=map_key)
+    assert (rc, built) == (2, [])
+    assert lines[0].startswith("REFUSED")
 
 
 @pytest.mark.parametrize("execute", [False, True])
