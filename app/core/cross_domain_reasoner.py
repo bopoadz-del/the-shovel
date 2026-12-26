@@ -589,12 +589,8 @@ class CrossDomainIntentDetector:
 
         Maps from the post-tool domain triggers to likely block/tool names.
         """
-        triggered_domains = _POST_TOOL_DOMAIN_TRIGGERS.get(last_tool_name, [])
-        if not triggered_domains:
-            return []
-
         suggestions: List[str] = []
-        for domain in triggered_domains:
+        for domain in _POST_TOOL_DOMAIN_TRIGGERS.get(last_tool_name, []):
             suggestions.extend(_DOMAIN_TOOLS.get(domain, []))
         from app.core.delay_advice import claims_builder_permitted
 
