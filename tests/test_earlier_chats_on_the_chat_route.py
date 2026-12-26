@@ -7,6 +7,7 @@ alone is in ``tests/test_earlier_chats.py``.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -183,25 +184,6 @@ def test_a_record_that_cannot_be_stored_leaves_the_answer_as_it_is(
     assert figure in end["content"] and end["message_id"] == row["id"] and row["read_documents"] is None
 
 
-@pytest.mark.skipif(not is_construction_kit_enabled(), reason="requires the construction kit")
-@pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("fixture,name", [("resource_loaded.xer", "Works Programme.xer"),
-                                          ("resource_loaded_mixed.xer", "Recovery Programme.xer")])
-def test_a_programme_run_again_keeps_the_mark(monkeypatch, tmp_path, client, fixture, name, agent):
-    """A tool that names its file in a field of its own, with the real file."""
-    seat = Seat(tmp_path, name, (FIXTURES / fixture).read_text(encoding="utf-8", errors="replace"))
-    old = seat.earlier("What comes next?", f"Three weeks of work [source: {name}].")
-    ahead = _calls(("look_ahead", {"schedule_file": name}))
-    said = {"content": f"These are the next weeks [source: {name}]."}
-    end, _row, seen = ask(monkeypatch, client, seat, "And now?", [
-        _calls(("read_earlier_chat", {"chat": old})), ahead, said], agent)
-    (result,) = [json.loads(m["content"]) for m in seen[-1] if m.get("name") == "look_ahead"]
-    assert result["ok"] is True, result
-    plain, _row, _seen = ask(monkeypatch, client, seat, "And now?", [ahead, said], agent)
-    assert "[1]" in plain["content"] and end["content"] == plain["content"]
-    assert end["citations"] == plain["citations"]
-
-
 @pytest.mark.parametrize("agent", AGENTS)
 @pytest.mark.parametrize("about,figure,name,says", SUBJECTS)
 def test_after_a_hand_off_the_users_turn_goes_on_with_its_own_record(
@@ -225,3 +207,133 @@ def test_after_a_hand_off_the_users_turn_goes_on_with_its_own_record(
     assert "[1]" in end["content"] and seat.doc in row["read_documents"]["ids"]
     # The specialist read something the record does not name, so it is not whole.
     assert "theirs" not in row["read_documents"]["ids"] and row["read_documents"]["complete"] is False
+
+
+#: (the printed bill, its section, item, quantity as printed)
+BILLS = [("Priced Bill of Quantities.pdf", "Drainage", "Pipe of 300 mm bore", "120.5", "m"),
+         ("Works–Bill_Rev C.pdf", "Fencing", "Chain link fence 2 m high", "745.25", "m")]
+
+
+def _printed_bill(seat, tmp_path, name, section, item, quantity, unit):
+    """A printed bill and the row copy the platform makes of it: the names and
+    the metadata are the derivation's, the rows go through its own writer."""
+    from app.core import bill_derived
+    from app.core import bill_table_geometry as geometry
+
+    path = tmp_path / f"{uuid.uuid4().hex}.pdf"
+    path.write_bytes(b"%PDF-1.4")
+    source = store.add_document(seat.project, name, stored_as=path.name, file_path=str(path))["id"]
+    sheet = tmp_path / f"{uuid.uuid4().hex}.xlsx"
+    geometry.write_bill_workbook([geometry.BillRow(
+        section=section, source_page=4, fields={"description": item, "unit": unit, "quantity": quantity},
+        extra={"Item": "A"}, path=("Bill No. 1", section))], str(sheet))
+    copy = store.add_document(seat.project, f"{Path(name).stem}.bill.xlsx", stored_as=sheet.name, file_path=str(sheet),
+                              metadata={"derived_from": source, "derivation": bill_derived.DERIVATION})["id"]
+    return source, copy
+
+
+def _row_ids(project, copy):
+    from app.core import bill_aggregate
+
+    rows = bill_aggregate.read_project_bill(project, document_id=copy, section=1)["rows"]
+    return [found.group(0) for row in rows for found in [re.search(r"[0-9a-f]{6,}-\d+\.\d+", row)] if found]
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("tool,args", [
+    ("bill_rows_read", lambda source, copy: {"document_id": source, "section": 1}),
+    ("bill_rows_read", lambda source, copy: {"document_id": copy, "section": 1}),
+    ("bill_rows_read", lambda source, copy: {"section": 1}),
+    ("bill_rows_aggregate", lambda source, copy: {"document_id": source, "row_ids": []}),
+    ("bill_rows_aggregate", lambda source, copy: {"document_id": copy, "row_ids": []}),
+    ("bill_rows_aggregate", lambda source, copy: {"row_ids": []}),
+    ("table_rows_read", lambda source, copy: {"document_id": copy, "sheet": 1}),
+])
+@pytest.mark.parametrize("bill", BILLS)
+def test_a_printed_bill_read_again_through_its_row_copy_keeps_the_bills_mark(
+        monkeypatch, tmp_path, client, bill, tool, args, agent):
+    name, _section, item, quantity, unit = bill
+    seat = Seat(tmp_path, *SUBJECTS[0][2:])
+    source, copy = _printed_bill(seat, tmp_path, *bill)
+    said = f"The {item.lower()} is {quantity} {unit} [source: {name}]."
+    old = seat.earlier("How much is there?", said)
+    asked = args(source, copy)
+    if "row_ids" in asked:
+        asked["row_ids"] = _row_ids(seat.project, copy)
+    _same_with_and_without_the_old_chat(monkeypatch, client, seat, old, _calls((tool, asked)), said, tool, agent)
+
+
+def _reads_the_document(seat, name, how, about):
+    """The calls by which one turn opens the document ``name`` again."""
+    from app.core import doc_index
+
+    if how == "search_project_documents":
+        doc_index.index_document(seat.project, seat.doc)
+        return _calls((how, {"query": about}))
+    if how == "delegate_to_agent":
+        return _calls((how, {"agent_name": "bim-analyst", "message": f"Find the {about}."}))
+    return _calls((how, {"filename": name}))
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("how", ["fetch_document", "search_project_documents", "delegate_to_agent"])
+@pytest.mark.parametrize("about,figure,name,says", SUBJECTS)
+def test_a_document_read_again_leaves_the_answer_as_if_no_earlier_chat_was_read(
+        monkeypatch, tmp_path, client, about, figure, name, says, how, agent):
+    from app.agents.runtime import AGENT_REGISTRY
+
+    async def specialist(self, message, **_kwargs):
+        answer_exit.open_turn(message)
+        return {"status": "success", "answer": f"The file says {figure}."}
+
+    monkeypatch.setattr(type(AGENT_REGISTRY["bim-analyst"]), "chat", specialist)
+    seat = Seat(tmp_path, name, says)
+    said = f"For the {about} it is {figure} [source: {name}]."
+    old = seat.earlier(f"What is it for the {about}?", said)
+    again = _reads_the_document(seat, name, how, about)
+    _same_with_and_without_the_old_chat(monkeypatch, client, seat, old, again, said, how, agent)
+
+
+def _same_with_and_without_the_old_chat(monkeypatch, client, seat, old, again, said, tool, agent):
+    end, row, seen = ask(monkeypatch, client, seat, "And now?", [
+        _calls(("read_earlier_chat", {"chat": old})), again, {"content": said}], agent)
+    (result,) = [json.loads(m["content"]) for m in seen[-1] if m.get("name") == tool]
+    assert result["ok"] is True, result
+    plain, plain_row, _seen = ask(monkeypatch, client, seat, "And now?", [again, {"content": said}], agent)
+    assert "[1]" in plain["content"] and plain["provenance"]
+    for part in ("content", "citations", "provenance"):
+        assert end[part] == plain[part], part
+    assert row["content"] == plain_row["content"]
+    return end
+
+
+@pytest.mark.skipif(not is_construction_kit_enabled(), reason="requires the construction kit")
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("tool,args", [("look_ahead", {"schedule_file": True}),
+                                       ("run_workflow", {"workflow": "look_ahead"})])
+@pytest.mark.parametrize("fixture,name,said", [
+    ("resource_loaded.xer", "Works Programme.xer", "3 weeks"), ("resource_loaded_mixed.xer", "Recovery Programme.xer", "21 days")])
+def test_a_programme_run_again_leaves_the_answer_as_if_no_earlier_chat_was_read(
+        monkeypatch, tmp_path, client, fixture, name, said, tool, args, agent):
+    """A tool and a workflow that name their file in no field of a search."""
+    seat = Seat(tmp_path, name, (FIXTURES / fixture).read_text(encoding="utf-8", errors="replace"))
+    said = f"The work ahead is {said} [source: {name}]."
+    old = seat.earlier("What comes next?", said)
+    again = _calls((tool, {k: name if v is True else v for k, v in args.items()}))
+    _same_with_and_without_the_old_chat(monkeypatch, client, seat, old, again, said, tool, agent)
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("length,width,depth", [(42.5, 3, 2), (17.25, 4, 1.5)])
+def test_a_copied_mark_goes_also_when_a_calculator_ran_on_the_old_figure(
+        monkeypatch, tmp_path, client, length, width, depth, agent):
+    seat = Seat(tmp_path, *SUBJECTS[0][2:])
+    old = seat.earlier("How long is the trench?", f"It is {length} m long [source: {seat.name}].")
+    end, _row, _seen = ask(monkeypatch, client, seat, f"Dig it {width} m wide and {depth} m deep.", [
+        _calls(("read_earlier_chat", {"chat": old})),
+        _calls(("construction_calc", {"calculation": "excavation_volume", "length_m": length, "width_m": width,
+                                      "depth_m": depth})),
+        {"content": f"At {length} m long [source: {seat.name}] it is {length * width * depth:g} m3."}], agent)
+    assert seat.name not in end["content"] and "[" not in end["content"] and f"{length} m long" in end["content"]
+    (entry,) = [e for e in end["provenance"] if e["figure"] == f"{length} m"]
+    assert entry["source"] is None and entry["said_in"]["chat"] == old

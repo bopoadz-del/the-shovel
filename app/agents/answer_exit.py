@@ -1628,37 +1628,35 @@ def _spaced(text: str) -> str:
     return re.sub(r"[\s_]+", " ", _DASH_RE.sub("-", text or "")).casefold()
 
 
-def _turn_opened(turn: Turn | None, named: str) -> bool:
-    """Whether a tool call of this turn that went through was run on the
-    document ``named``, or gave its name back: anywhere in the result, whatever
-    the tool calls it there. A tool that opens no document says so itself
-    (``tool_registry.opens_documents``), what a search was asked for is not yet
-    found, and the loop's own tools (the sheet, its steps) hold only what the
-    model wrote."""
+def turn_opened_a_document(turn: Turn | None) -> bool:
+    """Whether a tool call of this turn that went through can have opened a
+    document, whichever it was. The turn's earlier chats, the loop's own tools
+    and a tool that declares it opens none (``tool_registry.opens_documents``)
+    do not count. The one judgement on both sides: a mark copied from an
+    earlier chat goes, and a figure is dated to that chat
+    (``citation_provenance.build_evidence``), only in a turn that opened none."""
     from app.agents.core import tool_registry
     from app.agents.driver import tools as driver_tools
 
-    own, searches = driver_tools.own(), tool_registry.tools_of_kind("search")
-    for name, asked, result in _tool_results(turn):
-        if name in own or not tool_registry.opens_documents(name):
+    own = driver_tools.own()
+    for name, _asked, result in _tool_results(turn):
+        if name in own or tool_registry.is_private(name) or not tool_registry.opens_documents(name):
             continue
         if isinstance(result, dict) and not result.get("ok", True):
             continue
-        given = [] if name in searches else [
-            _document_name(word) if _looks_like_id(word) else word for word in _strings(asked)]
-        if any(_name_key(word) == _name_key(named) for word in given) or any(
-                _spaced(named) in _spaced(word) for word in _strings(result)):
-            return True
+        return True
     return False
 
 
 def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationIndex) -> str:
-    """A source mark naming a document that the turn's private notes name and
-    nothing the turn opened does was copied from them. What was said in an
+    """In a turn that opened no document, a source mark naming one that the
+    turn's private notes name was copied from them. What was said in an
     earlier chat is never a source, so the mark goes; the sentence stays."""
     from app.lib.citation_spans import NAMED_CITE_RE
 
     notes = _spaced(_private_notes(turn))  # "" for a turn that read no earlier chat
+    if not notes or turn_opened_a_document(turn):
+        return text
     kept: list[str] = []
     start = 0
     for m in NAMED_CITE_RE.finditer(text):
@@ -1666,8 +1664,7 @@ def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationInd
         # What follows a file's own name (", clause 3.2") is a place in it.
         named = next((named[:at.start()] for at in re.finditer("[,;]", named)
                       if _EXT_RE.search(named[:at.start()])), named)
-        if (named and _spaced(named) in notes and not _turn_opened(turn, named)
-                and not any(_names_match(name, named) for name in index.known_names())):
+        if named and _spaced(named) in notes and not any(_names_match(name, named) for name in index.known_names()):
             kept += [text[start:m.start()], _MARK]
             start = m.end()
     return "".join(kept) + text[start:]

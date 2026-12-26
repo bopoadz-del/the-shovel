@@ -1057,73 +1057,55 @@ def test_a_figure_the_user_said_and_an_answer_repeated_is_the_users(chat, on, fi
     assert (entry["source"], entry["said_in"]) == (pt.SOURCE_USER, {"chat": chat, "on": on})
 
 
-@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
-def test_only_a_read_that_handed_something_over_opens_a_document(chat, on, figure, doc, name, passage):
+def _after_the_chat(chat, on, figure, name, tool, payload):
+    """The answer that cites ``name`` after the old chat and one more call,
+    and the mark of its figure: the two sides of one judgement."""
     from app.agents import answer_exit
 
     old = _chat_call("read_earlier_chat", {"chat": chat}, _read_result(chat, on, "q", f"{figure} (see {name})."), "c1")
-    answer = f"It is {figure} [source: {name}]."
-
-    def kept(tool, payload):
-        call = [{"role": "assistant", "content": "", "tool_calls": [_call(tool, {}, "c2")]},
-                {"role": "tool", "name": tool, "tool_call_id": "c2", "content": json.dumps(payload)}]
-        return name in answer_exit.check_text(answer, turn=_exit_turn(*old, *call), sources=[])
-
-    row = {"document_id": doc, "filename": name}
-    assert kept("fetch_document", {"ok": True, "result": {**row, "content": passage}})
-    assert kept("search_project_documents", _doc_hit(doc, name, passage))
-    assert not kept("list_project_documents", {"ok": True, "result": {"documents": [row]}})
-    assert not kept("fetch_document", {"ok": False, "result": {**row, "error": "could not be read"}})
-    assert not kept("fetch_document", {"ok": True, "result": {**row, "filename": "Another File.pdf"}})
-
-
-def _after_the_chat(chat, on, figure, name, tool, args, payload, said=None):
-    """The answer that cites ``name`` after the old chat and one more call."""
-    from app.agents import answer_exit
-
-    old = _chat_call("read_earlier_chat", {"chat": chat}, _read_result(chat, on, "q", f"{figure} (see {name})."), "c1")
-    call = [{"role": "assistant", "content": "", "tool_calls": [_call(tool, args, "c2")]},
-            {"role": "tool", "tool_call_id": "c2", "content": json.dumps(payload)}]
-    return answer_exit.check_text(f"It is {figure} [source: {said or name}].", turn=_exit_turn(*old, *call), sources=[])
+    call = [{"role": "assistant", "content": "", "tool_calls": [_call(tool, {}, "c2")]},
+            {"role": "tool", "name": tool, "tool_call_id": "c2", "content": json.dumps(payload)}]
+    text = f"It is {figure} [source: {name}]."
+    (entry,) = cp.figure_marks([text], [{"role": "user", "content": "And before?"}, *old, *call], None)
+    return "[source" in answer_exit.check_text(text, turn=_exit_turn(*old, *call), sources=[]), "said_in" not in entry
 
 
 @pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
-def test_every_tool_that_hands_something_over_keeps_the_mark_whatever_it_calls_the_file(
+def test_a_turn_that_opened_any_document_is_read_as_if_no_earlier_chat_had_been(
         chat, on, figure, doc, name, passage):
-    """No tool and no field is named in the rule: each tool the model is
-    offered, with the file's name in a place of its own choosing."""
+    """Which document it was is not asked: every tool the model is offered,
+    and one no registry knows, on a result that names no file."""
     from app.agents.core import tool_registry
     from app.agents.driver import tools as driver_tools
 
-    shapes = [{"schedule_file": name}, {"bills": [{"rows": 3, "file": name}]}, {"answer": f"As {name} says, it is so."},
-              {"steps": [{"result": {"read": [name.replace(" ", "_").upper()]}}]}]
-    tools = [t for t in tool_registry.driver_tools() if t not in driver_tools.own()]
-    silent = {t for t in tools if tool_registry.is_notes(t)} | {"list_project_documents"}
-    assert len(tools) > 15 and silent < set(tools)
-    for tool in tools + ["a_block_no_registry_knows"]:
-        for shape in shapes:
-            kept = "[source" in _after_the_chat(chat, on, figure, name, tool, {}, {"ok": True, "result": shape})
-            assert kept is (tool not in silent), (tool, shape)
-    for tool in driver_tools.own():  # the sheet holds what the model wrote on it
-        assert "[source" not in _after_the_chat(chat, on, figure, name, tool, {"given": name},
-                                                {"ok": True, "sheet": {"givens": [{"from": name}]}})
+    opened, nothing = (True, True), (False, False)
+    silent = {t for t in tool_registry.driver_tools() if not tool_registry.opens_documents(t)}
+    assert {"list_project_documents", "construction_calc", "run_code"} < silent
+    others = set(tool_registry.driver_tools()) - silent
+    assert len(others) > 12
+    for tool in [*others, "a_block_no_registry_knows"]:
+        assert _after_the_chat(chat, on, figure, name, tool, {"ok": True, "result": {"rows": 3}}) == opened, tool
+        assert _after_the_chat(chat, on, figure, name, tool, {"ok": False, "result": {"error": "no"}}) == nothing, tool
+    for tool in [*silent, *driver_tools.own(), "search_earlier_chats"]:
+        assert _after_the_chat(chat, on, figure, name, tool, {"ok": True, "result": {"rows": 3}}) == nothing, tool
 
 
-@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
-def test_a_tool_run_on_a_document_opened_it_and_a_search_for_its_name_did_not(chat, on, figure, doc, name, passage):
-    owner = _user()
-    held = _document(_project(owner), name)
-    done, nothing = {"ok": True, "result": {"total": 3}}, {"ok": True, "result": {"results": []}}
+@pytest.mark.parametrize("result", ["a page of plain words", {"rows": 3}, ["one", "two"]])
+def test_a_result_that_says_nothing_of_how_it_went_went_through(result):
+    assert _after_the_chat("c", "2026-10-02", "18.5 m", "Old Notes.pdf", "fetch_document", result) == (True, True)
 
-    def kept(tool, args, payload=done):
-        return "[source" in _after_the_chat(chat, on, figure, name, tool, args, payload)
 
-    assert kept("look_ahead", {"schedule_file": name}) and kept("table_rows_aggregate", {"document_id": held})
-    assert kept("table_rows_aggregate", {"document_ids": [held]})
-    assert not kept("look_ahead", {"schedule_file": "Another File.xer"})
-    assert not kept("look_ahead", {"schedule_file": name}, {"ok": False, "result": {"error": f"{name} not found"}})
-    assert not kept("search_project_documents", {"query": name}, nothing)
-    assert not kept("table_rows_aggregate", {"document_id": _document(_project(owner), "Another File.pdf")})
+@pytest.mark.parametrize("stored,cited", [("Works–Rev_B.xer", "Works-Rev B.xer"),
+                                          ("Pump\u2011House  Notes.pdf", "Pump−House Notes.pdf")])
+def test_a_file_named_with_another_dash_or_space_is_the_same_file(stored, cited):
+    from app.agents import answer_exit
+
+    old = _chat_call("read_earlier_chat", {"chat": "c"}, _read_result("c", "2026-10-02", "q", f"18.5 m (see {stored})."), "c1")
+    text = f"It is 18.5 m [source: {cited}]."
+    assert answer_exit.check_text(text, turn=_exit_turn(*old), sources=[]) == "It is 18.5 m."
+    # A document the turn holds is known by its name in either form.
+    rows = [{"doc_id": "d1", "doc_name": stored, "page": 1, "snippet": "x"}]
+    assert "[source" in answer_exit.check_text(text, turn=_exit_turn(*old), sources=rows)
 
 
 @pytest.mark.parametrize("complete", [True, False])
@@ -1234,9 +1216,9 @@ def test_a_chat_written_in_again_is_the_latest(again):
 
 
 @pytest.mark.parametrize("tool,opens", [
-    ("fetch_document", True), ("construction_calc", True), ("a_block_no_registry_knows", True), (None, True),
+    ("fetch_document", True), ("bill_rows_aggregate", True), ("construction_calc", False), ("run_code", False), ("a_block_no_registry_knows", True), (None, True),
     ("list_project_documents", False), ("read_earlier_chat", False), ("read_memory", False)])
-def test_a_tool_opens_what_it_names_unless_it_says_it_does_not(tool, opens):
+def test_a_tool_counts_as_opening_a_document_unless_it_says_it_does_not(tool, opens):
     from app.agents.core import tool_registry
 
     assert tool_registry.opens_documents(tool) is opens
@@ -1276,3 +1258,18 @@ def test_a_hand_off_leaves_the_turn_it_came_from_current(monkeypatch, task, fail
     assert isinstance(reply, RuntimeError) if fails else reply["result"]["answer"] == "Done."
     refused, restored = asyncio.run(hand_off(runtime.MAX_DELEGATION_DEPTH))
     assert restored and refused["ok"] is False and len(seen) == 1
+
+
+@pytest.mark.parametrize("tool", ["search_earlier_chats", "read_earlier_chat"])
+def test_reading_earlier_chats_opens_no_document_whatever_else_the_tool_declares(monkeypatch, tool):
+    monkeypatch.setattr(tool_registry, "is_notes", lambda name: False)
+    done = {"ok": True, "result": {"rows": 3}}
+    assert _after_the_chat("c", "2026-10-02", "18.5 m", "Old Notes.pdf", tool, done) == (False, False)
+    assert _after_the_chat("c", "2026-10-02", "2400 mm", "Other Notes.pdf", "look_ahead", done) == (True, True)
+
+
+@pytest.mark.parametrize("figure", ["18.5 m", "2400 mm"])
+def test_a_message_that_is_no_object_does_not_break_the_reading_of_figures(figure):
+    old = _chat_call("read_earlier_chat", {"chat": "c"}, _read_result("c", "2026-10-02", "q", f"It is {figure}."), "c1")
+    (entry,) = cp.figure_marks([f"It is {figure}."], [{"role": "user", "content": "And?"}, None, *old], None)
+    assert entry["said_in"]["chat"] == "c"

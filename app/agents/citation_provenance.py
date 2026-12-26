@@ -589,10 +589,16 @@ def build_evidence(
 ) -> Evidence:
     """The turn's evidence objects. This is what a citation is rendered from.
     ``tool_passages``: also count passages returned by retrieval tools."""
+    from app.agents import answer_exit
+
     messages = list(messages or [])
     extra = _tool_passage_records(messages) if tool_passages else []
+    said = _said_records(messages)
+    if said and answer_exit.turn_opened_a_document(
+            answer_exit.Turn(tool_messages=[m for m in messages if isinstance(m, dict)])):
+        said = []  # the figures of such a turn are read as if no earlier chat had been
     return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages),
-                    said=_said_records(messages))
+                    said=said)
 
 
 # A removal leaves a hole. Marking it lets the tidy pass clean up exactly the

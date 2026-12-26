@@ -231,7 +231,7 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
     return _search_payload(kept, len(results) - len(kept), extra)
 
 
-@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", names_only=True, params={
+@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", opens_no_document=True, params={
     "limit": Param("nr", 1, 200, label="number of documents", kind="integer", required=False),
     "offset": Param("nr", 0, 100000, label="documents to skip", kind="integer", required=False),
     "filename": Param(label="words the file name has", kind="text", required=False),
@@ -624,7 +624,7 @@ def _output_name(key: str, unit: str) -> str:
 
 
 @tool("construction_calc", stores=False, owner="base", display_name='Platform calculator',
-      kind="computed", statement=calculation_statement,
+      kind="computed", statement=calculation_statement, opens_no_document=True,
       # Owner ruling (4 Dec): the calculation tool's error/refusal wording
       # is English canonical, whatever the question's language.
       error_language="en", params={
