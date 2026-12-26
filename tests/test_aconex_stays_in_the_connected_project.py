@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import importlib.util
+import inspect
 import io
 import json
 from pathlib import Path
@@ -17,14 +18,21 @@ import httpx
 import pytest
 from sqlalchemy import create_engine, text
 
+from app.blocks.aconex import AconexBlock
 from app.core import audit
 from app.core import projects as store
 from app.core import users as users_store
-from app.core.cde import (
-    CdeNotBoundError, CdePayloadError, bound_cde_project_id, cde_id, reset_cde_clients)
+from app.core.cde import config as cde_config
+from app.core.cde import reset_cde_clients
 from app.core.cde.aconex import AconexCdeClient
+from app.core.cde.binding import bound_cde_project_id, cde_id
+from app.core.cde.errors import CdeError, CdeNotBoundError, CdePayloadError
 from app.core.cde.fake import FakeCdeClient
+from app.core.cde.poll import run_poll_once
+from app.core.cde.types import CdeMailDraft
 from app.core.privileges import set_caller_role, set_caller_user
+from app.routers import admin as admin_routes
+from app.routers import connectors
 from tests.conftest import is_construction_kit_enabled
 from tests.test_project_calendar_chain import _project, _user, client  # noqa: F401 -- fixture
 
@@ -63,14 +71,17 @@ def _admin(client, tag: str) -> dict:
     return headers
 
 
+def _at(client, endpoint, pid) -> str:
+    return client.app.url_path_for(endpoint.__name__, project_id=pid)
+
+
 def _connect(client, headers, pid, value):
-    return client.put(f"/v1/admin/projects/{pid}/aconex-project", headers=headers,
-                      json={"cde_project_id": value})
+    return client.put(_at(client, admin_routes.admin_set_aconex_project, pid),
+                      headers=headers, json={"cde_project_id": value})
 
 
-def _route(name):
-    return lambda c, h, pid, body: c.post(
-        f"/v1/projects/{pid}/connectors/aconex/{name}", headers=h, json=body)
+def _route(endpoint):
+    return lambda c, h, pid, body: c.post(_at(c, endpoint, pid), headers=h, json=body)
 
 
 def _block(operation):
@@ -92,8 +103,8 @@ def _action(action):
 
 
 DOORS = [
-    pytest.param(_route("rfi"), id="route-rfi"),
-    pytest.param(_route("events"), id="route-events"),
+    pytest.param(_route(connectors.post_aconex_rfi), id="route-rfi"),
+    pytest.param(_route(connectors.poll_aconex_events), id="route-events"),
     pytest.param(_block("list_mail"), id="block-list-mail"),
     pytest.param(_block("list_documents"), id="block-list-documents"),
     pytest.param(_block("list_transmittals"), id="block-list-transmittals"),
@@ -125,13 +136,77 @@ def test_a_user_naming_another_aconex_project_gets_only_the_connected_one(
     assert set(reached) == {"connected-1"}
 
 
-@pytest.mark.parametrize("name", ["rfi", "events"])
-def test_a_route_says_409_when_no_aconex_project_is_connected(client, reached, name):
-    headers, _ = _user(client, "none")
+@pytest.mark.parametrize("endpoint", [
+    connectors.post_aconex_rfi, connectors.poll_aconex_events, connectors.sync_aconex])
+def test_a_route_says_409_when_no_aconex_project_is_connected(client, reached, endpoint):
+    headers = _admin(client, "none")  # sync is an admin's
     pid = _project(client, headers, "none")
-    answer = _route(name)(client, headers, pid, {"cde_project_id": "1879", **RFI})
+    answer = _route(endpoint)(client, headers, pid, {"cde_project_id": "1879", **RFI})
     assert (answer.status_code, answer.json()["detail"]) == (409, NOT_CONNECTED)
     assert not reached
+
+
+@pytest.mark.parametrize("bound", ["one-1", "two-2"])
+def test_each_route_answers_from_the_connected_project(client, reached, bound):
+    """Sync stores the documents, events answers the overlay, rfi the post."""
+    headers = _admin(client, "each")
+    pid = _project(client, headers, "each")
+    assert _connect(client, headers, pid, bound).status_code == 200
+    named = {"cde_project_id": "someone-elses-9999", **RFI}
+
+    synced = _route(connectors.sync_aconex)(client, headers, pid, named).json()
+    assert (synced["cde_project_id"], synced["aconex_connected"]) == (bound, True)
+    assert synced["stored"] == len(synced["documents"]) > 0
+    shown = client.get(_at(client, connectors.list_connectors, pid), headers=headers).json()
+    card = connectors.connector_payload(pid, store.get_project(pid))
+    assert shown["connectors"] == [card]
+    assert (card["cde_project_id"], card["connected"]) == (bound, True)
+
+    events = _route(connectors.poll_aconex_events)(client, headers, pid, named).json()
+    assert (events["cde_project_id"], events["project_id"]) == (bound, pid)
+    post = _route(connectors.post_aconex_rfi)(client, headers, pid, named).json()
+    assert (post["cde_project_id"], post["post"]["raw"]["cde_project_id"]) == (bound, bound)
+    assert set(reached) == {bound}
+
+
+@pytest.mark.parametrize("endpoint, body", [
+    (connectors.sync_aconex, {}), (connectors.poll_aconex_events, {"ingest_documents": True})])
+def test_only_an_admin_pulls_aconex_documents_in(client, reached, endpoint, body):
+    headers, _ = _user(client, "pull")
+    pid = _project(client, headers, "pull")
+    store.set_cde_project(pid, "connected-1")
+    assert _route(endpoint)(client, headers, pid, body).status_code == 403
+    assert not reached
+
+
+@pytest.mark.parametrize("operation, status", [("status", "success"), ("list_mail", "error")])
+def test_the_block_process_answers_its_own_status_with_no_project(reached, operation, status):
+    answer = asyncio.run(AconexBlock().process({}, {"operation": operation}))
+    assert answer["status"] == status
+    assert not reached
+
+
+@needs_construction
+@pytest.mark.parametrize("events", [None, "not a list"])
+def test_the_construction_actions_refuse_with_no_project(reached, events):
+    from app.containers.construction.documents import ConstructionDocumentsMixin as Actions
+
+    actions = Actions()
+    posted = asyncio.run(actions.cde_post_rfi(dict(RFI), {}))
+    assert (posted["status"], posted["error"]) == ("error", NOT_CONNECTED)
+    polled = asyncio.run(actions.cde_poll_events({}, {"events": events}))
+    expected = NOT_CONNECTED if events is None else "events must be a list"
+    assert polled["status"] == "error" and polled["error"].startswith(expected)
+    assert not reached
+
+
+@pytest.mark.parametrize("own", ["servers-1", "servers-2"])
+def test_only_the_servers_own_poll_loop_reads_the_server_setting(reached, monkeypatch, own):
+    monkeypatch.setenv("ACONEX_PROJECT_ID", f" {own} ")
+    monkeypatch.setenv("CDE_EVENT_POLL_ENABLED", "true")
+    assert cde_config.default_cde_project_id() == own
+    assert asyncio.run(run_poll_once())["cde_project_id"] == own
+    assert set(reached) == {own}
 
 
 @pytest.mark.parametrize("operation", ["list_mail", "post_rfi"])
@@ -163,6 +238,8 @@ def test_only_a_caller_who_may_open_the_project_gets_its_aconex_project(client, 
     pid = _project(client, headers, "res")
     assert store.set_cde_project(pid, bound) is True
     assert _as(owner, lambda: bound_cde_project_id(f" {pid} ")) == bound
+    default = inspect.signature(CdeNotBoundError.__init__).parameters["message"].default
+    assert str(CdeNotBoundError()) == default == NOT_CONNECTED
     for user_id, project in ((stranger, pid), (None, pid), (owner, None), (owner, "  ")):
         with pytest.raises(CdeNotBoundError, match=NOT_CONNECTED):
             _as(user_id, lambda: bound_cde_project_id(project))
@@ -192,7 +269,7 @@ def test_an_admin_connects_and_disconnects_and_both_are_audited(
     assert done.json() == {"status": "ok", "project_id": pid, "cde_project_id": kept}
     assert shown() == kept
     # A body that leaves the id out, or an id that is not one, changes nothing.
-    path = f"/v1/admin/projects/{pid}/aconex-project"
+    path = _at(client, admin_routes.admin_set_aconex_project, pid)
     assert client.put(path, headers=admin, json={}).status_code == 422
     assert _connect(client, admin, pid, "1/mail/../2").status_code == 422
     assert shown() == kept
@@ -247,7 +324,7 @@ def test_a_chat_tool_call_runs_on_the_turns_project(client, reached, action, nes
 @needs_construction
 @pytest.mark.parametrize("turn_project", ["here", None])
 def test_a_workflow_runs_on_its_own_project(client, reached, turn_project):
-    from app.core.predefined_reasoning import run_workflow
+    from app.core.predefined_reasoning import _run_container_action, run_workflow
     from app.schemas.project_session import ProjectSession
 
     headers, user_id = _user(client, "flow")
@@ -260,6 +337,7 @@ def test_a_workflow_runs_on_its_own_project(client, reached, turn_project):
     out = _as(user_id, lambda: run_workflow(
         "cde_post_rfi", context, ProjectSession.new("flow", user_id=user_id)))
     assert out["handled"]
+    assert _as(user_id, lambda: _run_container_action("cde_poll_events", context)) is None
     # In no project, a project of the caller's own that is named is used.
     assert set(reached) == ({"here-1"} if turn_project else {"elsewhere-2"})
 
@@ -303,6 +381,31 @@ def test_no_id_leads_the_live_client_into_another_project(monkeypatch, method, a
     assert asked == [address]
 
 
+@pytest.mark.parametrize("answer, posted_id", [
+    ("<Mail><MailId>m-5</MailId></Mail>", "m-5"), ("MAIL-9", "MAIL-9"), ("", None)])
+def test_a_post_goes_to_the_project_and_carries_the_id_aconex_gave(
+        monkeypatch, answer, posted_id):
+    monkeypatch.setenv("ACONEX_ENABLED", "true")
+    asked: list[str] = []
+
+    def reply(request):
+        asked.append(f"{request.method} {request.url.path}")
+        return httpx.Response(200, text=answer)
+
+    async def go():
+        async with httpx.AsyncClient(base_url="https://aconex.invalid",
+                                     transport=httpx.MockTransport(reply)) as http:
+            return await AconexCdeClient(access_token="invented", http=http).post_mail(
+                "77", CdeMailDraft(subject="s", body="b"))
+
+    if posted_id is None:
+        with pytest.raises(CdeError, match="no mail id"):
+            asyncio.run(go())
+    else:
+        assert asyncio.run(go()).cde_id == posted_id
+    assert asked == ["POST /api/projects/77/mail/"]
+
+
 @pytest.mark.parametrize("has_column", [False, True])
 def test_an_older_sqlite_database_gains_the_column_and_keeps_its_rows(
         monkeypatch, tmp_path, has_column):
@@ -313,8 +416,18 @@ def test_an_older_sqlite_database_gains_the_column_and_keeps_its_rows(
         conn.execute(text(f"CREATE TABLE projects (id TEXT, name TEXT{extra})"))
         conn.execute(text("INSERT INTO projects (id, name) VALUES ('p', 'Old')"))
     monkeypatch.setattr(store, "engine", engine)
+
+    def columns():
+        with engine.connect() as conn:
+            return {row[1] for row in conn.execute(text("PRAGMA table_info(projects)"))}
+
+    before = columns()
+    monkeypatch.setattr(store, "get_database_url", lambda: "postgresql://nowhere")
+    store._patch_legacy_columns()  # Alembic's to change
+    assert columns() == before
     monkeypatch.setattr(store, "get_database_url", lambda: "sqlite://")
     store._patch_legacy_columns()
+    assert {"is_approved", "origin", "identity", "cde_project_id"} <= columns()
     with engine.connect() as conn:
         assert conn.execute(text("SELECT id, cde_project_id FROM projects")).all() == [("p", None)]
 
