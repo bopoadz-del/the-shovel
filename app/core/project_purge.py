@@ -55,6 +55,7 @@ def _is_there(path: str, report: Dict[str, Any]) -> bool:
     try:
         os.lstat(path)
     except (FileNotFoundError, NotADirectoryError, ValueError):
+        logger.debug("purge: nothing stored at %r", path)
         return False
     except OSError as exc:
         _not_removed(report, path, exc.strerror or str(exc))
