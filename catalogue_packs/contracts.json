@@ -341,7 +341,7 @@
     {
       "id": "monthly_values_to_delay_damages",
       "fingerprint": "sha256:dfc5904d07fdcbdb",
-      "approved": false,
+      "approved": true,
       "purpose": "Delay damages at the contract's rate where the contract amount is the sum of the monthly work values forecast: the contractor cash flow gives that contract value, which is the contract amount of the daily delay damages, totalled over the days of delay. No cap is applied.",
       "steps": [
         {
@@ -488,10 +488,10 @@
     },
     {
       "id": "workflow:cde_post_rfi",
-      "fingerprint": "sha256:bdadf9a3c99c70a4",
+      "fingerprint": "sha256:b51c92768816a5fb",
       "stage": 100,
-      "approved": false,
-      "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the CDE project id and the RFI draft. Inputs (run_workflow params): CDE project id (cde_project_id).",
+      "approved": true,
+      "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the CDE project id and the RFI draft: without the project id it asks for it, and a draft with no question or body is refused. When the platform has no connection to the CDE set up, nothing is posted and the reply says so; no RFI number is made up here. Inputs (run_workflow params): CDE project id (cde_project_id).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfi_generator",
