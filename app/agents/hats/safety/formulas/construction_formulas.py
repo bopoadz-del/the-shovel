@@ -4,7 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.agents.hats.safety.defaults import disclose_defaults
-from app.lib.formula_registry import Param, formula
+from app.lib.formula_registry import Param, formula, written_in_full
 from typing import Dict, Optional
 
 
@@ -53,8 +53,9 @@ def wind_load_on_formwork(
     elif width > 0 and height > 0 and abs(float(area) - width * height) > 1e-6 * max(1.0, float(area)):
         return {
             "error": (
-                f"The formwork area given, {float(area):.10g} m2, is not the width {width:.10g} m x "
-                f"the height {height:.10g} m = {width * height:.10g} m2. Give the area, or the two "
+                f"The formwork area given, {written_in_full(area)} m2, is not the width {written_in_full(width)} m x "
+                f"the height {written_in_full(height)} m = {written_in_full(round(width * height, 9))} m2. Give the area, "
+                "or the two "
                 "sides, of one face."
             ),
         }
