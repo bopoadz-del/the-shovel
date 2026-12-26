@@ -138,6 +138,7 @@ def test_on_critical_path_and_an_events_own_word(site, act, critical):
     assert site._event_is_critical({"activity_id": "Z"}, plan) is critical
     assert site._event_is_critical({"activity_id": "Z", "critical": not critical}, plan) is (not critical)
     assert site._event_is_critical({"activity_id": "Z", "critical": "true"}, plan) is True
+    assert site._event_is_critical({"activity_id": "Z", "critical": " No "}, plan) is False
     assert site._event_is_critical({"activity_id": "other"}, plan) is None
     assert site._event_is_critical({"description": "names no activity"}, {"activities": [act]}) is None
 
@@ -217,14 +218,42 @@ async def test_days_behind_need_the_programmes_length(site, planned, actual, day
 async def test_no_saving_is_stated_for_a_recovery_strategy_nobody_worked(site, delay):
     options = site._generate_recovery_options({"total_delay_days": delay}, {})
     assert len(options) == 3 and site._generate_recovery_options({"total_delay_days": 0}, {}) == []
+    assert site._generate_recovery_options(None, {}) == []
     assert [o["potential_savings_days"] for o in options] == [None] * 3
     assert all("not worked" in o["savings_basis"] for o in options)
     net = {"activities": [{"id": "A", "duration": delay}], "reductions": {"A": 3}, "total_delay_days": delay}
     out = await FastTrackAnalyzerBlock().process(net)
     assert out["days_saved"] == 3
     assert [s["potential_savings_days"] for s in out["scenarios"]] == [None] * 3
+    # A share the project itself sets is applied, to that strategy only.
+    shared = FastTrackAnalyzerBlock(config={"fast_track_savings_ratio": 0.2})
+    out = await shared.process(net)
+    assert [s["potential_savings_days"] for s in out["scenarios"]] == [None, delay * 0.2, None]
     assert FastTrackScenario(strategy="s", description="d", cost_impact="c", feasibility="f"
                              ).potential_savings_days is None
+
+
+@pytest.mark.parametrize("slip, new, gone", [(4, ["N1"], ["G1"]), (9, ["N1", "N2"], ["G1", "G2"])])
+def test_an_activity_in_one_programme_only_is_named_and_is_no_delay(site, slip, new, gone):
+    def act(key, start):
+        return {"id": key, "name": key, "start": start.isoformat(), "percent_complete": 100}
+    day = date(2027, 3, 1)
+    now = [act("A", day + timedelta(days=slip))] + [act(k, day) for k in new]
+    out = site._analyze_delays({"activities": now}, {"activities": [act("A", day)] + [act(k, day) for k in gone]})
+    assert [a["id"] for a in out["new_activities"]] == new
+    assert [a["id"] for a in out["deleted_activities"]] == gone
+    assert [(d["activity_id"], d["delay_days"]) for d in out["delayed_activities"]] == [("A", slip)]
+    assert out["total_delay_days"] == slip
+
+
+@pytest.mark.parametrize("missing", [pb.ROW_IDS[0], pb.ROW_IDS[-1]])
+def test_a_template_row_the_knowledge_base_lost_is_named(monkeypatch, missing):
+    from app.blocks import _knowledge
+
+    real = _knowledge.shipped_entry
+    monkeypatch.setattr(_knowledge, "shipped_entry", lambda rid: None if rid == missing else real(rid))
+    with pytest.raises(LookupError, match=missing):
+        pb._row_standing()
 
 
 # ── programme built from a bill ────────────────────────────────────────────

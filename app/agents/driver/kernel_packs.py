@@ -504,7 +504,7 @@ def run_chain(chain: Dict[str, Any],
     each linked input taking the earlier step's output. Returns each step's
     result (the calculator's ``result``). A step that is not a formula, or
     that the calculator refuses, raises ``KernelPackError`` naming it."""
-    from app.lib.construction_formulas import run_calculation
+    from app.lib.construction_formulas import run_calculation, without_current_ask
 
     entries = entries if entries is not None else _entries()
     results: List[Dict[str, Any]] = []
@@ -521,7 +521,11 @@ def run_chain(chain: Dict[str, Any],
                                           f"step {src['step']} gave no {src['output']!r}")
                 value = results[src["step"]][src["output"]]
             params[name] = value
-        envelope = run_calculation(entry["code"]["calculation"], copy.deepcopy(params))
+        # The example's figures are the pack's own: the teaching is built inside
+        # a turn and stored for the next ones, so that turn's question must not
+        # decide whether the chain runs.
+        with without_current_ask():
+            envelope = run_calculation(entry["code"]["calculation"], copy.deepcopy(params))
         if envelope.get("status") != "success" or not isinstance(envelope.get("result"), dict):
             raise KernelPackError(f"chains/{chain['id']}/steps/{n}: {step['formula']} did not run: "
                                   f"{envelope.get('error') or envelope.get('status')}")
