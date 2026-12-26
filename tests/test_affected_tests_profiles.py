@@ -22,6 +22,7 @@ from scripts.affected_tests_pick import (
     make_plan,
     replay,
     suite_of,
+    unseen,
 )
 from tests import _reach_repo as repo
 
@@ -253,12 +254,13 @@ def test_without_a_map_no_change_is_only_documents(three, tmp_path, map_name):
 
 
 @pytest.mark.parametrize("line, found", [
-    ("2026-01-01T00:00:00Z FAILED tests/test_a.py::test_x[1] - assert 1 == 2", {"tests/test_a.py"}),
-    ("[gw1] [ 93%] ERROR tests/hats/test_b.py::test_y ", {"tests/hats/test_b.py"}),
-    ("worker 'gw0' crashed while running 'tests/test_c.py::test_z'", {"tests/test_c.py"}),
+    ("2026-01-01T00:00:00Z FAILED tests/test_a.py::test_x[1] - assert 1 == 2", {"tests/test_a.py::test_x[1]"}),
+    ("[gw1] [ 93%] ERROR tests/hats/test_b.py::test_y ", {"tests/hats/test_b.py::test_y"}),
+    ("ERROR tests/hats/test_b.py - ImportError: no", {"tests/hats/test_b.py"}),
+    ("worker 'gw0' crashed while running 'tests/test_c.py::test_z'", {"tests/test_c.py::test_z"}),
     ("[gw1] [ 93%] PASSED tests/test_d.py::test_x", set()),
 ])
-def test_a_log_says_which_files_failed(line, found):
+def test_a_log_says_which_tests_failed(line, found):
     assert failed_in(line) == found
 
 
@@ -282,6 +284,24 @@ def test_what_a_choice_costs_follows_the_suites_it_needs(only, alone, jobs, minu
     spent = {"tests/test_a.py": 480.0, "tests/test_b.py": 0.0}
     plan.spent, plan.seconds = spent, 480.0
     assert cost(plan, spent) == (jobs, minutes)
+
+
+ONE, TWO = "tests/test_a.py::test_one", "tests/test_a.py::test_two"
+
+
+@pytest.mark.parametrize("failed, left", [
+    # Seen where it failed and still runs; the repeat in another suite is not needed.
+    ({"production-like": [ONE], "virgin": [ONE], "postgres": [ONE]}, {}),
+    # Only the suite that no longer runs it showed this one.
+    ({"virgin": [ONE]}, {"virgin": ["tests/test_a.py"]}),
+    # Another test of the same file failing elsewhere does not show this one.
+    ({"production-like": [ONE], "postgres": [ONE, TWO]}, {"postgres": ["tests/test_a.py"]}),
+    ({}, {}),
+])
+def test_a_failure_is_seen_only_where_that_test_failed_and_still_runs(failed, left):
+    plan = Plan("chosen", "", {"tests/test_a.py": ["x"]}, only={"virgin": {}, "postgres": {}})
+    assert unseen(failed, plan) == left
+    assert unseen(failed, Plan("all", "")) == {}
 
 
 @pytest.mark.parametrize("landed", ["squashed", "by a merge commit"])

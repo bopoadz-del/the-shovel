@@ -228,7 +228,7 @@ jobs:
           {
             echo "## The choice, replayed on the last 30 merged pull requests"
             echo
-            echo "Test files that would run in each suite, and the ones that failed there and would have been left out."
+            echo "Test files that would run in each suite, how many files failed, and those whose failure would not have been seen: no suite in which the test failed would still run it."
             echo
             cat table.md
             echo

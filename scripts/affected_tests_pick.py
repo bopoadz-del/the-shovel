@@ -1083,13 +1083,29 @@ def _strings(source: str) -> list[str]:
 
 
 # -- the proof on pull requests already merged ---------------------------------
-FAILED = re.compile(r"(?:^|\s)(?:FAILED|ERROR)\s+(tests/\S+?\.py)\b|crashed while running '(tests/\S+?\.py)\b")
+FAILED = re.compile(r"(?:^|\s)(?:FAILED|ERROR)\s+(tests/[^\s:]+\.py(?:::\S+)?)|crashed while running '(tests/[^\s:]+\.py(?:::[^\s']+)?)")
 
 
 def failed_in(log: str) -> set[str]:
-    """The test files a pytest log says failed, could not be opened, or were
-    running when their worker died."""
+    """What a pytest log says failed, could not be opened, or was running when
+    its worker died: ``file::test``, or the file when it did not open."""
     return {a or b for a, b in FAILED.findall(log)}
+
+
+def file_of(test: str) -> str:
+    return test.partition("::")[0]
+
+
+def unseen(failed: dict[str, list[str]], plan: Plan) -> dict[str, list[str]]:
+    """Suite -> the files of the tests that failed there and whose failure the
+    choice would not have shown. A test that failed in more than one suite is
+    seen when one of those still runs it; another suite, in which it passed or
+    said nothing, does not count."""
+    if plan.mode == "all":
+        return {}
+    seen = {t for suite, tests in failed.items() for t in tests if file_of(t) in plan.tests_in(suite)}
+    left = {suite: sorted({file_of(t) for t in tests if t not in seen}) for suite, tests in failed.items()}
+    return {suite: tests for suite, tests in left.items() if tests}
 
 
 def suite_of(job: str) -> str:
@@ -1110,14 +1126,14 @@ def cases_of(index: Path) -> list[dict]:
         case = cases.setdefault((number, head), {"pr": number, "head": head, "base": base, "failed": {}})
         if log:
             text = (index.parent / log).read_text(encoding="utf-8", errors="replace")
-            failed = {t for t in failed_in(text) if is_test(t)}
+            failed = {t for t in failed_in(text) if is_test(file_of(t))}
             case["failed"][suite_of(job)] = sorted(failed | set(case["failed"].get(suite_of(job), ())))
     return list(cases.values())
 
 
 def _again(root: Path, case: dict, held: list[tuple[int, str, Path]]) -> dict:
-    """What would be chosen for the commit of ``case``, and which of the test
-    files that failed there are left out of the suite they failed in."""
+    """What would be chosen for the commit of ``case``, and which of the
+    failures it had would not have been seen."""
     base = case["base"]
     start = git(root, "merge-base", base, case["head"]).strip()
     older = [h for h in held if not git(root, "rev-list", "-n1", f"{start}..{h[1]}").strip()]
@@ -1129,13 +1145,11 @@ def _again(root: Path, case: dict, held: list[tuple[int, str, Path]]) -> dict:
             plan = make_plan(tree, base, file)
         finally:
             git(root, "worktree", "remove", "--force", str(tree))
-    left = {} if plan.mode == "all" else {
-        profile: [t for t in tests if t not in plan.tests_in(profile)] for profile, tests in case["failed"].items()}
     spent = load_map(file)["seconds"]
     return {**case, "mode": plan.mode, "reason": plan.reason, "now": cost(plan, spent),
             "before": cost(replace(plan, only={}), spent),  # every chosen file in all three suites
             "chosen": {p: "all" if plan.mode == "all" else str(len(plan.tests_in(p))) for p in PROFILES},
-            "left_out": {p: t for p, t in left.items() if t}}
+            "left_out": unseen(case["failed"], plan)}
 
 
 def replay(root: Path, cases: Sequence[dict], maps: Iterable[Path], facts: dict | None) -> list[dict]:
@@ -1159,7 +1173,7 @@ def table(rows: Sequence[dict]) -> str:
     lines = ["| PR | commit | production-like | virgin | PostgreSQL | test jobs | machine-minutes | failed | of those, left out |",
              "|---|---|---|---|---|---|---|---|---|"]
     for row in rows:
-        failed = sorted({t for tests in row["failed"].values() for t in tests})
+        failed = {file_of(t) for tests in row["failed"].values() for t in tests}
         left = sorted({f"{t} ({p})" for p, tests in row["left_out"].items() for t in tests})
         lines.append(f"| #{row['pr']} | {row['head'][:7]} | " + " | ".join(str(row["chosen"][p]) for p in PROFILES)
                      + "".join(f" | {was} -> {now}" for was, now in zip(row["before"], row["now"], strict=True))
