@@ -487,3 +487,55 @@ def test_a_shared_file_that_cannot_be_rewritten_is_reported(monkeypatch, error):
     report = project_purge.forget_in_shared_files("p", project_purge.new_report())
     assert report["log_rows_removed"] == 0
     assert [f["reason"] for f in report["files_not_removed"]] == [error.strerror]
+
+
+@pytest.mark.parametrize("missing", ["nope-1", ""])
+def test_a_delete_of_what_is_not_there_says_so(missing):
+    assert projects.delete_project(missing) is False
+    assert projects.purge_document(missing) == {"deleted": False, "file_removed": False, "index_pruned": False}
+    assert new_domain_candidates.read_new_domain_candidates(missing) == []
+
+
+@pytest.mark.parametrize("method, path, body, role, code", [
+    ("POST", "/v1/governance/purge", None, "user", 403),
+    ("POST", "/v1/admin/projects/p/purge", None, "user", 403),
+    ("DELETE", "/v1/projects/master_corpus", None, "admin", 403),
+    ("POST", "/v1/admin/corpus/delete-docs", {"project_id": "p", "doc_ids": ["d"], "mode": "wipe"}, "admin", 400)])
+def test_a_delete_door_refuses_who_or_what_it_is_not_for(client, method, path, body, role, code):
+    assert client.request(method, path, json=body, headers=_headers(role)).status_code == code
+
+
+@pytest.mark.parametrize("scanned", ["report.pdf", "minutes.pdf"])
+def test_replacing_the_bytes_of_a_drive_document_is_refused_and_removes_nothing(client, scanned):
+    pid = _project()
+    doc = _document(pid, scanned, "words", metadata={"drive_file_id": "drive-1"})
+    r = client.post(f"/v1/projects/{pid}/documents/{doc['id']}/bytes", headers=_headers("user"),
+                    files={"file": (scanned, b"%PDF-1.4", "application/pdf")})
+    assert (r.status_code, os.path.exists(doc["file_path"])) == (409, True)
+
+
+@pytest.mark.parametrize("uploader, code", [("purge-user", 200), ("someone-else", 404)])
+def test_a_chat_file_is_deleted_only_from_its_own_chat(client, uploader, code):
+    pid = _project()
+    chat = f"ws-{pid}-1700000000000"
+    agent_memory.get_or_create_conversation(chat, "project-assistant", project_id=pid, owner_id="purge-user")
+    doc = _document(pid, "photo.txt", "words", metadata={"session_id": chat, "uploader_id": uploader})
+    url = f"/v1/projects/{pid}/documents/{doc['id']}"
+    assert client.delete(url, headers=_headers("user")).status_code == 404
+    assert client.delete(url, params={"session_id": chat}, headers=_headers("user")).status_code == code
+    assert os.path.exists(doc["file_path"]) is (code == 404)
+
+
+@pytest.mark.parametrize("library, stored", [("purge_seed_library", 1), ("", 0)])
+def test_a_re_edited_knowledge_note_leaves_no_old_copy(client, monkeypatch, tmp_path, library, stored):
+    from app.core import knowledge_seed
+
+    monkeypatch.setenv("RAG_GENERAL_KNOWLEDGE_PROJECTS", library)
+    monkeypatch.setattr(knowledge_seed, "KNOWLEDGE_DIR", str(tmp_path / "notes"))
+    monkeypatch.setattr(doc_index, "index_document", lambda *a, **k: {"indexed": 1})
+    for words in ("first wording of the note", "second wording of the note"):
+        _write(str(tmp_path / "notes" / "units.md"), words)
+        knowledge_seed.seed_knowledge()
+    kept = os.listdir(os.environ["DATA_DIR"])
+    assert len([n for n in kept if n.endswith("units.md")]) == stored
+    assert _holding(os.environ["DATA_DIR"], "first wording") == []
