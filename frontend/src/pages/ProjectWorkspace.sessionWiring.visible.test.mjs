@@ -60,6 +60,7 @@ const SESSIONS = [
 const server_ = {
   sent: [],
   failSessionReads: new Set(), // session ids whose documents read answers 500
+  projectExtra: {}, // more fields of the project the server answers with
   projectFailures: [], // statuses the next project reads answer, in order
 }
 
@@ -85,7 +86,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === `/v1/projects/${PROJECT}`) {
     const failWith = server_.projectFailures.shift()
     if (failWith) return json({ detail: `project store unavailable (${failWith})` }, failWith)
-    return json({ id: PROJECT, name: 'Invented tower', documents: [], held_document_count: 0, searchable_document_count: 0 })
+    return json({ id: PROJECT, name: 'Invented tower', documents: [], held_document_count: 0, searchable_document_count: 0, ...server_.projectExtra })
   }
   if (p.startsWith('/v1/agents/conversations/')) return json({ messages: [] })
   if (p === '/v1/agents') return json({ agents: [] })
@@ -259,3 +260,16 @@ test('the project read carries a deadline; the session list read is not changed'
   assert.equal(list?.signal, undefined)
   view.unmount()
 })
+
+for (const [may, shown] of [[true, true], [false, false]]) {
+  test(`"+ Add to project" is ${shown ? 'shown' : 'hidden'} when the server says may_add_documents is ${may}`, async () => {
+    server_.projectExtra = { may_add_documents: may }
+    try {
+      const view = await mountWorkspace()
+      assert.equal(view.text().includes('+ Add to project'), shown)
+      assert.ok(view.text().includes('+ Upload file'), 'a file for this chat can still be attached')
+    } finally {
+      server_.projectExtra = {}
+    }
+  })
+}

@@ -73,6 +73,7 @@ def _upload(client, headers, pid, key, session_id=None, uploader_id=None) -> str
     res = client.post(
         f"/v1/projects/{pid}/documents",
         files={"file": (name, io.BytesIO(_text(word)), "text/plain")},
+        data={"session_id": session_id} if session_id else None,
         headers=headers,
     )
     assert res.status_code in (200, 201), res.text
@@ -81,6 +82,8 @@ def _upload(client, headers, pid, key, session_id=None, uploader_id=None) -> str
     from app.core import doc_index
     from app.core import projects as store
 
+    if session_id:
+        store.update_document_metadata(did, {"session_id": None})
     assert doc_index.index_document(pid, did).get("indexed") == 1
     if session_id:
         assert uploader_id
@@ -140,11 +143,11 @@ def test_a_sessions_file_is_not_listed_or_retrieved_outside_it(client, model, y_
     stranger, stranger_id = _register(client, f"oth{y_suffix[:4]}")
     pid = client.post("/v1/projects", json={"name": f"SessEv-{y_suffix[:4]}-{_RUN}"},
                       headers=owner).json()["id"]
-    store.approve_project(pid)  # shared: the stranger opens it too
     t0 = int(time.time() * 1000)
     x, y, z = f"ws-{pid}-{t0}", f"ws-{pid}-{y_suffix}", f"ws-{pid}-{t0 + 7}"
 
     project_doc = _upload(client, owner, pid, "project")
+    store.approve_project(pid)  # shared: the stranger opens it too
     x_doc = _upload(client, owner, pid, "x", session_id=x, uploader_id=owner_id)
     stranger_doc = _upload(client, stranger, pid, "stranger", session_id=z,
                            uploader_id=stranger_id)
