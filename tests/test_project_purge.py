@@ -514,15 +514,19 @@ def test_replacing_the_bytes_of_a_drive_document_is_refused_and_removes_nothing(
     assert (r.status_code, os.path.exists(doc["file_path"])) == (409, True)
 
 
-@pytest.mark.parametrize("uploader, code", [("purge-user", 200), ("someone-else", 404)])
-def test_a_chat_file_is_deleted_only_from_its_own_chat(client, uploader, code):
+@pytest.mark.parametrize("who, uploader, code", [
+    ("user", "purge-user", 200), ("user", "someone-else", 404), ("stranger", "purge-stranger", 200)])
+def test_a_chat_file_is_deleted_only_from_its_own_chat(client, who, uploader, code):
+    """The one who attached it deletes it, the project's owner or not."""
     pid = _project()
+    projects.approve_project(pid)  # shared: both users can open it
+    caller = _headers(who)
     chat = f"ws-{pid}-1700000000000"
-    agent_memory.get_or_create_conversation(chat, "project-assistant", project_id=pid, owner_id="purge-user")
+    agent_memory.get_or_create_conversation(chat, "project-assistant", project_id=pid, owner_id=f"purge-{who}")
     doc = _document(pid, "photo.txt", "words", metadata={"session_id": chat, "uploader_id": uploader})
     url = f"/v1/projects/{pid}/documents/{doc['id']}"
-    assert client.delete(url, headers=_headers("user")).status_code == 404
-    assert client.delete(url, params={"session_id": chat}, headers=_headers("user")).status_code == code
+    assert client.delete(url, headers=caller).status_code == 404
+    assert client.delete(url, params={"session_id": chat}, headers=caller).status_code == code
     assert os.path.exists(doc["file_path"]) is (code == 404)
 
 
