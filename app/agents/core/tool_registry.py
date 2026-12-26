@@ -173,6 +173,9 @@ class ToolSpec:
     #: with ids and counts, never its arguments or its result, and a turn
     #: that ran one never becomes a training row.
     private: bool = False
+    #: The result only names files that exist; it hands over nothing of what
+    #: is in them, so a file it names has not been opened.
+    names_only: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -189,7 +192,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
          error_language: str = "",
          own_working: bool = False,
          available: Optional[Callable[[], bool]] = None,
-         private: bool = False) -> Callable[[Handler], Handler]:
+         private: bool = False, names_only: bool = False) -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -227,7 +230,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
                                 bool(driver), (driver_instead or "").strip(),
                                 (error_language or "").strip(), stores, own_working,
-                                available, bool(private))
+                                available, bool(private), bool(names_only))
         return fn
     return register
 
@@ -499,6 +502,15 @@ def is_private(name: Any) -> bool:
     load()
     spec = _TOOLS.get(name) if isinstance(name, str) else None
     return spec is not None and spec.private
+
+
+def opens_documents(name: Any) -> bool:
+    """Whether a document the tool ``name`` was run on, or whose name its
+    result gives, counts as opened by that call. True for every tool unless it
+    declares otherwise: notes are never a source, and a list of files opens
+    none of them."""
+    spec = result_spec(name) if isinstance(name, str) and name else None
+    return not (is_notes(name) or getattr(spec, "names_only", False))
 
 
 def driver_tools() -> List[str]:

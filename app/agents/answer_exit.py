@@ -406,6 +406,7 @@ _HEX_ID = r"[0-9a-f]{6,}(?:-[0-9a-f]{2,}){0,4}"
 _UUID_RE = re.compile(r"(?<![\w-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\w-])",
                       re.IGNORECASE)
 _EXT_RE = re.compile(r"\.[A-Za-z0-9]{2,5}$")
+_DASH_RE = re.compile("[‐‑‒–—−]")
 #: A hex token at least this long is an id (stored ids carry 32).
 _ID_LENGTH = 24
 
@@ -423,8 +424,7 @@ def _name_key(name: str) -> str:
     low = _display_name(name).lower()
     low = re.sub(r"^(?:…|\.\.\.)\s*", "", low)
     low = re.sub(r"\s*(?:…|\.\.\.)$", "", low)
-    for dash in ("‐", "‑", "‒", "–", "—", "−"):
-        low = low.replace(dash, "-")
+    low = _DASH_RE.sub("-", low)
     low = _EXT_RE.sub("", low)
     return re.sub(r"[\s_]+", " ", low).strip(" .,;:-")
 
@@ -1594,18 +1594,23 @@ def _strings(value: Any) -> Iterable[str]:
             yield from _strings(inner)
 
 
-def _tool_results(turn: Turn | None) -> Iterable[tuple[str, Any]]:
-    """Each tool result of the turn: (tool name, its payload). A call's own
-    message, which ``note_tool_message`` keeps without words, gives ("", "")."""
-    names: dict[str, str] = {}
+def _tool_results(turn: Turn | None) -> Iterable[tuple[str, Any, Any]]:
+    """Each tool call of the turn: (tool name, its arguments, its result)."""
+    calls: dict[str, tuple[str, Any]] = {}
     for message in (turn.tool_messages if turn else []):
         for call in message.get("tool_calls") or []:
-            names[str(call.get("id") or "")] = str((call.get("function") or {}).get("name") or "")
-        try:
-            payload = json.loads(message.get("content") or "")
-        except (TypeError, ValueError):
-            payload = str(message.get("content") or "")
-        yield str(message.get("name") or names.get(str(message.get("tool_call_id") or "")) or ""), payload
+            fn = call.get("function") or {}
+            calls[str(call.get("id") or "")] = (str(fn.get("name") or ""), _read_json(fn.get("arguments")))
+        if message.get("role") == "tool":
+            name, asked = calls.get(str(message.get("tool_call_id") or ""), ("", None))
+            yield str(message.get("name") or name), asked, _read_json(message.get("content"))
+
+
+def _read_json(raw: Any) -> Any:
+    try:
+        return json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return raw
 
 
 def _private_notes(turn: Turn | None) -> str:
@@ -1613,32 +1618,47 @@ def _private_notes(turn: Turn | None) -> str:
     chats), as one text."""
     from app.agents.core import tool_registry
 
-    return "\n".join(word for name, payload in _tool_results(turn) if tool_registry.is_private(name)
-                     for word in _strings(payload))
+    return "\n".join(word for name, _asked, result in _tool_results(turn) if tool_registry.is_private(name)
+                     for word in _strings(result))
 
 
-def _opened_names(turn: Turn | None) -> list[str]:
-    """The documents this turn's tools handed the model something of: those
-    of its passages, and the one document a result says it is about. A list
-    of the project's files opens none of them, and nor does a failed read."""
-    from app.agents import citation_provenance as cp
+def _spaced(text: str) -> str:
+    """Text in the one form file names are looked for in: a stored name keeps
+    underscores and any dash where an answer writes a space or a hyphen."""
+    return re.sub(r"[\s_]+", " ", _DASH_RE.sub("-", text or "")).casefold()
 
-    names = [rec.source_name for rec in cp._tool_passage_records(turn.tool_messages if turn else [])]
-    for _tool, payload in _tool_results(turn):
-        result = payload.get("result") if isinstance(payload, dict) and payload.get("ok") else None
-        if isinstance(result, dict) and result.get("document_id"):
-            names.append(str(result.get("filename") or ""))
-    return [name for name in names if name]
+
+def _turn_opened(turn: Turn | None, named: str) -> bool:
+    """Whether a tool call of this turn that went through was run on the
+    document ``named``, or gave its name back: anywhere in the result, whatever
+    the tool calls it there. A tool that opens no document says so itself
+    (``tool_registry.opens_documents``), what a search was asked for is not yet
+    found, and the loop's own tools (the sheet, its steps) hold only what the
+    model wrote."""
+    from app.agents.core import tool_registry
+    from app.agents.driver import tools as driver_tools
+
+    own, searches = driver_tools.own(), tool_registry.tools_of_kind("search")
+    for name, asked, result in _tool_results(turn):
+        if name in own or not tool_registry.opens_documents(name):
+            continue
+        if isinstance(result, dict) and not result.get("ok", True):
+            continue
+        given = [] if name in searches else [
+            _document_name(word) if _looks_like_id(word) else word for word in _strings(asked)]
+        if any(_name_key(word) == _name_key(named) for word in given) or any(
+                _spaced(named) in _spaced(word) for word in _strings(result)):
+            return True
+    return False
 
 
 def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationIndex) -> str:
-    """A source mark naming a document this turn did not read, whose name the
-    turn's private notes hold, was copied from them. What was said in an
-    earlier chat is never a source, so the mark goes; the sentence stays. A
-    document the turn opened again keeps its mark."""
+    """A source mark naming a document that the turn's private notes name and
+    nothing the turn opened does was copied from them. What was said in an
+    earlier chat is never a source, so the mark goes; the sentence stays."""
     from app.lib.citation_spans import NAMED_CITE_RE
 
-    notes = _private_notes(turn).casefold()  # "" for a turn that read no earlier chat
+    notes = _spaced(_private_notes(turn))  # "" for a turn that read no earlier chat
     kept: list[str] = []
     start = 0
     for m in NAMED_CITE_RE.finditer(text):
@@ -1646,8 +1666,8 @@ def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationInd
         # What follows a file's own name (", clause 3.2") is a place in it.
         named = next((named[:at.start()] for at in re.finditer("[,;]", named)
                       if _EXT_RE.search(named[:at.start()])), named)
-        if named and named.casefold() in notes and not any(
-                _names_match(name, named) for name in index.known_names() + _opened_names(turn)):
+        if (named and _spaced(named) in notes and not _turn_opened(turn, named)
+                and not any(_names_match(name, named) for name in index.known_names())):
             kept += [text[start:m.start()], _MARK]
             start = m.end()
     return "".join(kept) + text[start:]

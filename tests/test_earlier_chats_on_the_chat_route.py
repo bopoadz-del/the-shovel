@@ -8,17 +8,21 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agents import answer_exit
 from app.agents import provenance_trail as pt
 from app.agents.driver import llm, trace_store
 from app.core import agent_memory, earlier_chats, jwt_auth, users
 from app.core import projects as store
+from tests.conftest import is_construction_kit_enabled
 from tests._fixture_values import PASSWORD
 from tests.lane5_core_support import install_driver_stream
 
+FIXTURES = Path(__file__).parent / "fixtures"
 SWITCH = earlier_chats.FEATURE.switch
 #: The page's own turn, and one with an agent picked: two ways through the route.
 AGENTS = [None, "project-assistant"]
@@ -177,3 +181,47 @@ def test_a_record_that_cannot_be_stored_leaves_the_answer_as_it_is(
     end, row, _seen = ask(monkeypatch, client, seat, f"What is it for the {about}?", [
         _calls(("fetch_document", {"filename": name})), {"content": f"It is {figure} [source: {name}]."}])
     assert figure in end["content"] and end["message_id"] == row["id"] and row["read_documents"] is None
+
+
+@pytest.mark.skipif(not is_construction_kit_enabled(), reason="requires the construction kit")
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("fixture,name", [("resource_loaded.xer", "Works Programme.xer"),
+                                          ("resource_loaded_mixed.xer", "Recovery Programme.xer")])
+def test_a_programme_run_again_keeps_the_mark(monkeypatch, tmp_path, client, fixture, name, agent):
+    """A tool that names its file in a field of its own, with the real file."""
+    seat = Seat(tmp_path, name, (FIXTURES / fixture).read_text(encoding="utf-8", errors="replace"))
+    old = seat.earlier("What comes next?", f"Three weeks of work [source: {name}].")
+    ahead = _calls(("look_ahead", {"schedule_file": name}))
+    said = {"content": f"These are the next weeks [source: {name}]."}
+    end, _row, seen = ask(monkeypatch, client, seat, "And now?", [
+        _calls(("read_earlier_chat", {"chat": old})), ahead, said], agent)
+    (result,) = [json.loads(m["content"]) for m in seen[-1] if m.get("name") == "look_ahead"]
+    assert result["ok"] is True, result
+    plain, _row, _seen = ask(monkeypatch, client, seat, "And now?", [ahead, said], agent)
+    assert "[1]" in plain["content"] and end["content"] == plain["content"]
+    assert end["citations"] == plain["citations"]
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("about,figure,name,says", SUBJECTS)
+def test_after_a_hand_off_the_users_turn_goes_on_with_its_own_record(
+        monkeypatch, tmp_path, client, about, figure, name, says, agent):
+    from app.agents.runtime import AGENT_REGISTRY
+
+    async def specialist(self, message, **_kwargs):
+        answer_exit.open_turn(message)  # as a turn of its own does
+        answer_exit.note_tool_message({"id": "s1", "function": {"name": "fetch_document", "arguments": "{}"}}, {
+            "role": "tool", "tool_call_id": "s1", "content": json.dumps({"ok": True, "result": {"document_id": "theirs"}})})
+        return {"status": "success", "answer": "Nothing on that."}
+
+    monkeypatch.setattr(type(AGENT_REGISTRY["bim-analyst"]), "chat", specialist)
+    seat = Seat(tmp_path, name, says)
+    old = seat.earlier(f"What is it for the {about}?", f"It is {figure} [source: {name}].")
+    end, row, _seen = ask(monkeypatch, client, seat, f"What did we settle for the {about}?", [
+        _calls(("read_earlier_chat", {"chat": old})),
+        _calls(("delegate_to_agent", {"agent_name": "bim-analyst", "message": "Is there a model?"})),
+        _calls(("fetch_document", {"filename": name})),
+        {"content": f"For the {about} it is {figure} [source: {name}]."}], agent)
+    assert "[1]" in end["content"] and seat.doc in row["read_documents"]["ids"]
+    # The specialist read something the record does not name, so it is not whole.
+    assert "theirs" not in row["read_documents"]["ids"] and row["read_documents"]["complete"] is False

@@ -65,13 +65,21 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
                 "hint": f"Delegation loop detected: agent '{agent_name}' is already in the delegation chain; answer directly.",
             },
         }
-    sub = await target.chat(
-        message,
-        api_key=api_key,
-        project_id=project_id,
-        _depth=_depth + 1,
-        _call_stack=_call_stack + [agent_name],
-    )
+    from app.agents import answer_exit
+
+    # The specialist's turn keeps a record of its own. The user's turn has its
+    # own back when the reply is in, so what it does next is noted there.
+    _turn, record = answer_exit.begin_turn(message)
+    try:
+        sub = await target.chat(
+            message,
+            api_key=api_key,
+            project_id=project_id,
+            _depth=_depth + 1,
+            _call_stack=_call_stack + [agent_name],
+        )
+    finally:
+        answer_exit.reset_turn(record)
     return {
         "name": "delegate_to_agent",
         "ok": True,
@@ -223,7 +231,7 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
     return _search_payload(kept, len(results) - len(kept), extra)
 
 
-@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", params={
+@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", names_only=True, params={
     "limit": Param("nr", 1, 200, label="number of documents", kind="integer", required=False),
     "offset": Param("nr", 0, 100000, label="documents to skip", kind="integer", required=False),
     "filename": Param(label="words the file name has", kind="text", required=False),

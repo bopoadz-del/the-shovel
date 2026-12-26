@@ -956,6 +956,7 @@ def test_following_next_gives_the_model_every_word_of_the_chat(words, turns, rep
         sent = json.loads(driver_loop._shown_to_model(json.dumps(reply)))
         assert sent == reply  # whole, never cut on the way to the model
         part = sent["result"]
+        assert part["messages"], "a read that next points to always gives something"
         assert sum(len(m["text"]) for m in part["messages"]) <= earlier_chats.READ_CHARS
         for message in part["messages"]:
             got[message["number"]] = got.get(message["number"], "") + message["text"]
@@ -1076,6 +1077,76 @@ def test_only_a_read_that_handed_something_over_opens_a_document(chat, on, figur
     assert not kept("fetch_document", {"ok": True, "result": {**row, "filename": "Another File.pdf"}})
 
 
+def _after_the_chat(chat, on, figure, name, tool, args, payload, said=None):
+    """The answer that cites ``name`` after the old chat and one more call."""
+    from app.agents import answer_exit
+
+    old = _chat_call("read_earlier_chat", {"chat": chat}, _read_result(chat, on, "q", f"{figure} (see {name})."), "c1")
+    call = [{"role": "assistant", "content": "", "tool_calls": [_call(tool, args, "c2")]},
+            {"role": "tool", "tool_call_id": "c2", "content": json.dumps(payload)}]
+    return answer_exit.check_text(f"It is {figure} [source: {said or name}].", turn=_exit_turn(*old, *call), sources=[])
+
+
+@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
+def test_every_tool_that_hands_something_over_keeps_the_mark_whatever_it_calls_the_file(
+        chat, on, figure, doc, name, passage):
+    """No tool and no field is named in the rule: each tool the model is
+    offered, with the file's name in a place of its own choosing."""
+    from app.agents.core import tool_registry
+    from app.agents.driver import tools as driver_tools
+
+    shapes = [{"schedule_file": name}, {"bills": [{"rows": 3, "file": name}]}, {"answer": f"As {name} says, it is so."},
+              {"steps": [{"result": {"read": [name.replace(" ", "_").upper()]}}]}]
+    tools = [t for t in tool_registry.driver_tools() if t not in driver_tools.own()]
+    silent = {t for t in tools if tool_registry.is_notes(t)} | {"list_project_documents"}
+    assert len(tools) > 15 and silent < set(tools)
+    for tool in tools + ["a_block_no_registry_knows"]:
+        for shape in shapes:
+            kept = "[source" in _after_the_chat(chat, on, figure, name, tool, {}, {"ok": True, "result": shape})
+            assert kept is (tool not in silent), (tool, shape)
+    for tool in driver_tools.own():  # the sheet holds what the model wrote on it
+        assert "[source" not in _after_the_chat(chat, on, figure, name, tool, {"given": name},
+                                                {"ok": True, "sheet": {"givens": [{"from": name}]}})
+
+
+@pytest.mark.parametrize("chat,on,figure,doc,name,passage", OLD)
+def test_a_tool_run_on_a_document_opened_it_and_a_search_for_its_name_did_not(chat, on, figure, doc, name, passage):
+    owner = _user()
+    held = _document(_project(owner), name)
+    done, nothing = {"ok": True, "result": {"total": 3}}, {"ok": True, "result": {"results": []}}
+
+    def kept(tool, args, payload=done):
+        return "[source" in _after_the_chat(chat, on, figure, name, tool, args, payload)
+
+    assert kept("look_ahead", {"schedule_file": name}) and kept("table_rows_aggregate", {"document_id": held})
+    assert kept("table_rows_aggregate", {"document_ids": [held]})
+    assert not kept("look_ahead", {"schedule_file": "Another File.xer"})
+    assert not kept("look_ahead", {"schedule_file": name}, {"ok": False, "result": {"error": f"{name} not found"}})
+    assert not kept("search_project_documents", {"query": name}, nothing)
+    assert not kept("table_rows_aggregate", {"document_id": _document(_project(owner), "Another File.pdf")})
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_a_read_says_whether_the_documents_behind_it_are_known(complete):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, SUBJECTS[0][:2])
+    read = lambda: earlier_chats.read(project, owner, chat)[earlier_chats.DOCUMENTS_KNOWN]  # noqa: E731
+    assert read() is False  # nothing recorded yet
+    agent_memory.attach_read_documents(agent_memory.get_messages(chat)[-1]["id"], ["d1"], complete)
+    assert read() is complete
+
+
+@pytest.mark.parametrize("ids", [["d1"], []])
+def test_only_an_answer_takes_a_record_of_documents(ids):
+    owner = _user()
+    project = _project(owner)
+    chat = _chat(project, owner, SUBJECTS[0][:2])
+    asked, answer = agent_memory.get_messages(chat)
+    assert agent_memory.attach_read_documents(asked["id"], ids, True) is False
+    assert agent_memory.attach_read_documents(answer["id"], ids, True) is True
+
+
 @pytest.mark.parametrize("complete", [True, False])
 def test_a_search_says_whether_the_documents_behind_it_are_known(complete):
     owner = _user()
@@ -1160,3 +1231,48 @@ def test_a_chat_written_in_again_is_the_latest(again):
     assert listed() == chats[::-1]
     agent_memory.append_message(chats[again], "user", "And one more thing.")
     assert listed() == [chats[again]] + [c for c in chats[::-1] if c != chats[again]]
+
+
+@pytest.mark.parametrize("tool,opens", [
+    ("fetch_document", True), ("construction_calc", True), ("a_block_no_registry_knows", True), (None, True),
+    ("list_project_documents", False), ("read_earlier_chat", False), ("read_memory", False)])
+def test_a_tool_opens_what_it_names_unless_it_says_it_does_not(tool, opens):
+    from app.agents.core import tool_registry
+
+    assert tool_registry.opens_documents(tool) is opens
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("task", ["Find the pile length.", "Check the headwall."])
+def test_a_hand_off_leaves_the_turn_it_came_from_current(monkeypatch, task, fails):
+    from app.agents import answer_exit
+    from app.agents.base.tools import handle_delegate_to_agent
+    from app.agents import runtime
+
+    seen, agent = [], _agent()
+
+    async def specialist(message, **kwargs):
+        seen.append((answer_exit.current_turn().question, kwargs["_depth"]))
+        answer_exit.open_turn("another record")
+        if fails:
+            raise RuntimeError("the model is down")
+        return {"status": "success", "answer": "Done."}
+
+    monkeypatch.setattr(agent, "chat", specialist)
+    monkeypatch.setattr(runtime, "get_agent", lambda name: agent)
+
+    async def hand_off(depth):
+        mine = answer_exit.open_turn("the user's question")
+        call = ToolCall(agent=None, name="delegate_to_agent", project_id="p1", depth=depth, call_stack=[],
+                        args={"agent_name": agent.name, "message": task})
+        try:
+            reply = await handle_delegate_to_agent(call)
+        except RuntimeError as down:
+            reply = down
+        return reply, answer_exit.current_turn() is mine
+
+    reply, restored = asyncio.run(hand_off(0))
+    assert restored and seen == [(task, 1)]
+    assert isinstance(reply, RuntimeError) if fails else reply["result"]["answer"] == "Done."
+    refused, restored = asyncio.run(hand_off(runtime.MAX_DELEGATION_DEPTH))
+    assert restored and refused["ok"] is False and len(seen) == 1
