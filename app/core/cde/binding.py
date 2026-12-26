@@ -8,8 +8,11 @@ model or a server setting.
 
 from __future__ import annotations
 
+import contextvars
+import functools
+import inspect
 import re
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from app.core import projects as store
 from app.core.cde.errors import CdeNotBoundError, CdePayloadError
@@ -34,10 +37,33 @@ def cde_id(value: Any) -> str:
     return text
 
 
+# The project of the chat turn whose tool call is running, if it has one.
+_TURN_PROJECT: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("cde_turn_project", default=None)
+
+
+def on_the_turns_project(run: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """Mark ``run``, the one door of a chat turn's tool calls, so that nothing
+    under it reaches the CDE of another project, whichever tool, name or
+    nested block the model used. A call made inside it that names no project
+    stays in the outer one."""
+    signature = inspect.signature(run)
+
+    @functools.wraps(run)
+    async def within(*args: Any, **kwargs: Any) -> Any:
+        project_id = signature.bind(*args, **kwargs).arguments.get("project_id")
+        token = _TURN_PROJECT.set(project_id or _TURN_PROJECT.get())
+        try:
+            return await run(*args, **kwargs)
+        finally:
+            _TURN_PROJECT.reset(token)
+
+    return within
+
+
 def _bound_for(project_id: str, user_id: Optional[str], role: Optional[str]) -> Optional[str]:
     if not user_id or not store.may_change_documents(project_id, user_id, role):
         return None
-    return (store.get_project(store.storage_project_id(project_id)) or {}).get("cde_project_id")
+    return store.get_cde_project(store.storage_project_id(project_id))
 
 
 async def bound_cde_project_id(project_id: Any) -> str:
@@ -46,9 +72,12 @@ async def bound_cde_project_id(project_id: Any) -> str:
     ``CdeNotBoundError`` when none is connected, when there is no caller or no
     project, and when the caller may not change the project's documents
     (``may_change_documents``): the mail of a project shared with every account
-    is an admin's to read and send, not every account's.
+    is an admin's to read and send, not every account's. In a chat turn, also
+    when ``project_id`` is not the turn's own.
     """
     pid = str(project_id or "").strip()
+    if _TURN_PROJECT.get() not in (None, pid):
+        raise CdeNotBoundError()
     bound = await off_loop(_bound_for, pid, caller_user(), caller_role()) if pid else None
     if not bound:
         raise CdeNotBoundError()

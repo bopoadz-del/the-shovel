@@ -11,6 +11,8 @@ import functools
 import logging
 from typing import Any
 
+from app.core.cde.binding import on_the_turns_project
+
 _LOG = logging.getLogger(__name__)
 
 
@@ -803,6 +805,7 @@ def _raised_is_a_failed_result(run):
 
 
 @_raised_is_a_failed_result
+@on_the_turns_project
 async def _run_tool_call(
     self,
     tool_call: dict[str, Any],

@@ -293,7 +293,7 @@ def test_a_users_own_project_routes_never_set_it(client, method, path):
         "name": "Mine", "location": "Here", "connected": True, "cde_project_id": "9999"})
     assert answer.status_code < 300, answer.text
     changed = answer.json().get("id") or pid
-    assert store.get_project(changed)["cde_project_id"] is None
+    assert store.get_cde_project(changed) is None
 
 
 @needs_construction
@@ -549,3 +549,63 @@ def test_the_post_rfi_card_asks_the_model_for_no_project_id(field):
     inputs = card_inputs("cde_post_rfi")
     assert {"subject", "body"} <= set(inputs)
     assert field not in json.dumps(inputs)
+
+
+@needs_construction
+@pytest.mark.parametrize("name", ["construction", "schedule_analysis", "po_generator"])
+@pytest.mark.parametrize("action", ["cde_post_rfi", "cde_poll_events"])
+@pytest.mark.parametrize("named", ["else", "here"])
+def test_no_name_of_a_tool_leaves_the_turns_project(client, reached, name, action, named):
+    """The whole tool door, with every name the container answers to."""
+    from app.agents.runtime import Agent
+
+    headers, user_id = _user(client, "door")
+    ids = {"here": _project(client, headers, "here"), "else": _project(client, headers, "else")}
+    store.set_cde_project(ids["here"], "here-1")
+    store.set_cde_project(ids["else"], "elsewhere-2")
+    agent = Agent(name="x", description="x", system_prompt="x", allowed_blocks=["construction"])
+    args = {"input": {"action": action, "project_id": ids[named], **RFI}}
+    call = {"id": "1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+    async def go():
+        return await agent._run_tool_call(call, "k", project_id=ids["here"], user_message="review")
+
+    out = _as(user_id, go)
+    if name != "construction" and named == "else":
+        assert reached == [] and out["ok"] is False
+    else:
+        assert set(reached) == {"here-1"}
+
+
+@pytest.mark.parametrize("outer, inner, asked, gets", [
+    ("p1", None, "p1", True), ("p1", None, "p2", False), (None, None, "p2", True), (None, "p2", "p1", False)])
+def test_a_call_inside_a_turn_stays_in_the_turns_project(monkeypatch, outer, inner, asked, gets):
+    """A step within a turn: ``within`` keeps the outer project unless the step names its own."""
+    monkeypatch.setattr(binding, "_bound_for", lambda pid, user, role: f"bound-{pid}")
+
+    @binding.on_the_turns_project
+    async def step(then, project_id=None):
+        return await then()
+
+    async def ask():
+        return await binding.bound_cde_project_id(asked)
+
+    async def go():
+        try:
+            return await step(lambda: step(ask, project_id=inner), project_id=outer)
+        except CdeNotBoundError:
+            return None
+
+    assert asyncio.run(go()) == (f"bound-{asked}" if gets else None)
+    assert binding._TURN_PROJECT.get() is None
+
+
+@pytest.mark.parametrize("cde", ["shared-3", "shared-4"])
+def test_a_projects_details_do_not_name_its_aconex_project(client, cde):
+    headers, _ = _user(client, "owner-d")
+    pid = _project(client, headers, "details")
+    store.set_cde_project(pid, cde)
+    assert store.get_cde_project(pid) == cde and store.get_cde_project("none") is None
+    assert "cde_project_id" not in store._project_as_dict(store.SessionLocal().get(store.Project, pid))
+    answer = client.get(f"/v1/projects/{pid}", headers=headers)
+    assert answer.status_code == 200 and cde not in answer.text

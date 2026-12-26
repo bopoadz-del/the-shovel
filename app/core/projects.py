@@ -218,7 +218,6 @@ def _project_as_dict(project: Project) -> Dict[str, Any]:
         "profile": _profile_of(project),
         "status": project.status,
         "aconex_connected": bool(project.aconex_connected),
-        "cde_project_id": project.cde_project_id,
         "user_id": project.user_id,
         "created_at": project.created_at,
         "is_approved": bool(getattr(project, "is_approved", True)),
@@ -1309,6 +1308,15 @@ def set_aconex(project_id: str, connected: bool) -> bool:
             project.aconex_connected = connected
             session.commit()
             return True
+
+
+def get_cde_project(project_id: str) -> Optional[str]:
+    """The Aconex project connected to a project, or None. Kept out of the
+    project's own dict: a shared project's dict goes to every account."""
+    _ensure_db()
+    with SessionLocal() as session:
+        project = session.get(Project, project_id)
+        return project.cde_project_id if project else None
 
 
 def set_cde_project(project_id: str, cde_project_id: Optional[str]) -> bool:

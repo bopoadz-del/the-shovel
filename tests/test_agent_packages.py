@@ -234,7 +234,7 @@ def test_tool_packages_are_loaded_when_the_runtime_is_imported():
 def test_block_adapters_live_in_their_owner_package():
     from app.agents.core import tool_registry as r
 
-    assert r.block_args_of("base") == ["construction"]
+    assert r.block_args_of("base") == ["aconex", "construction"]
     assert r.block_args_of("qaqc") == ["validation_pipeline"]
     assert "app.agents.base.blocks" in r.tool_modules()
     assert "app.agents.hats.qaqc.blocks" in r.tool_modules()
