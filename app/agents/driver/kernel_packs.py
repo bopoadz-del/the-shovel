@@ -820,11 +820,25 @@ def craft_text(entry: Dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+def in_the_message(kernel_id: str, part: str, item: Dict[str, Any]) -> bool:
+    """Whether a turn's system message carries the words of ``item``, by the
+    schema's part and never by its id. A formula line, a knowledge line of any
+    pack but the base one and a craft entry of kind ``example`` are listed in
+    the table of contents and open whole when looked up; everything else is
+    carried."""
+    if part == "formulas":
+        return False
+    if part == "knowledge":
+        return kernel_id == base_kernel_id()
+    return not (part == "craft" and item.get("kind") == "example")
+
+
 def kernel_teaching(pack: Dict[str, Any],
                     entries: Optional[Dict[str, Dict[str, Any]]] = None,
                     only: Optional[str] = None,
                     layout: Optional[Dict[str, Any]] = None,
-                    held: Optional[Set[str]] = None) -> List[str]:
+                    held: Optional[Set[str]] = None,
+                    message: bool = False) -> List[str]:
     """One pack's switched-on teaching, item by item, as a turn carries it
     under the pack's kernel id: each approved, non-stale formula / knowledge
     / skill line (``line_text``), then each approved chain (``chain_text``),
@@ -836,22 +850,26 @@ def kernel_teaching(pack: Dict[str, Any],
     ``"every_turn"`` keeps the items every turn carries, ``"sheet"`` the
     items that reach on the kernel's sheet; ``None`` keeps both (what a
     lookup of the kernel id returns). ``held`` names chains of this pack
-    that are not taught because a step is off (``chains_off_steps``)."""
+    that are not taught because a step is off (``chains_off_steps``).
+    ``message`` keeps only what a turn's system message carries
+    (``in_the_message``); a lookup leaves it off and gets every item."""
     from app.agents.driver import sheets
 
     entries = entries if entries is not None else _entries()
     let = set(approved_lines(pack, entries)) - {f"chains/{c}" for c in held or ()}
     layout = layout if layout is not None else sheets.load()
 
-    def keep(item: Dict[str, Any]) -> bool:
+    def keep(item: Dict[str, Any], part: str) -> bool:
+        if message and not in_the_message(pack["kernel"], part, item):
+            return False
         if only is None:
             return True
         return sheets.every_turn(pack["kernel"], item, layout) == (only == "every_turn")
 
     body = [line_text(line) for part, line in _lines(pack)
-            if part != "chains" and f"{part}/{line['id']}" in let and keep(line)]
-    body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let and keep(c)]
-    body += [craft_text(e) for e in pack.get("craft") or [] if e.get("approved") is True and keep(e)]
+            if part != "chains" and f"{part}/{line['id']}" in let and keep(line, part)]
+    body += [chain_text(c) for c in pack.get("chains") or [] if f"chains/{c['id']}" in let and keep(c, "chains")]
+    body += [craft_text(e) for e in pack.get("craft") or [] if e.get("approved") is True and keep(e, "craft")]
     return body
 
 
@@ -867,11 +885,13 @@ def _held(packs: Dict[str, Dict[str, Any]],
 def sheet_teaching(sheet: Dict[str, Any],
                    packs: Optional[Dict[str, Dict[str, Any]]] = None,
                    entries: Optional[Dict[str, Dict[str, Any]]] = None,
-                   layout: Optional[Dict[str, Any]] = None) -> List[str]:
+                   layout: Optional[Dict[str, Any]] = None,
+                   message: bool = False) -> List[str]:
     """A sheet's switched-on items, kernel by kernel in the sheet's order,
-    each kernel's group headed by its id: what reaches whole when the
-    sheet's point of view is picked or the sheet id is looked up. Empty
-    when none of its kernels lets a sheet line through."""
+    each kernel's group headed by its id: what reaches whole when the sheet
+    id is looked up, and with ``message`` what a turn carries when the
+    sheet's point of view is picked (``in_the_message``). Empty when none of
+    its kernels lets a sheet line through."""
     from app.agents.driver import sheets
 
     packs = packs if packs is not None else load()
@@ -882,7 +902,7 @@ def sheet_teaching(sheet: Dict[str, Any],
     for kid in sheet["kernels"]:
         if kid not in packs:
             continue
-        body = kernel_teaching(packs[kid], entries, "sheet", layout, held.get(kid))
+        body = kernel_teaching(packs[kid], entries, "sheet", layout, held.get(kid), message)
         if body:
             out.append(f"{kid}\n" + "\n".join(body))
     return out
@@ -893,10 +913,10 @@ def sheet_block(sheet: Dict[str, Any],
                 entries: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The sheet as a turn with its point of view picked carries it, or ""
     when it holds nothing switched on."""
-    groups = sheet_teaching(sheet, packs, entries)
+    groups = sheet_teaching(sheet, packs, entries, message=True)
     if not groups:
         return ""
-    return (f"Teaching sheet {sheet['id']} ({sheet['title']}), whole, for the point of view picked: "
+    return (f"Teaching sheet {sheet['id']} ({sheet['title']}), for the point of view picked: "
             "the same kinds of items as the kernel teaching above, for the kernels on this sheet.\n\n"
             + "\n\n".join(groups))
 
@@ -906,7 +926,8 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
     """The text every turn carries, hat or no hat: every pack's approved,
     non-stale lines and approved chains (``approved_lines``) and approved
     craft entries (``kernel_teaching``) that reach every turn by the sheet
-    layout (``sheets.every_turn``), grouped under the pack's kernel id, the
+    layout (``sheets.every_turn``) and that the message carries
+    (``in_the_message``), grouped under the pack's kernel id, the
     base pack first and the rest in id order; a pack that lets nothing
     through adds nothing. What each sheet holds is listed once, in the
     master table (``catalogue.master_table``). "" when nothing is let
@@ -920,18 +941,19 @@ def teaching_block(packs: Optional[Dict[str, Dict[str, Any]]] = None,
     held = _held(packs, entries)
     groups = []
     for kid in sorted(packs, key=lambda k: (k != base, k)):
-        body = kernel_teaching(packs[kid], entries, "every_turn", layout, held.get(kid))
+        body = kernel_teaching(packs[kid], entries, "every_turn", layout, held.get(kid), True)
         if body:
             groups.append(f"{kid}\n" + "\n".join(body))
     text = ""
     if groups:
-        text = ("Approved kernel teaching, every kernel: what each formula, knowledge file and "
+        text = ("Approved kernel teaching, every kernel (a formula, another knowledge file or a worked "
+                "case opens whole with catalogue_lookup, by its id in the table): what each knowledge file and "
                 "skill is for, what it must not be confused with, when it is not for the job, what "
                 "feeds it and what it feeds, its steps, when it is done, what it refuses and a worked "
                 "example whose figures are example figures, not this project's; then worked chains, formula "
                 "steps run in this order, each linked input taking the earlier step's output, the "
                 "figures being what the formulas give for the example inputs, not this project's; then "
-                "the kernel's craft (worked cases, tricks, rules of thumb, notes), whose figures are "
+                "the kernel's craft (tricks, rules of thumb, notes), whose figures are "
                 "example figures, not this project's.\n\n"
                 + "\n\n".join(groups))
     return text

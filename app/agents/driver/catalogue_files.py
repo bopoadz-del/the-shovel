@@ -526,16 +526,22 @@ def teaching_text(doc: Dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+#: The kinds whose hints a turn does not carry: they are listed in the table of
+#: contents and open whole when looked up.
+OPENED_ON_LOOKUP = ("formula", "knowledge")
+
+
 def teaching_block(files: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The text every turn carries for the catalogue files whose hints are
-    switched on (``hints.approved``): each file's ``teaching_text``, grouped
+    switched on (``hints.approved``) and whose kind is not one of
+    ``OPENED_ON_LOOKUP``: each file's ``teaching_text``, grouped
     by kind, in id order, the same on every turn. "" when none is switched
     on."""
     files = load() if files is None else files
     groups: Dict[str, List[str]] = {}
     for entry_id in sorted(files):
         doc = files[entry_id]
-        if doc["hints"].get("approved"):
+        if doc["hints"].get("approved") and doc["kind"] not in OPENED_ON_LOOKUP:
             groups.setdefault(doc["kind"], []).append(teaching_text(doc))
     if not groups:
         return ""
