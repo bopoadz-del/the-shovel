@@ -57,7 +57,7 @@ from app.document_engine.reasoner import DocumentReasoner
 from app.infra.monitoring import MonitoringBlock
 from app.schemas.project_session import ProjectSession
 from app.schemas.schedule import ScheduleScope
-from tests.conftest import requires_construction_kit
+from tests.conftest import construction_kit_markers, requires_construction_kit
 
 MM, M, KM, YARDS, DECIMETRES, NO_UNIT = 4, 6, 7, 10, 14, 0
 US_SURVEY_FEET, MILS = 21, 9
@@ -1125,18 +1125,18 @@ def test_no_part_of_a_drawings_result_holds_a_quantity_nobody_gave(tmp_path, tex
     assert "Not in that carbon: steel" in DataTransformer()._construction_to_text(r)["text"]
 
 
-@pytest.mark.parametrize("from_file", [True, False])
-@pytest.mark.parametrize("text, given_m3", _NOTES)
-@requires_construction_kit
-def test_auto_pipeline_prices_a_drawing_on_the_given_quantities_only(tmp_path, text, given_m3, from_file):
+def _piped(tmp_path, text, from_file, **params):
+    """A drawing through the pipeline, and its panels by kind."""
     source = ({"file_path": _drawing_pdf(tmp_path / "s.pdf", text)} if from_file
               else {"extracted_text": "DRAWING S-1\n" + text})
+    r = asyncio.run(ConstructionContainer().auto_pipeline(source, params))
+    return r, {p["type"]: p for p in r["panels"]}
 
-    def run(**params):
-        r = asyncio.run(ConstructionContainer().auto_pipeline(source, params))
-        return r, {p["type"]: p for p in r["panels"]}
 
-    r, panels = run()
+@pytest.mark.parametrize("from_file", [True, False])
+@pytest.mark.parametrize("text", [text for text, _ in _NOTES])
+def test_auto_pipeline_prices_nothing_it_read_off_a_drawing(tmp_path, text, from_file):
+    r, panels = _piped(tmp_path, text, from_file)
     assert r["doc_type"] == "drawing" and "quantities" not in panels and "procurement" not in panels
     cost = panels["cost_estimate"]
     assert cost["data"] == {} and cost["line_items"] == [] and "read_from" in cost["error_message"]
@@ -1146,6 +1146,15 @@ def test_auto_pipeline_prices_a_drawing_on_the_given_quantities_only(tmp_path, t
     assert "cost" not in r["domain_status"]          # an input not given yet is no fault of the project's cost
     assert "No cost estimate" in r["chat_context"] and "Total cost" not in r["chat_context"]
     assert _all_figures(r["raw_doc_result"]["quantities"]) == set()
+
+
+@pytest.mark.parametrize("from_file", [True, False])
+@pytest.mark.parametrize("text, given_m3", _NOTES)
+@requires_construction_kit
+def test_auto_pipeline_prices_a_drawing_on_the_given_quantities_only(tmp_path, text, given_m3, from_file):
+    def run(**params):
+        return _piped(tmp_path, text, from_file, **params)
+
     # given_m3 x 130, at the rates given
     rows = [_given("concrete", given_m3, "m3")]
     r, panels = run(quantities=rows, rates=_RATES)
@@ -1164,13 +1173,14 @@ def test_auto_pipeline_prices_a_drawing_on_the_given_quantities_only(tmp_path, t
                                        ("12 250 000", True)])
 def test_the_end_of_a_longer_figure_is_not_a_figure(text, cut):
     match = re.search(r"\b(\d+) m3", text + " m3")
-    read = construction_documents._figure_as_it_stands(text + " m3", match)
+    read = construction_documents._figure_as_it_stands(text + " m3", match, None)
     assert (read["value"] is None) is cut and ("note" in read) is cut
     assert read["raw"] == (text + " m3" if cut else match.group(0))
 
 
 @pytest.mark.parametrize("text, values, raws", [
-    ("LEVEL 3 450 m2 LEVEL 4 420 m2", [None, None], ["3 450 m2", "4 420 m2"]), ("FLOOR AREA 1,250 m2", [1250.0], ["1,250 m2"]),
+    ("LEVEL 3 450 m2 LEVEL 4 420 m2", [None, None], ["3 450 m2", "4 420 m2"]), ("FLOOR AREA 1,250 m2", [None], ["1,250 m2"]),
+    ("FLOOR AREA 1,250 m2 RAFT 96.5 m3", [1250.0, 96.5], ["1,250 m2", "96.5 m3"]), ("FLOOR AREA 2,480 m2 RAFT 36,5 m3", [2.48, 36.5], ["2,480 m2", "36,5 m3"]),
     ("GRID 4 350 m3 CONCRETE", [None], ["4 350 m3"]), ("RAFT 96 m3", [96.0], ["96 m3"]),
     ("RAFT 36,5 m3", [36.5], ["36,5 m3"])])
 def test_an_area_or_volume_that_reads_two_ways_is_listed_with_no_value(text, values, raws):
@@ -1197,7 +1207,6 @@ def test_quantities_given_with_a_drawing_are_handed_on(m3, slab):
 
 
 @pytest.mark.parametrize("rows, kept", [([{"value": 4, "raw": "4 m3"}, {"value": 5}], [5]), ([{"value": 6, "raw": "6 m2"}], [])])
-@requires_construction_kit
 def test_measurements_read_from_words_are_set_apart(rows, kept):
     used, left_out = stated_quantities.not_from_words(rows)
     assert [m["value"] for m in used] == kept and left_out == {"read_but_not_used": rows[:1]}
@@ -1206,11 +1215,17 @@ def test_measurements_read_from_words_are_set_apart(rows, kept):
     container = ConstructionContainer()
     got = asyncio.run(container.extract_quantities(mixed, {}))
     assert got["quantities"]["concrete_volume_m3"] == 9 and got["read_but_not_used"] == rows[:1]
-    priced = asyncio.run(container.estimate_costs(mixed, {}))
-    assert priced["read_but_not_used"] == rows[:1] and priced["line_items"][0]["quantity"] == 9
     # with nothing given at all, each says so in its own words
     assert "No measurements found" in asyncio.run(container.extract_quantities({}, {}))["error"]
     assert "file_path or extracted_text" in asyncio.run(container.auto_pipeline({}, {}))["error"]
+
+
+@pytest.mark.parametrize("rows, kept", [([{"value": 4, "raw": "4 m3"}, {"value": 5}], [5]), ([{"value": 6, "raw": "6 m2"}], [])])
+@requires_construction_kit
+def test_an_estimate_leaves_out_measurements_read_from_words(rows, kept):
+    mixed = {"measurements": [*rows, {"type": "volume", "value": 9}]}        # 9 m3 is the caller's own
+    priced = asyncio.run(ConstructionContainer().estimate_costs(mixed, {}))
+    assert priced["read_but_not_used"] == rows[:1] and priced["line_items"][0]["quantity"] == 9
 
 
 @pytest.mark.parametrize("params, quantities, needs", [
@@ -1308,8 +1323,9 @@ def test_a_risk_panel_keeps_its_reading(panels, status, high_risk):
 # ── L2-067, L2-066: one table of tools, one table of what a step runs ───────
 
 
-@pytest.mark.parametrize("domain", list(cross_domain_reasoner._DOMAIN_TOOLS))
-@requires_construction_kit
+# The cost tools hold the bill block, which is the kit's own.
+@pytest.mark.parametrize("domain", [pytest.param(d, marks=construction_kit_markers) if d == "cost" else d
+                                    for d in cross_domain_reasoner._DOMAIN_TOOLS])
 def test_every_suggested_tool_is_one_the_platform_runs(domain):
     actions = asyncio.run(ConstructionContainer().route("__list__", None, {}))["known_actions"]
     runs = set(actions) | set(BLOCK_REGISTRY) | {"search_project_documents"}

@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from app.lib.boq_units import canon_unit, in_one_unit, is_unit, plain_name, split_unit_suffix
-from app.lib.written_number import lone_point_reading, point_use, read_number, scale_reading, unit_written
+from app.lib.written_number import THE_CALL, lone_point_reading, point_use, read_number, scale_reading, scaled, unit_written
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import (_parse_money_str, _safe_float, _quantity_points, _safe_iso_date, _stated_quantity, as_rows,
@@ -121,7 +121,7 @@ def _parse_vo_priced_lines(text: str, unread: Optional[List[Dict[str, Any]]] = N
         return lines
     seen: set[tuple] = set()
     found = list(_VO_LINE_RE.finditer(text))
-    point_groups = point_use(m.group(g) for m in found for g in ("qty1", "qty2", "rate"))
+    point_groups = point_use((m.group(g) for m in found for g in ("qty1", "qty2", "rate")), given_in_the_call=True)
     for m in found:
         kind = m.group("kind").upper()
         if kind in {"OMISSION", "DELETE", "DEDUCT"}:
@@ -181,8 +181,8 @@ _VO_NO_COST = "it holds no amount, and no quantity and rate"
 
 def _vo_reading_notes(cells: List[Tuple[str, Any]]) -> Dict[str, Any]:
     """What a variation says of the figures that were read by a choice: a lone
-    point, and a letter K, M or B after an amount or a rate."""
-    point_groups = point_use(value for _, value in cells)
+    mark, and a letter K, M or B after an amount or a rate."""
+    point_groups = point_use((value for _, value in cells), given_in_the_call=True)
     points, said = lone_point_reading(cells, point_groups)
     notes = [said] + [scale_reading(name, value, point_groups=point_groups, amount=name.endswith("amount"))
                       for name, value in cells]
@@ -190,13 +190,13 @@ def _vo_reading_notes(cells: List[Tuple[str, Any]]) -> Dict[str, Any]:
     return {**({"reading_notes": notes} if notes else {}), **({"lone_point_cells": points} if points else {})}
 
 
-def _vo_line_amount(line: Any, point_groups: Optional[bool] = None) -> Optional[float]:
+def _vo_line_amount(line: Any, point_groups: Optional[bool] = THE_CALL) -> Optional[float]:
     """The signed cost of a supplied variation line, None when it has none
     (see _vo_line_read)."""
     return _vo_line_read(line, point_groups)["amount"]
 
 
-def _vo_line_read(line: Any, point_groups: Optional[bool] = None) -> Dict[str, Any]:
+def _vo_line_read(line: Any, point_groups: Optional[bool] = THE_CALL) -> Dict[str, Any]:
     """A supplied variation line with its signed ``amount``; when that is None,
     ``why`` names the figure that could not be read or the units that differ.
 
@@ -240,6 +240,14 @@ def _vo_line_read(line: Any, point_groups: Optional[bool] = None) -> Dict[str, A
     return {**line, "amount": None, "why": "; ".join(unread) or _VO_NO_COST}
 
 
+def _vo_figures(lines: List[Any]) -> Tuple[List[Tuple[str, Any]], Optional[bool]]:
+    """The figures of a variation's lines, each with its name, and how they use
+    the point."""
+    cells = [(f"{line.get('description') or f'line {n}'} {key}", line.get(key))
+             for n, line in enumerate(lines, 1) if isinstance(line, dict) for key in _VO_FIGURES]
+    return cells, point_use((value for _, value in cells), given_in_the_call=True)
+
+
 def _variation_has_draft_facts(vo_data: Any, text: str) -> bool:
     """True when there is a works description and a positive cost.
 
@@ -249,9 +257,9 @@ def _variation_has_draft_facts(vo_data: Any, text: str) -> bool:
     data = vo_data if isinstance(vo_data, dict) else {}
     # Pre-supplied priced lines (e.g. built from a top-level `amount`, or a line
     # given as quantity x rate with no amount) are draft facts in their own right.
-    if isinstance(data.get("lines"), list) and any(
-        _vo_line_amount(l) for l in data["lines"] if isinstance(l, dict)
-    ):
+    lines = data["lines"] if isinstance(data.get("lines"), list) else []
+    point_groups = _vo_figures(lines)[1]
+    if any(_vo_line_amount(l, point_groups) for l in lines if isinstance(l, dict)):
         return True
     desc = str(data.get("description") or "").strip()
     joined = " ".join(x for x in (desc, text) if x)
@@ -318,7 +326,7 @@ def _cashflow_figures_from_message(text: str) -> Dict[str, float]:
     if len(amounts) == 1:
         base = _parse_money_str(amounts[0][0])
         if base:
-            out["contract_value"] = base * _MONEY_SUFFIX.get(amounts[0][1], 1)
+            out["contract_value"] = scaled(base, _MONEY_SUFFIX.get(amounts[0][1], 1))
     d = re.search(r"\b([0-9]{1,3})\s*[- ]\s*month", t)
     if d:
         out["duration_months"] = float(d.group(1))
@@ -363,7 +371,7 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
         suffix = ""
         if m.lastindex and m.lastindex >= 2:
             suffix = (m.group(2) or "").lower()
-        return base * _MONEY_SUFFIX.get(suffix, 1)
+        return scaled(base, _MONEY_SUFFIX.get(suffix, 1))
 
     def _percent(pattern: str) -> Optional[float]:
         m = re.search(pattern, t)
@@ -496,7 +504,8 @@ _BEFORE_NEED = {"approval_days": "approval of the submittal", "factory_test_days
 
 def _stated_number(value: Any) -> Optional[float]:
     """A figure as given, or written as text with or without its percent sign
-    or thousands commas ("15", "8%", "1,200"); None when it is not a number."""
+    or thousands commas ("15", "8,5%", "1,200.00"); None when it is not a number,
+    or is one the call's figures do not decide ("1,250" alone)."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
@@ -2113,7 +2122,7 @@ class ConstructionBoqMixin:
             given_lines = vo_data["lines"] if isinstance(vo_data.get("lines"), list) else []
             _parse_vo_priced_lines(" ".join(str(x) for x in (vo_data.get("description"), ask_text) if x), unpriced)
             unpriced += [{"line": vo_line_text(l), "why": read["why"]} for l in given_lines if isinstance(l, dict)
-                         for read in [_vo_line_read(l)] if read.get("why", _VO_NO_COST) != _VO_NO_COST]
+                         for read in [_vo_line_read(l, _vo_figures(given_lines)[1])] if read.get("why", _VO_NO_COST) != _VO_NO_COST]
             return {
                 "status": "error",
                 "action": "variation_order_manager",
@@ -2126,10 +2135,7 @@ class ConstructionBoqMixin:
 
         priced_lines = list(vo_data.get("lines") or []) if isinstance(vo_data.get("lines"), list) else []
         lines_not_priced: List[Any] = []
-        cells: List[Tuple[str, Any]] = [
-            (f"{line.get('description') or f'line {n}'} {key}", line.get(key))
-            for n, line in enumerate(priced_lines, 1) if isinstance(line, dict) for key in _VO_FIGURES]
-        point_groups = point_use(value for _, value in cells)
+        cells, point_groups = _vo_figures(priced_lines)
         if isinstance(top_amount, str):
             cells.append(("amount", top_amount))
         if not priced_lines:
@@ -2670,7 +2676,8 @@ class ConstructionBoqMixin:
             carbon_data = await self.carbon_footprint_calculator({"quantities": quantities}, {})
             if carbon_data.get("status") == "success":
                 carbon = (carbon_data.get("total_embodied_carbon_kg") or 0) / 1000
-        value = sum(_safe_float(i.get("total_cost", 0)) for i in boq) if boq else 0
+        costs = [_stated_number(i.get("total_cost") or 0) for i in boq]
+        value = 0 if None in costs else sum(costs)  # a share of a sum with an unread cost in it is not worked
         # Energy / water / waste / diversion / recycled / local all need measured
         # project environmental data. Read what was supplied; invent nothing.
         return {

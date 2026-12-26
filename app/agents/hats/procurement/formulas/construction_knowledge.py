@@ -23,7 +23,7 @@ def _score_number(value: object) -> Optional[float]:
     if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, str):
-        return read_number(value, point_groups=False)
+        return read_number(value)
     return None
 
 

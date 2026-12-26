@@ -654,7 +654,7 @@ def test_unit_class_reads_any_spelling(unit, kind):
 # ---- one reader for written figures -----------------------------------------
 
 _WRITTEN = [
-    ("1,234.50", 1234.5), ("1.250,00", 1250.0), ("2,5", 2.5), ("0,125", 0.125), ("1,234", 1234.0),
+    ("1,234.50", 1234.5), ("1.250,00", 1250.0), ("2,5", 2.5), ("0,125", 0.125), ("8,5", 8.5), ("12,75", 12.75), ("48.300,25", 48300.25), ("48,300.25", 48300.25),
     ("12,34,567.00", 1234567.0), ("1000,000.50", 1000000.5), ("1.234.567", 1234567.0), ("1234.375", 1234.375),
     ("(1,200.00)", -1200.0), ("-3,5", -3.5), ("1 200", 1200.0), ("AED 1,200.00", 1200.0),
     ("1,200.00 SAR", 1200.0), ("$ 75.25", 75.25), ("1.5e3", 1500.0), (" 40 ", 40.0), (7, 7.0),
@@ -708,12 +708,12 @@ def test_a_percentage_reads_as_its_figure(text, number):
 
 
 @pytest.mark.parametrize("text, number, unit", [
-    ("2,5 m", 2.5, "m"), ("1,500 per m", 1500, "m"), ("1.250,00 kg", 1250.0, "kg"), ("40", 40, None)])
+    ("2,5 m", 2.5, "m"), ("1,500.00 per m", 1500, "m"), ("1,500 per m", None, None), ("1.250,00 kg", 1250.0, "kg"), ("40", 40, None)])
 def test_a_measure_keeps_its_number_and_unit(text, number, unit):
     assert procurement._coerce_measure(text) == (number, unit)
 
 
-@pytest.mark.parametrize("cell, number", [("40 m2", 40.0), ("2,5 m3", 2.5), ("1,200 nos.", 1200.0)])
+@pytest.mark.parametrize("cell, number", [("40 m2", 40.0), ("2,5 m3", 2.5), ("1,200.0 nos.", 1200.0), ("1,200 nos.", None)])
 def test_a_unit_after_a_quantity_is_not_part_of_it(cell, number):
     assert boq_pricing._num(cell) == number
 
@@ -982,14 +982,19 @@ def test_a_value_that_is_a_number_is_never_read_as_grouped_text(value):
 
 
 @pytest.mark.parametrize("text, two, number", [
-    ("1.250", True, 1.25), ("SAR 500.000", True, 500.0), ("(12.375)", True, -12.375), ("0.250", False, 0.25),
+    ("1.250", True, None), ("SAR 500.000", True, None), ("(12.375)", True, None), ("1,250", True, None),
+    ("SAR 48,300", True, None), ("0.250", False, 0.25), ("1,234,567", False, 1234567.0),
     ("1250.000", False, 1250.0), ("12.5", False, 12.5), ("1.250,00", False, 1250.0)])
 def test_reads_two_ways(text, two, number):
     assert written_number.reads_two_ways(text) is two
     for read in (written_number.read_number, helpers._parse_money_str, boq_validation._to_float, boq_pricing._num,
-                 helpers._safe_float, boq_processor._to_float, procurement._coerce_boq_number,
-                 construction_boq._stated_number):
+                 lambda t: helpers._safe_float(t, None), procurement._coerce_boq_number, construction_boq._stated_number):
         assert read(text) == number
+    if two:
+        with pytest.raises(ValueError):
+            boq_processor._to_float(text)
+    else:
+        assert boq_processor._to_float(text) == number
 
 
 @pytest.mark.parametrize("text, figure", [
@@ -999,12 +1004,13 @@ def test_one_figure(text, figure):
 
 
 @pytest.mark.parametrize("values, groups, said", [
-    (["12.375", "3,500", None], None, "the decimal mark. Rebar 12.375"), (["1.250 m3", "2,5"], True, "groups thousands")])
+    (["12.375", "3,500", None], False, "the decimal mark, as the other figures given show. Rebar 12.375"),
+    (["1.250 m3", "2,5"], True, "groups thousands"), (["12.375", "2"], None, "not read, because nothing else given shows")])
 def test_lone_point_reading_names_each_figure_and_the_reading(values, groups, said):
     cells = [(f"Rebar {v}", v) for v in values]
     found, note = written_number.lone_point_reading(cells, groups)
     assert [f["as_written"] for f in found] == [values[0]]
-    assert found[0]["read_as"] == (1250.0 if groups else 12.375)
+    assert found[0]["read_as"] == {True: 1250.0, False: 12.375, None: None}[groups]
     assert note.startswith("1 figure written with one point")
     assert said in note
     assert written_number.lone_point_reading([("a", "12.5"), ("b", 3.125)], groups) == ([], "")
@@ -1030,8 +1036,8 @@ def test_bare_takes_marks_and_sign_off(text, bare, negative):
 
 
 @pytest.mark.parametrize("text, number", [
-    ("1,200 AED/m3", 1200.0), ("SAR 1,200.00 per m3", 1200.0), ("45.00/m2", 45.0), ("AED1,250.50/nr", 1250.5),
-    ("(8,450.50)", -8450.5), ("(8,450.50) credit", -8450.5), ("less (1,200.00) AED/m2", -1200.0), ("1,200/-", 1200.0), ("Rs500", 500.0), ("Rs.500.50", 500.5), ("2.5 million", 2.5e6),
+    ("1,200 AED/m3", None), ("1,200.00 AED/m3", 1200.0), ("SAR 1,200.00 per m3", 1200.0), ("45.00/m2", 45.0), ("AED1,250.50/nr", 1250.5),
+    ("(8,450.50)", -8450.5), ("(8,450.50) credit", -8450.5), ("less (1,200.00) AED/m2", -1200.0), ("1,200/-", None), ("1,200.00/-", 1200.0), ("Rs500", 500.0), ("Rs.500.50", 500.5), ("2.5 million", 2.5e6),
     ("USD 1.2M", 1.2), ("40 cu m", 40.0), ("40 sq m", 40.0), ("15 lin m", 15.0), ("3 lump sum", 3.0),
     ("approx 40", 40.0), ("Qty 40", 40.0), ("-500 AED/m3", -500.0), ("40 m2 (approx)", 40.0), (12.5, 12.5)])
 def test_the_one_figure_in_words_is_read(text, number):
@@ -1076,7 +1082,7 @@ def test_figure_among_words(text, held):
 
 
 @pytest.mark.parametrize("given, read, unit", [
-    ({"quantity": "2,5"}, 2.5, ""), ("40 cu m", 40.0, "cu m"), ("1.250", 1.25, ""), (0, 0.0, ""), (None, None, ""),
+    ({"quantity": "2,5"}, 2.5, ""), ("40 cu m", 40.0, "cu m"), ("1.250", None, ""), ("1.25", 1.25, ""), (0, 0.0, ""), (None, None, ""),
     ({"unit": "m3"}, None, "m3"), ("as drawn", None, ""), ({"quantity": "5 t", "unit": "kg"}, 5000.0, "kg"),
     ({"quantity": "40 m2", "unit": "m3"}, None, "m3")])
 def test_stated_quantity(given, read, unit):
@@ -1086,7 +1092,7 @@ def test_stated_quantity(given, read, unit):
     if not isinstance(given, dict) and read is not None and not unit:
         assert helpers._stated_quantity(given, None, "kg")[1] == "kg"
     if isinstance(given, str) and written_number.reads_two_ways(given):
-        assert helpers._stated_quantity(given, True)[0] == read * 1000
+        assert (helpers._stated_quantity(given, True)[0], helpers._stated_quantity(given, False)[0]) == (1250.0, 1.25)
 
 
 @pytest.mark.parametrize("quantities, groups, names", [
@@ -1098,7 +1104,7 @@ def test_quantity_points(quantities, groups, names):
 
 
 @pytest.mark.parametrize("quantities, total, said", [
-    ({"rebar_t": "12.375", "paint_m2": 1}, 12387.0, "rebar_t quantity '12.375' is 12.375"),
+    ({"rebar_t": "12.375", "paint_m2": "1.0"}, 12387.0, "rebar_t quantity '12.375' is 12.375"),
     ({"rebar_kg": "1.250", "paint_m2": "2,5"}, 1280.0, "rebar_kg quantity '1.250' is 1250")])
 def test_an_estimate_reads_a_lone_point_and_says_how(quantities, total, said):
     out = _estimate(quantities)
@@ -1133,7 +1139,7 @@ def test_carbon_names_a_quantity_it_cannot_read(read, kg, unread):
 
 
 @pytest.mark.parametrize("quantities, kg, said", [
-    ({"rebar_t": "12.375"}, 23512.5, "rebar_t quantity '12.375' is 12.375"),
+    ({"rebar_t": "12.375", "steel_kg": "0.0"}, 23512.5, "rebar_t quantity '12.375' is 12.375"),
     ({"rebar_kg": "1.250", "steel_kg": "2.500,00"}, 8125.0, "rebar_kg quantity '1.250' is 1250")])
 def test_carbon_says_how_it_read_a_lone_point(quantities, kg, said):
     out = asyncio.run(_container().carbon_footprint_calculator({"quantities": quantities}, {}))
@@ -1176,7 +1182,7 @@ def test_a_credit_is_taken_off(amount, kind, net):
     assert (out["lines"][0]["kind"], out["net"]) == (kind, net)
 
 
-@pytest.mark.parametrize("quantity, rate, net", [("10", "1,200 AED/m3", 12000.0), ("2,5 m2", "45.00/m2", 112.5), ("10", "SAR 45 M", 450.0)])
+@pytest.mark.parametrize("quantity, rate, net", [("10", "1,200.00 AED/m3", 12000.0), ("2,5 m2", "45.00/m2", 112.5), ("10", "SAR 45 M", 450.0)])
 def test_a_variation_rate_with_a_unit_keeps_its_size(quantity, rate, net):
     lines = [{"description": "Walls", "quantity": quantity, "rate": rate},
              {"description": "Kerbs", "quantity": "12-14", "rate": "3"}]
@@ -1188,7 +1194,7 @@ def test_a_variation_rate_with_a_unit_keeps_its_size(quantity, rate, net):
 
 
 @pytest.mark.parametrize("lines, net, said", [
-    ([{"description": "Bars", "quantity": "12.375", "rate": "100"}], 1237.5, "Bars quantity '12.375' is 12.375"),
+    ([{"description": "Bars", "quantity": "12.375", "rate": "100.00"}], 1237.5, "Bars quantity '12.375' is 12.375"),
     ([{"description": "Bars", "quantity": "1.250", "rate": "2,5"}], 3125.0, "Bars quantity '1.250' is 1250"),
     ([{"description": "Lifts", "amount": "USD 1.2M"}], 1.2e6, "'USD 1.2M' is read as 1200000: with M as its scale")])
 def test_a_variation_says_how_it_read_its_figures(lines, net, said):
@@ -1198,7 +1204,7 @@ def test_a_variation_says_how_it_read_its_figures(lines, net, said):
     assert construction_boq._vo_reading_notes([("a quantity", "4"), ("a rate", 5)]) == {}
 
 
-@pytest.mark.parametrize("amount, net, said", [("SAR 500.000", 500.0, "is 500"), ("USD 2.5M", 2.5e6, "is read as 2500000")])
+@pytest.mark.parametrize("amount, net, said", [("USD 2.5M", 2.5e6, "is read as 2500000"), ("USD 4.1M", 4.1e6, "is read as 4100000")])
 def test_a_variation_amount_says_how_it_was_read(amount, net, said):
     out = _variation(description="Paving", amount=amount)
     assert out["net"] == net
@@ -1219,7 +1225,7 @@ def test_an_unread_amount_is_asked_for(amount):
     assert repr(amount) in out["error"]
 
 
-@pytest.mark.parametrize("rate, priced, left", [("1.2.3", 0, 1), ("180", 1, 0), ("12.375", 1, 0)])
+@pytest.mark.parametrize("rate, priced, left", [("1.2.3", 0, 1), ("180", 1, 0), ("12.37", 1, 0), ("12.375", 0, 1)])
 def test_an_asked_line_that_cannot_be_read_is_kept_as_written(rate, priced, left):
     unread, cells = [], []
     lines = construction_boq._parse_vo_priced_lines(f"ADD: cable 20 m @ AED {rate}/m", unread, cells)
@@ -1293,10 +1299,10 @@ def test_a_bill_with_no_rate_column_says_so(headers, warned):
 
 
 @pytest.mark.parametrize("rows, quantities, total, said", [
-    (["Rebar T12,t,12.375,3500", "Rebar T16,t,8.125,3500"], [12.375, 8.125], 71750.0,
+    (["Rebar T12,t,12.375,3500.00", "Rebar T16,t,8.125,3500.00"], [12.375, 8.125], 71750.0,
      ["2 figures", "decimal mark", "Rebar T12 quantity '12.375' is 12.375", "Rebar T16 quantity '8.125' is 8.125"]),
     (["Walls,m3,1.250,31.50", "Slab,m3,3,2"], [1.25, 3.0], 45.38, ["1 figure", "Walls quantity '1.250' is 1.25"]),
-    (["Rebar,t,12.375,\"3,500\""], [12.375], 43312.5, ["decimal mark"]),
+    (["Rebar,t,12.375,\"3,500.00\""], [12.375], 43312.5, ["decimal mark"]),
     (["Walls,m3,1.250,\"2,5\""], [1250.0], 3125.0, ["groups thousands", "'1.250' is 1250"]),
     (["Walls,m3,1.250,\"1.250,00\""], [1250.0], 1562500.0, ["groups thousands"])])
 def test_a_lone_point_in_a_bill_is_read_and_named_once(tmp_path, rows, quantities, total, said):
@@ -1435,7 +1441,7 @@ def test_money_per_a_unit_is_a_rate(header):
 
 
 @pytest.mark.parametrize("rows, said, total", [
-    ([{"description": "Bars", "qty": "12.375", "unit": "t", "rate": "100"}], "Bars qty '12.375' is 12.375", 1237.5),
+    ([{"description": "Bars", "qty": "12.375", "unit": "t", "rate": "100.00"}], "Bars qty '12.375' is 12.375", 1237.5),
     ([{"description": "Bars", "qty": "1.250", "unit": "kg", "rate": "2,5"}], "Bars qty '1.250' is 1250", 3125.0)])
 def test_a_procurement_list_says_how_it_read_its_figures(rows, said, total):
     assert [name for name, _ in procurement._figure_cells(rows[0])] == ["Bars qty", "Bars rate"]
@@ -1449,7 +1455,7 @@ def test_a_procurement_list_says_how_it_read_its_figures(rows, said, total):
     assert (read[1], bool(note)) == ("a note", True)
 
 
-@pytest.mark.parametrize("quantities, read", [({"bars": "12.375"}, 12.375), ({"bars": "1.250", "paint": "2,5"}, 1250)])
+@pytest.mark.parametrize("quantities, read", [({"bars": "12.375", "paint": "2.5"}, 12.375), ({"bars": "1.250", "paint": "2,5"}, 1250), ({"bars": "1,250"}, "not given")])
 def test_a_procurement_list_from_quantities_says_how_it_read_them(quantities, read):
     out = asyncio.run(_container().procurement_list_generator({"quantities": quantities}, {}))
     assert [i["quantity"] for i in out["procurement_list"] if i["item"] == "bars"] == [read]
@@ -1507,13 +1513,13 @@ def test_pricing_bill_lines_names_each_unread_quantity(quantities, unread, total
 
 
 @pytest.mark.parametrize("quantity, unit, total, said", [
-    ("12.375", "m3", 383.62, "quantity '12.375' is 12.375"), (40, "", 0.0, "1 line(s) state no unit and are not priced")])
+    ("12.38", "m3", 383.78, None), ("12.375", "m3", 0.0, "quantity '12.375' is 12.375 or 12375"), (40, "", 0.0, "1 line(s) state no unit and are not priced")])
 def test_pricing_bill_lines_says_what_it_read_and_what_it_left(quantity, unit, total, said):
     out = asyncio.run(_container().benchmark_lookup({}, {
         "line_items": [{"description": "Excavation", "unit": unit, "quantity": quantity}],
         "asset_type": "Buildings/Towers", "currency": "AED"}))
     assert out["summary"]["grand_total"] == total
-    assert [w for w in out["warnings"] if said in w]
+    assert said is None or [w for w in out["warnings"] if said in w]
 
 
 @pytest.mark.parametrize("parsed, no_quantity, no_unit, said", [
@@ -1749,13 +1755,13 @@ def test_one_near_group_shows_its_rates_unconfirmed(text, group):
 
 # ---- the same comma in a score, a measurement and a quantity in a text --------
 
-@pytest.mark.parametrize("cell, read", [("82,5", 82.5), ("7,25", 7.25), ("1,200", 1200.0), ("90", 90.0), (True, None),
+@pytest.mark.parametrize("cell, read", [("82,5", 82.5), ("7,25", 7.25), ("1,200", None), ("1,200.0", 1200.0), ("90", 90.0), (True, None),
                                         (None, None), ("good", None)])
 def test_a_score_keeps_its_decimal_comma(cell, read):
     assert tender_formulas._score_number(cell) == read
 
 
-@pytest.mark.parametrize("cell, mm", [("2,5", 2.5), ("1,200", 1200.0), ({"value": "0,75", "unit": "m"}, 750.0)])
+@pytest.mark.parametrize("cell, mm", [("2,5", 2.5), ("1,200.0", 1200.0), ({"value": "0,75", "unit": "m"}, 750.0)])
 def test_a_measurement_keeps_its_decimal_comma(cell, mm):
     assert [m["mm"] for m in construction_documents._measurements(cell)] == [mm]
     assert construction_documents._measurements(["as shown", {"value": "3", "unit": "furlong"}]) == []
@@ -1805,7 +1811,7 @@ def test_a_row_named_only_after_the_object_word_is_found(name, unit, base):
     assert _lookup(item=name, unit=unit)["rates"]["base"] == base
 
 
-@pytest.mark.parametrize("value, read", [(True, None), (None, None), ("8%", 8), ("1,200", 1200)])
+@pytest.mark.parametrize("value, read", [(True, None), (None, None), ("8%", 8), ("8,5%", 8.5), ("1,200.00", 1200), ("1,200", None)])
 def test_stated_number(value, read):
     number = construction_boq._stated_number(value)
     assert (number, type(number)) == (read, type(read))
@@ -1819,11 +1825,11 @@ def test_an_estimate_from_measurements_keeps_its_units(volume, total):
 
 
 @pytest.mark.parametrize("row, quantity, unit", [
-    ({"item": "Kerb", "qty": "40 m"}, 40, "m"), ({"item": "Bars", "qty": "12.375 t", "unit": ""}, 12.375, "t"),
+    ({"item": "Kerb", "qty": "40 m"}, 40, "m"), ({"item": "Bars", "qty": "12.37 t", "unit": ""}, 12.37, "t"),
     ({"item": "Kerb", "qty": "40 m", "unit": "nr"}, None, "nr"), ({"item": "Kerb", "qty": "40"}, 40, None),
     ({"item": "Panels", "qty": "40 panels", "unit": "nr"}, 40, "nr"), ({"item": "Slab", "qty": "40 cu m"}, 40, "cu m"),
     ({"item": "Bars", "qty": "5 t", "unit": "kg"}, 5000, "kg"), ({"item": "Bars", "qty": "5 t", "rate": "3.5 per kg"}, 5000, "kg"),
-    ({"item": "Bars", "qty": 5000, "unit": "kg", "rate": "3,500 per t"}, 5, "t")])
+    ({"item": "Bars", "qty": 5000, "unit": "kg", "rate": "3,500.00 per t"}, 5, "t")])
 def test_a_unit_written_with_the_quantity_is_the_unit_of_a_blank_one(row, quantity, unit):
     (read,), _ = procurement.normalise_boq_rows([row])
     assert (read["quantity"], read.get("unit") or None) == (quantity, unit)
@@ -1930,7 +1936,7 @@ def test_a_later_table_of_totals_or_of_other_things_is_named_not_added(monkeypat
     (_HELD, [["5", "Doors", "nr", "10", "30", "300"]], 1350.0),
     (_HELD, [["1", "Kerb", "m", "10", "7", "70"], ["2", "Pipe", "m", "10", "8", "80"]], 1200.0),
     (_HELD, [["1", "Lorry", "trip", "40", "25", "1,000"], ["2", "Works", "wk", "2", "50", "100"]], 2150.0),
-    (_HELD, [["5", "Bars", "kg", "5 t", "2", "10,000"]], 11050.0),
+    (_HELD, [["5", "Bars", "kg", "5 t", "2", "10,000.00"]], 11050.0),
     ([["", *r[1:]] for r in _HELD], [["", "Excavation", "m3", "10", "10", "100"]], 1150.0),
     ([[*r[:4], "", ""] for r in _HELD], [["5", "Doors", "nr", "10", "", ""]], 0.0),
     ([["", *r[1:4], "", ""] for r in _HELD], [["", "Doors", "nr", "10", "", ""]], 0.0)])
@@ -2013,7 +2019,7 @@ def test_an_estimate_reads_the_unit_written_with_the_quantity(quantities, total,
 
 
 @pytest.mark.parametrize("description, quantity, unit, qty, total", [
-    ("Rebar", "12,000 kg", "t", 12.0, 39888.0), ("Rebar", "5 t", "", 5.0, 16620.0), ("Excavation", "40 cu yd", "m3", 30.5821943194, 948.05),
+    ("Rebar", "12,000.0 kg", "t", 12.0, 39888.0), ("Rebar", "5 t", "", 5.0, 16620.0), ("Excavation", "40 cu yd", "m3", 30.5821943194, 948.05),
     ("Excavation", "40 m2", "m3", None, 0.0)])
 def test_the_rate_card_prices_a_quantity_in_the_lines_unit(description, quantity, unit, qty, total):
     out = asyncio.run(_container().benchmark_lookup({}, {
@@ -2042,7 +2048,7 @@ def test_a_bill_priced_with_no_currency_is_asked_for_one(description, quantity):
 
 
 @pytest.mark.parametrize("cell, unit, quantity, stated", [
-    ("12,000 kg", "t", 12.0, "t"), ("40 cu yd", "", 40.0, "cu yd"), ("5 t", "t", 5.0, "t"), ("40 nr", "m", None, "m")])
+    ("12,000.0 kg", "t", 12.0, "t"), ("40 cu yd", "", 40.0, "cu yd"), ("5 t", "t", 5.0, "t"), ("40 nr", "m", None, "m")])
 def test_a_bill_cell_reads_the_unit_written_with_the_quantity(cell, unit, quantity, stated):
     out = _frame(["Description", "Unit", "Qty", "Rate"], ["work", unit, cell, "10"], ["more", "m", "2", "5"])
     if quantity is None:
@@ -2053,13 +2059,14 @@ def test_a_bill_cell_reads_the_unit_written_with_the_quantity(cell, unit, quanti
         assert (line["quantity"], line["unit"], line["total_cost"]) == (quantity, stated, quantity * 10)
 
 
-@pytest.mark.parametrize("cell, read", [("5 t", (5.0, "t")), ("1,200", (1200.0, "")), ("", (0.0, ""))])
+@pytest.mark.parametrize("cell, read", [("5 t", (5.0, "t")), ("1,200.0", (1200.0, "")), ("", (0.0, ""))])
 def test_quantity_cell(cell, read):
     assert boq_processor._quantity_cell(cell) == read
 
 
 @pytest.mark.parametrize("row, read", [
-    (["5 t", "kg", "2", "10,000"], {"quantity": 5000.0, "rate": 2.0, "total": 10000.0}), (["", "kg", "2"], {"rate": 2.0}),
+    (["5 t", "kg", "2", "10,000.00"], {"quantity": 5000.0, "rate": 2.0, "total": 10000.0}),
+    (["5 t", "kg", "2", "10,000"], {"quantity": 5000.0, "rate": 2.0, "total": None}), (["", "kg", "2"], {"rate": 2.0}),
     (["Lot", "", "", "7"], {"quantity": None, "total": 7.0}), (["5 t", "m", "", ""], {"quantity": None})])
 def test_row_figures(row, read):
     assert boq_processor._row_figures(row, {"quantity": 0, "unit": 1, "rate": 2, "total": 3}) == read
@@ -2067,7 +2074,7 @@ def test_row_figures(row, read):
 
 @pytest.mark.parametrize("line, net, said", [
     ({"quantity": "5 t", "unit": "kg", "rate": 3.5}, 17500.0, None), ({"quantity": "5 t", "rate": "3.5/kg"}, 17500.0, None),
-    ({"quantity": 10, "unit": "m3", "rate": "1,200 AED/m3"}, 12000.0, None), ({"quantity": "10", "unit": "nr", "rate": "SAR 45 M"}, 450.0, None),
+    ({"quantity": 10, "unit": "m3", "rate": "1,200.00 AED/m3"}, 12000.0, None), ({"quantity": "10", "unit": "nr", "rate": "SAR 45 M"}, 450.0, None),
     ({"quantity": "40 m2", "unit": "m3", "rate": 3.5}, None, "the quantity is in m2 and the unit stated is m3"),
     ({"quantity": 10, "unit": "m2", "rate": "1,200 per m3"}, None, "the quantity is in m2 and the unit stated is m3"),
     ({"quantity": "40", "rate": "1.2K"}, None, "its rate '1.2K' could not be read"), ({"amount": "2.5m"}, None, "its amount '2.5m' could not be read"),
@@ -2079,7 +2086,7 @@ def test_a_variation_line_is_priced_in_its_unit_or_says_which_figure_it_wants(li
     assert construction_boq._vo_line_read({"description": "kerb", **line})["amount"] == net
 
 
-@pytest.mark.parametrize("text, net", [("ADD 5 t rebar @ AED 3.5/kg", 17500.0), ("OMIT 2,000 kg rebar @ 3,500/t", -7000.0),
+@pytest.mark.parametrize("text, net", [("ADD 5 t rebar @ AED 3.5/kg", 17500.0), ("OMIT 2,000 kg rebar @ 3,500.00/t", -7000.0),
                                        ("ADD drainage 45 m @ AED 180/m", 8100.0), ("ADD drainage 45 m @ AED 180/m2", None),
                                        ("ADD 12 fittings pipe @ AED 25/each", 300.0)])
 def test_an_asked_line_is_priced_in_the_unit_its_rate_is_per(text, net):
@@ -2100,7 +2107,7 @@ def test_a_lone_comma_is_read_as_the_other_figures_show(cells, quantity, said):
     assert bool([w for w in out.get("warnings", []) if (said or "one comma") in w]) is (said is not None)
 
 
-@pytest.mark.parametrize("quantities, total", [({"rebar_t": "12,375", "paint_m2": "2,5"}, 12405.0), ({"rebar_t": "12,375"}, 12375000.0)])
+@pytest.mark.parametrize("quantities, total", [({"rebar_t": "12,375", "paint_m2": "2,5"}, 12405.0), ({"rebar_t": "12,375", "paint_m2": "2.5"}, 12375030.0)])
 def test_an_estimate_reads_a_lone_comma_as_the_other_quantities_show(quantities, total):
     assert _estimate(quantities)["summary"]["subtotal"] == total
 
@@ -2223,3 +2230,65 @@ def test_more_ways_a_row_opens_before_its_code(opening, found):
     ("40 m run", 40.0, "m run"), ("12 M", 12.0, "M"), ("1500 m2", 1500.0, "m2")])
 def test_a_size_letter_before_a_unit_is_not_part_of_the_unit(text, figure, unit):
     assert (written_number.figure_in_words(text), written_number.unit_written(text)) == (figure, unit)
+
+
+# ---- one rule for a comma (owner, 26 Dec) ------------------------------------
+
+@pytest.mark.parametrize("text, number", [
+    ("8,5", 8.5), ("12,75", 12.75),                 # one comma, one or two digits after it
+    ("1.250,00", 1250.0), ("48.300,25", 48300.25),  # a point, then a comma
+    ("1,250.00", 1250.0), ("48,300.25", 48300.25),  # a comma, then a point
+    ("1,250", None), ("48,300", None)])             # three digits after one mark: not decided alone
+def test_the_four_ways_a_comma_is_written(text, number):
+    assert written_number.read_number(text) == number
+    assert written_number.figure_in_words(f"{text} m3") == number
+    assert construction_boq._stated_number(text) == number
+    assert boq_validation._to_float(text) == number
+
+
+@pytest.mark.parametrize("rows, quantities, said", [
+    (["Slab,m3,\"1,250\",31.50", "Walls,m3,\"2,480\",28.25"], [1250.0, 2480.0], None),
+    (["Slab,m3,\"1,250\",\"31,50\"", "Walls,m3,\"2,480\",\"28,25\""], [1.25, 2.48], "the comma is read as the decimal mark"),
+    (["Slab,m3,\"1,250\",45", "Walls,m3,\"2,480\",30"], [], "'1,250' is 1.25 or 1250"),
+    (["Slab,m3,1.250,45", "Walls,m3,2.480,30"], [], "'2.480' is 2.48 or 2480")])
+def test_a_bill_reads_three_digits_after_a_mark_as_its_other_figures_show(tmp_path, rows, quantities, said):
+    bill = tmp_path / "bill.csv"
+    bill.write_text("\n".join(["Description,Unit,Qty,Rate", *rows, "Doors,nr,4,100"]) + "\n", encoding="utf-8")
+    out = _BLOCK._parse_csv_sync(str(bill), {})
+    assert [i["quantity"] for i in out["line_items"]] == [*quantities, 4.0]
+    assert len(out.get("skipped_items", [])) == 2 - len(quantities)
+    assert out["total_cost"] == round(sum(i["quantity"] * i["unit_cost"] for i in out["line_items"]), 2)
+    notes = [w for w in out.get("warnings", []) if "three figures after it" in w]
+    assert [said in n for n in notes] == ([True] if said else [])
+
+
+@pytest.mark.parametrize("row, reading", [
+    (("10", "125", "1,250"), False), (("8", "310", "2,480"), False), (("4", "1,500", "6"), True),
+    (("2", "3,125", "6,250"), None), (("1,250", "45", "56,250"), None), (("5 t", "2", "10,000"), None), (("10", "2/kg", "20,000"), None),
+    (("10", "125", "1,300"), None)])
+def test_a_row_whose_own_sum_works_one_way_only_shows_the_mark(row, reading):
+    assert written_number.point_use(row, [row]) is reading
+
+
+@pytest.mark.parametrize("budget, other, left", [
+    ("90,000", "31.50", 89685.0), ("4,500", "28.25", 4217.5), ("90,000", "31", None), ("4,500", "28", None)])
+def test_a_figure_given_by_itself_is_read_as_the_calls_other_inputs_show(budget, other, left):
+    out = asyncio.run(_container().route("procurement_list_generator", {
+        "budget": budget, "line_items": [{"description": "Doors", "quantity": "10", "unit": "nr", "unit_price": other}]}, {}))
+    assert out.get("budget_left_after_the_priced_items") == left
+    assert bool([n for n in out.get("reading_notes", []) if f"budget '{budget}'" in n]) is (left is None)
+    assert written_number.read_number(budget) is None  # nothing is carried past the call
+
+
+@pytest.mark.parametrize("figure, scale, number", [(4.1, 1e6, 4100000.0), (8.2, 1e6, 8200000.0), (1.1, 1e9, 1100000000.0)])
+def test_a_scale_gives_the_figure_as_written(figure, scale, number):
+    assert written_number.scaled(figure, scale) == number
+
+
+@pytest.mark.parametrize("text, values", [
+    ("Slab area 1,250 m2 and concrete 310.5 m3", [1250.0, 310.5]), ("Slab area 1,250 m2 and concrete 310 m3", [None, 310.0]),
+    ("Paving 2,480 sqm, fill 96.25 m3", [2480.0, 96.25]), ("Paving 2,480 sqm, fill 96 m3", [None, 96.0])])
+def test_a_drawing_reads_three_digits_after_a_comma_as_its_other_figures_show(text, values):
+    found = [m for m in _container()._extract_measurements_advanced(text, {}) if m.get("unit") in ("m²", "m³")]
+    assert [m["value"] for m in found] == values
+    assert [bool(m.get("note")) for m in found] == [v is None for v in values]

@@ -3,15 +3,14 @@ money and plain inputs, so the same text is the same number wherever it is read.
 
 * "1,234.50" and "1.234,50": the last mark is the decimal mark, the other one
   groups thousands.
-* "1,5" and "0,125": a single comma that cannot group thousands is a decimal
-  mark. "1,234" groups thousands.
+* "8,5" and "0,125": a single comma that cannot group thousands is a decimal mark.
+* "1,250" and "1.250": one mark with exactly three digits after it is not decided
+  alone, it may be 1250 or 1.25. It is read the way the other figures of the same
+  document use their marks, or its own quantity x rate = amount shows
+  (``point_use``; the caller passes that on as ``point_groups``). With neither it
+  is None, and ``lone_point_reading`` says so: it is never guessed.
 * "(1,200.00)" and "1,200.00-" are the accountant's negatives; a currency code
   or sign on either side is not part of the figure.
-* A lone point is the decimal mark: "12.375" is 12.375 and "1.250" is 1.25,
-  unless the other figures of the same document show that its point groups
-  thousands (``point_use``; the caller passes that on as ``point_groups``).
-  In such a document a lone comma is the decimal mark: "12,375" is 12.375.
-  Either way the answer names each such figure (``lone_point_reading``).
 * ``figure_in_words`` reads the one figure of a cell that also holds words or a
   unit ("1,200 AED/m3", "approx 40", "40 cu m"), ``unit_written`` the unit
   that stands with it.
@@ -22,7 +21,10 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Iterable, Optional
+from decimal import Decimal
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Iterable, Iterator, Optional
 
 from app.core.currencies import ABBREVIATIONS, CODE_OR_SYMBOL_PATTERN
 from app.lib.boq_units import PER_RE, canon_unit, is_unit
@@ -68,9 +70,10 @@ _POINT_GROUPS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+,\d+|\d{1,3}(?:\.\d{3}){2,}|\
 
 
 def reads_two_ways(value: Any) -> bool:
-    """True for text whose one point may be a decimal mark or may group
-    thousands: "1.250" and "1.250 m3" are, "0.250", "12.5" and "1250.000" not."""
-    return _TWO_WAYS_RE.fullmatch(_one_figure(value) or "") is not None
+    """True for text whose one mark may be a decimal mark or may group
+    thousands: "1.250" and "1,250 m3" are, "0.250", "12.5" and "1250.000" not."""
+    figure = _one_figure(value) or ""
+    return (_TWO_WAYS_RE.fullmatch(figure) or _LONE_COMMA_RE.fullmatch(figure)) is not None
 
 
 def _one_figure(value: Any) -> Optional[str]:
@@ -85,14 +88,44 @@ def _one_figure(value: Any) -> Optional[str]:
     return found and found[1].group(3).rstrip(".,")
 
 
-def point_use(values: Iterable[Any]) -> Optional[bool]:
+#: How the inputs of the workflow call now running use the point (``marks_of_the_call``).
+_CALL_USE: ContextVar[Optional[bool]] = ContextVar("point_use_of_the_call", default=None)
+#: ``point_groups`` of a caller that holds one figure and no document: the call's use.
+THE_CALL: Any = object()
+
+
+def point_use(values: Iterable[Any], products: Iterable[tuple[Any, Any, Any]] = (), *,
+              given_in_the_call: bool = False) -> Optional[bool]:
     """How the figures of one document use the point: True when it groups
     thousands ("1.250,00" or "2,5" stands among them), False when it is the
-    decimal mark ("31.50"), None when none of them says or they disagree."""
+    decimal mark ("31.50"), None when none of them says or they disagree.
+    ``products`` are its rows of quantity, rate and amount: a row whose amount is
+    the quantity times the rate in one reading only ("10", "125", "1,250") shows
+    that reading. ``given_in_the_call``: the figures are the call's own inputs, so
+    when none of them says, its other inputs may."""
     texts = [figure for v in values if (figure := _one_figure(v))]
     groups = any(_POINT_GROUPS_RE.fullmatch(t) for t in texts)
     decimal = any(_POINT_DECIMAL_RE.fullmatch(t) for t in texts)
+    for row in products:
+        if any(reads_two_ways(cell) for cell in row):
+            as_groups, as_decimal = (_is_the_product(row, use) for use in (True, False))
+            groups, decimal = groups or (as_groups and not as_decimal), decimal or (as_decimal and not as_groups)
+    if not groups and not decimal and given_in_the_call:
+        return _CALL_USE.get()
     return groups if groups != decimal else None
+
+
+def _is_the_product(row: "tuple[Any, Any, Any]", point_groups: bool) -> bool:
+    """Whether the last figure of ``row`` is the first times the second, to one
+    part in a thousand or half a cent, as a printed amount is rounded. A quantity
+    or a rate with its unit in the cell shows nothing: a tonne is 1000 kg, the
+    same step as the two readings of one mark."""
+    if unit_written(row[0]) or unit_written(row[1]) or unit_written(row[1], rate=True):
+        return False
+    quantity, rate, amount = (figure_in_words(cell, point_groups=point_groups) for cell in row)
+    if not quantity or not rate or not amount:
+        return False
+    return abs(quantity * rate - amount) <= max(0.006, abs(amount) / 1000)
 
 
 #: How many such figures a sentence names; the caller's list holds them all.
@@ -101,37 +134,100 @@ _NAMED_AT_MOST = 20
 
 def lone_point_reading(cells: Iterable[tuple[str, Any]], point_groups: Optional[bool]) -> tuple[list[dict], str]:
     """The figures among ``cells`` (what each one is, and its text) whose one
-    point reads two ways, or whose one comma is the decimal mark because the
-    other figures show it, each with the reading used, and one sentence that
-    says so: ``([], "")`` when there is none."""
+    mark reads two ways, and one sentence on them: the reading used, because the
+    other figures show it, or, when nothing shows it, that they are not read.
+    A comma that groups thousands as the others do is ordinary and not named.
+    ``([], "")`` when there is none."""
     found = [{"cell": name, "as_written": text.strip(), "read_as": figure_in_words(text, point_groups=point_groups)}
              for name, text in cells
-             if reads_two_ways(text) or (point_groups and _LONE_COMMA_RE.fullmatch(_one_figure(text) or ""))]
+             if reads_two_ways(text) and (point_groups is not False or "," not in (_one_figure(text) or ""))]
     if not found:
         return [], ""
-    use = ("a mark that groups thousands, as the other figures given show" if point_groups else "the decimal mark")
-    commas = [f for f in found if not reads_two_ways(f["as_written"])]
-    named = "; ".join(f"{f['cell']} {f['as_written']!r} is {written_in_full(f['read_as'])}" for f in found[:_NAMED_AT_MOST])
-    more = f"; and {len(found) - _NAMED_AT_MOST} more" if len(found) > _NAMED_AT_MOST else ""
+    commas = [f for f in found if "," in (_one_figure(f["as_written"]) or "")]
     mark = "point" if not commas else "comma" if len(commas) == len(found) else "point or comma"
-    read_as = {"point": f"the point is read as {use}",
-               "comma": "the comma is read as the decimal mark, as the other figures given show"}.get(
-                   mark, "the comma is read as the decimal mark and the point as a mark that groups thousands, "
-                         "as the other figures given show")
-    return found, (f"{len(found)} figure{'s' if len(found) > 1 else ''} written with one {mark} and three figures after "
-                   f"it: {read_as}. {named}{more}.")
+    more = f"; and {len(found) - _NAMED_AT_MOST} more" if len(found) > _NAMED_AT_MOST else ""
+    count = f"{len(found)} figure{'s' if len(found) > 1 else ''} written with one {mark} and three figures after it"
+    if point_groups is None:
+        named = "; ".join(f"{f['cell']} {f['as_written']!r} is "
+                          + " or ".join(written_in_full(figure_in_words(f["as_written"], point_groups=use))
+                                        for use in ("," in f["as_written"], "," not in f["as_written"]))
+                          for f in found[:_NAMED_AT_MOST])
+        return found, (f"{count}: not read, because nothing else given shows whether the {mark} is the decimal mark or "
+                       f"groups thousands. {named}{more}. Give each as a plain number.")
+    use = "a mark that groups thousands" if point_groups else "the decimal mark"
+    named = "; ".join(f"{f['cell']} {f['as_written']!r} is {written_in_full(f['read_as'])}" for f in found[:_NAMED_AT_MOST])
+    read_as = {"point": f"the point is read as {use}", "comma": "the comma is read as the decimal mark"}.get(
+        mark, "the comma is read as the decimal mark and the point as a mark that groups thousands")
+    return found, f"{count}: {read_as}, as the other figures given show. {named}{more}."
 
 
-def read_number(value: Any, *, point_groups: Optional[bool] = None) -> Optional[float]:
+#: The fields a call gives a quantity, a rate and an amount in.
+_QUANTITY, _RATE = ("quantity", "qty"), ("rate", "unit_rate", "unit_cost", "unit_price")
+_AMOUNT = ("amount", "total", "total_cost", "line_total", "total_price")
+_MEASURED = frozenset((*_QUANTITY, *_RATE, *_AMOUNT))
+
+
+def _call_figures(given: Any, name: str = "") -> Iterator[tuple[str, str]]:
+    """Every input text of a call that is a figure and nothing else ("1,250",
+    "AED 40", "8 %", "12 m3"), with its field. A bare "14.2" may number a clause,
+    so it is a figure only in a field that holds one."""
+    if isinstance(given, dict):
+        for key, value in given.items():
+            yield from _call_figures(value, str(key))
+    elif isinstance(given, (list, tuple)):
+        for value in given:
+            yield from _call_figures(value, name)
+    elif isinstance(given, str) and (figure := _one_figure(given)):
+        beside = _ANY_MARK_RE.sub(" ", given).replace(figure, " ", 1).strip(" ()+-%\u2212")
+        alone = given.strip() == figure
+        if (not beside or is_unit(PER_RE.sub("", beside).strip())) and not (
+                alone and "," not in figure and name not in _MEASURED):
+            yield name, given
+
+
+def _call_rows(given: Any) -> Iterator[tuple[Any, Any, Any]]:
+    """The rows of a call that state a quantity, a rate and an amount."""
+    if isinstance(given, dict):
+        row = tuple(next((given[k] for k in keys if given.get(k) not in (None, "")), None)
+                    for keys in (_QUANTITY, _RATE, _AMOUNT))
+        if None not in row:
+            yield row
+        given = list(given.values())
+    if isinstance(given, (list, tuple)):
+        for value in given:
+            yield from _call_rows(value)
+
+
+@contextmanager
+def marks_of_the_call(inputs: Any) -> Iterator[str]:
+    """While a workflow runs, a figure it was given by itself is read the way the
+    call's other inputs use their marks. Yields what to say of those that read
+    two ways: how they are read, or that they are not ("" when there are none)."""
+    figures = list(_call_figures(inputs))
+    use = point_use((text for _, text in figures), _call_rows(inputs))
+    token = _CALL_USE.set(use)
+    try:
+        yield lone_point_reading(figures, use)[1]
+    finally:
+        _CALL_USE.reset(token)
+
+
+def read_number(value: Any, *, point_groups: Optional[bool] = THE_CALL) -> Optional[float]:
     """``value`` as a finite float, or None when it is not one number.
 
-    ``point_groups`` True: the document's comma is its decimal mark, so a
-    point that reads two ways groups thousands and a lone comma does not.
-    Otherwise such a point is the decimal mark and such a comma groups."""
+    ``point_groups`` says how the document uses its marks (``point_use``). True:
+    the point groups thousands and the comma is the decimal mark; False: the
+    other way round. None: not known, so one mark with exactly three digits
+    after it ("1,250", "1.250") is not read. Left out: as the inputs of the
+    workflow call now running show it (``marks_of_the_call``)."""
+    if point_groups is THE_CALL:
+        point_groups = _CALL_USE.get()
     if isinstance(value, (int, float)):
         return float(value) if math.isfinite(value) else None
     text, negative = _bare(str(value))
 
+    if point_groups is None and (_TWO_WAYS_RE.fullmatch(text) or _LONE_COMMA_RE.fullmatch(text)):
+        return None
     if "," in text and "." in text:
         decimal = max(",.", key=text.rfind)
         group = "." if decimal == "," else ","
@@ -197,7 +293,13 @@ def _scale(rest: str, amount: bool) -> Optional[float]:
     return 1.0 if letter.group(1) in "Mm" and not before_a_unit else None
 
 
-def figure_in_words(value: Any, *, point_groups: Optional[bool] = None, amount: bool = False) -> Optional[float]:
+def scaled(number: float, by: float) -> float:
+    """``number`` times a scale, as written: 4.1 million is 4100000, and the
+    product of the two floats is 4099999.9999999995."""
+    return float(Decimal(repr(float(number))) * Decimal(repr(float(by))))
+
+
+def figure_in_words(value: Any, *, point_groups: Optional[bool] = THE_CALL, amount: bool = False) -> Optional[float]:
     """The one figure of a cell that may also hold words or a unit, or None
     when it holds no figure, or more than one ("12-14 m", "10 x 3"). ``amount``
     says that the cell is a sum of money, not a quantity or a unit rate."""
@@ -214,7 +316,7 @@ def figure_in_words(value: Any, *, point_groups: Optional[bool] = None, amount: 
     scale = _scale(rest, amount)
     if number is None or scale is None:
         return None
-    number *= scale
+    number = scaled(number, scale)
     negative = bool(opened and closed) or (sign or "").strip() == "-" or rest.strip() == "-"
     return -number if negative else number
 
@@ -242,7 +344,7 @@ def unit_written(value: Any, *, rate: bool = False) -> str:
     return ""
 
 
-def scale_reading(name: str, value: Any, *, point_groups: Optional[bool] = None, amount: bool = False) -> str:
+def scale_reading(name: str, value: Any, *, point_groups: Optional[bool] = THE_CALL, amount: bool = False) -> str:
     """What to say of a letter K, M or B after a figure: the scale used in an
     amount, or that a rate or quantity has none. "" when there is no letter."""
     found = _figure_among_words(value) if isinstance(value, str) else None

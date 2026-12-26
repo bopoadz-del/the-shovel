@@ -6,24 +6,24 @@ from typing import Any, Optional
 import logging
 
 from app.lib.boq_units import in_one_unit
-from app.lib.written_number import figure_in_words, lone_point_reading, point_use, read_number, unit_written
+from app.lib.written_number import THE_CALL, figure_in_words, lone_point_reading, point_use, read_number, unit_written
 
 logger = logging.getLogger(__name__)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
     """``value`` as a float, or ``default`` when it is not one number ("10%"
-    is 10, "1,200" is 1200, "1,5" is 1.5; text and None give the default).
-    A lone point is the decimal mark here ("1.250" is 1.25)."""
+    is 10, "1,200.00" is 1200, "1,5" is 1.5; text and None give the default,
+    and so does "1,250" where the call's other inputs do not decide it)."""
     if isinstance(value, str):
         value = value.replace("%", "")
-    number = read_number(value, point_groups=False)
+    number = read_number(value)
     return default if number is None else number
 
 
-def _parse_money_str(value: Any, point_groups: Optional[bool] = None, amount: bool = False) -> Optional[float]:
+def _parse_money_str(value: Any, point_groups: Optional[bool] = THE_CALL, amount: bool = False) -> Optional[float]:
     """The figure in a money string, or None: read_number's rules, with words
-    and a unit around the figure ignored ("1,200 AED/m3" is 1200, "(8,450.50)"
+    and a unit around the figure ignored ("1,200.00 AED/m3" is 1200, "(8,450.50)"
     is -8450.5). None when the text holds no figure, or more than one. With
     ``amount`` the text is a sum of money and a K, M or B after it is its scale;
     without, it is a rate or a quantity and has none."""
@@ -34,10 +34,10 @@ def _parse_money_str(value: Any, point_groups: Optional[bool] = None, amount: bo
 
 def _quantity_points(quantities: dict) -> "tuple[Optional[bool], list, str]":
     """How the point is used in a set of named quantities (point_use), and the
-    figures whose one point reads two ways: the list and the sentence that name
+    figures whose one mark reads two ways: the list and the sentence that name
     them (lone_point_reading)."""
     given = {name: value.get("quantity") if isinstance(value, dict) else value for name, value in quantities.items()}
-    point_groups = point_use(given.values())
+    point_groups = point_use(given.values(), given_in_the_call=True)
     return (point_groups, *lone_point_reading(((f"{name} quantity", value) for name, value in given.items()), point_groups))
 
 

@@ -13,7 +13,7 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 from app.core.data_transformer import cost_words
 from app.core.word_match import kind_by_name
 from app.lib.formula_registry import written_in_full
-from app.lib.written_number import read_number
+from app.lib.written_number import lone_point_reading, point_use, read_number, reads_two_ways
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
 from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
@@ -55,16 +55,22 @@ def _clause_matches(clause: str, text: str) -> List["re.Match[str]"]:
         text or "", re.IGNORECASE))
 
 
-def _figure_as_it_stands(text: str, match: "re.Match[str]") -> Dict[str, Any]:
+def _figure_as_it_stands(text: str, match: "re.Match[str]", point_groups: Optional[bool]) -> Dict[str, Any]:
     """The value of a figure with its unit, and its words. "1 250 m3" may be one
     figure and "LEVEL 3 450 m3" a name and a figure: where three digits stand
     after one to three more and a space, no value is taken; the words are given
-    whole, marked, for whoever reads the drawing to say."""
+    whole, marked, for whoever reads the drawing to say. So with "1,250 m3" when
+    the drawing's other figures (``point_groups``) do not show what its mark is."""
     before = re.search(r"(?<![\w.,-])\d{1,3}(?:[ \u00a0\u202f]\d{3})*[ \u00a0\u202f]$", text[:match.start()])
     if before and re.match(r"\d{3}(?!\d)", match.group(1)):
         return {"value": None, "raw": before.group(0) + match.group(0),
                 "note": "may be one figure or a number and a figure; no value is taken"}
-    return {"value": read_number(match.group(1)), "raw": match.group(0)}
+    value = read_number(match.group(1), point_groups=point_groups)
+    if value is None and reads_two_ways(match.group(1)):
+        return {"value": None, "raw": match.group(0),
+                "note": "the mark may group thousands or be the decimal mark and no other figure shows which; "
+                        "no value is taken"}
+    return {"value": value, "raw": match.group(0)}
 
 
 def _as_number(value: Any) -> Optional[float]:
@@ -1169,9 +1175,12 @@ class ConstructionDocumentsMixin:
 
         # Direct area mentions: "2500 m2", "floor area: 2,500 sqm"
         area_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m2|m²|sqm|sq\.?\s*m|square\s+met(?:re|er)s?)\b'
+        volume_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m3|m³|cubic\s+met(?:re|er)s?)\b'
+        point_groups = point_use(m.group(1) for pattern in (area_pattern, volume_pattern)
+                                 for m in re.finditer(pattern, text, re.IGNORECASE))
         for match in re.finditer(area_pattern, text, re.IGNORECASE):
             try:
-                figure = _figure_as_it_stands(text, match)
+                figure = _figure_as_it_stands(text, match, point_groups)
                 if figure["value"] != 0:
                     measurements.append({
                         "type": "dimension",
@@ -1186,10 +1195,9 @@ class ConstructionDocumentsMixin:
                 )
 
         # Direct volume mentions: "450 m3", "concrete: 450 m³"
-        volume_pattern = r'\b(\d[\d,]*(?:\.\d+)?)\s*(?:m3|m³|cubic\s+met(?:re|er)s?)\b'
         for match in re.finditer(volume_pattern, text, re.IGNORECASE):
             try:
-                figure = _figure_as_it_stands(text, match)
+                figure = _figure_as_it_stands(text, match, point_groups)
                 if figure["value"] != 0:
                     measurements.append({
                         "type": "volume",
@@ -1791,12 +1799,13 @@ class ConstructionDocumentsMixin:
             (r"painting[^\n]*?(\d[\d,\.]*)\s*m2", "painting_m2", "m2"),
             (r"plumbing[^\n]*?(\d[\d,\.]*)\s*m2", "plumbing_m2", "m2"),
         ]
-        for pattern, key, unit in patterns:
-            m = re.search(pattern, t)
-            if m:
-                val = _safe_float(m.group(1).rstrip(".,"))
-                if val > 0:
-                    quantities[key] = {"quantity": val, "unit": unit}
+        found = [(key, unit, m.group(1).rstrip(".,")) for pattern, key, unit in patterns if (m := re.search(pattern, t))]
+        point_groups = point_use(figure for _, _, figure in found)
+        for key, unit, figure in found:
+            val = read_number(figure, point_groups=point_groups)
+            if val is not None and val > 0:
+                quantities[key] = {"quantity": val, "unit": unit}
+        _, figures_note = lone_point_reading(((f"{key} quantity", figure) for key, _, figure in found), point_groups)
 
         # Extract risks from text
         risks = []
@@ -1810,6 +1819,7 @@ class ConstructionDocumentsMixin:
             "status": "success",
             "doc_type": doc_type,
             "quantities": quantities,
+            **({"reading_notes": [figures_note]} if figures_note else {}),
             "risks": risks,
             "specifications": [],
             "title": None,

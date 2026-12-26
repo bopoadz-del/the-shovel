@@ -18,6 +18,7 @@ from .schedule import ConstructionScheduleMixin
 
 from app.core.currencies import CODE_PATTERN
 from app.core.word_match import kind_by_name
+from app.lib.written_number import marks_of_the_call
 logger = logging.getLogger(__name__)
 
 #: The kinds a file's name is read for, in order, each with its words and file
@@ -2400,7 +2401,13 @@ class ConstructionContainer(
         # non-dict ``input_data`` (raw message text) is passed through unchanged.
         call_input = ({**(params or {}), **input_data}
                       if isinstance(input_data, dict) else input_data)
-        result = await handler(call_input, params)
+        # A figure given by itself is read the way the call's other inputs use
+        # their marks; the answer says how, or that nothing given shows it.
+        with marks_of_the_call(call_input) as marks_note:
+            result = await handler(call_input, params)
+        if marks_note and isinstance(result, dict) and marks_note not in str(result):
+            notes = result.get("reading_notes")
+            result = {**result, "reading_notes": [*(notes if isinstance(notes, list) else [notes] if notes else []), marks_note]}
 
         # WRITE side of the construction learning loop (W6). Every container
         # action passes through here, so this is the one place that sees a

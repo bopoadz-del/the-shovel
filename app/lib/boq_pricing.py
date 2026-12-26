@@ -324,7 +324,10 @@ def price_line_items(
     grand_total = 0.0
     notes: list[str] = []
     figure_keys = ("quantity", "unit_cost", "total_cost", "rate", "amount", "total")
-    point_groups = point_use(it.get(k) for it in line_items for k in figure_keys)
+    point_groups = point_use(
+        (it.get(k) for it in line_items for k in figure_keys),
+        ((it.get("quantity"), it.get("unit_cost") or it.get("rate"),
+          it.get("total_cost") or it.get("amount") or it.get("total")) for it in line_items))
     point_cells, point_note = lone_point_reading(
         ((f"{it.get('description') or f'line {i}'} quantity", it.get("quantity")) for i, it in enumerate(line_items, 1)),
         point_groups)

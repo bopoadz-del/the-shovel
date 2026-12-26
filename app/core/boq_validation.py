@@ -112,7 +112,11 @@ def validate_boq(
     parsed_count = 0
 
     figure_keys = ("qty", "quantity", "rate", "unit_rate", "unit_cost", "total", "amount", "line_total")
-    point_groups = point_use(raw.get(k) for raw in items if isinstance(raw, dict) for k in figure_keys)
+    held = [raw for raw in items if isinstance(raw, dict)]
+    point_groups = point_use(
+        (raw.get(k) for raw in held for k in figure_keys),
+        ((raw.get("qty") or raw.get("quantity"), raw.get("rate") or raw.get("unit_rate") or raw.get("unit_cost"),
+          raw.get("total") or raw.get("amount") or raw.get("line_total")) for raw in held))
 
     point_cells, point_note = lone_point_reading(
         ((f"Row {i + 1} {k}", raw.get(k)) for i, raw in enumerate(items) if isinstance(raw, dict) for k in figure_keys),

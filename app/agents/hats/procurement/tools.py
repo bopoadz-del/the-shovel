@@ -224,9 +224,9 @@ def _figure_cells(row: dict) -> list[tuple[str, Any]]:
 
 def normalise_boq_rows(rows: list) -> tuple[list, str]:
     """The rows of one bill, normalised, and what to say of the figures whose
-    one point reads two ways ("" when there are none)."""
+    one mark reads two ways ("" when there are none)."""
     cells = [cell for row in rows if isinstance(row, dict) for cell in _figure_cells(row)]
-    point_groups = point_use(value for _, value in cells)
+    point_groups = point_use((value for _, value in cells), given_in_the_call=True)
     return ([_normalise_boq_row(row, point_groups) if isinstance(row, dict) else row for row in rows],
             lone_point_reading(cells, point_groups)[1])
 

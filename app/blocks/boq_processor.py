@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 # The app's own database and crypto modules load with the block (the server
 # imports both at startup anyway). Their first import -- SQLAlchemy and the
 # cryptography extension -- holds the GIL even in a worker thread, and in a
@@ -690,8 +690,9 @@ class BOQProcessorBlock(UniversalBlock):
             return False
         if not _is_blank(cells.get("unit")) and not is_unit(cells["unit"]):
             return False
-        point_groups = point_use(r[at[f]] for r in (*held_rows, row) for f in ("quantity", "rate", "total") if f in at)
-        read = _row_figures(row, at, point_groups)
+        point_groups = _point_use_of(at, (*held_rows, row))
+        # Whether it is a bill row is asked here, not its figures: any one reading serves.
+        read = _row_figures(row, at, bool(point_groups))
         if not read or None in read.values():
             return False
         return len(read) < 3 or not _math_mismatch(
@@ -705,7 +706,8 @@ class BOQProcessorBlock(UniversalBlock):
         columns = self._bill_columns(header, [*held_rows, rows[0]])[0]
         at = {field: header.index(names[0]) for field, names in columns.items()}
         measured = {at[f] for f in ("quantity", "rate", "total", "unit") if f in at}
-        point_groups = point_use(r[i] for r in held_rows for i in measured)
+        # Amounts are held against each other here: any one reading for all of them serves.
+        point_groups = bool(point_use(r[i] for r in held_rows for i in measured))
 
         def amount(row: List[str]) -> Optional[float]:
             read = _row_figures(row, at, point_groups)
@@ -889,7 +891,8 @@ class BOQProcessorBlock(UniversalBlock):
                     and (not units or not in_unit or any(in_one_unit(1.0, in_unit, str(u))[0] for u in units)))
 
         money = {field: cells(by_field[field][0]) for field in ("rate", "total") if field in by_field}
-        point_groups = point_use(cell for column in (bare, *filter(may_hold, columns)) for cell in cells(column))
+        # Which column holds what is asked here, not the figures: any one reading for all serves.
+        point_groups = bool(point_use(cell for column in (bare, *filter(may_hold, columns)) for cell in cells(column)))
 
         def figures(column_cells: List[Any]) -> List[Optional[float]]:
             return [None if _is_blank(c) else figure_in_words(c, point_groups=point_groups) for c in column_cells]
@@ -942,9 +945,8 @@ class BOQProcessorBlock(UniversalBlock):
         df.columns = [str(c).strip() for c in df.columns]
         by_field, quantity_said = self._bill_columns(list(df.columns), df.values.tolist())
         resolved = {field: names[0] for field, names in by_field.items()}
-        point_groups = point_use(
-            cell for field in ("quantity", "rate", "total") if list(df.columns).count(resolved.get(field)) == 1
-            for cell in df[resolved[field]])
+        point_groups = _point_use_of({field: list(df.columns).index(resolved[field]) for field in ("quantity", "rate", "total")
+                                      if list(df.columns).count(resolved.get(field)) == 1}, df.values.tolist())
 
         include_zero = params.get("include_zero_qty", self.config.get("include_zero_qty", False))
         currency = params.get("currency") or self.config.get("currency") or ""
@@ -1170,6 +1172,14 @@ def _pages_and_rows(tables: List[Dict[str, Any]]) -> str:
 def _is_blank(val) -> bool:
     """An empty bill cell: nothing, the 'nan' pandas makes of nothing, or a dash."""
     return val is None or str(val).strip().lower() in ("", "nan", "none", "nat", "-", "\u2013", "\u2014")
+
+
+def _point_use_of(at: Dict[str, int], rows: Iterable[List[Any]]) -> Optional[bool]:
+    """How a bill uses the point: by the figures of its quantity, rate and
+    amount columns, which stand ``at``, or by a row whose own sum shows it."""
+    rows, columns = list(rows), [at[f] for f in ("quantity", "rate", "total") if f in at]
+    return point_use((r[i] for r in rows for i in columns if i < len(r)),
+                     (tuple(r[i] for i in columns) for r in rows if len(columns) == 3 and max(columns) < len(r)))
 
 
 def _to_float(val, point_groups: Optional[bool] = None) -> float:
