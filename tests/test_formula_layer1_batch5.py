@@ -282,13 +282,13 @@ def test_f36_t_aci_table(span, support, h):
     (520, 228.6),   # 200 x (0.4 + 520/700 = 1.142857) = 228.57
 ])
 def test_f36_t_aci_other_steel_grade(fy, h):
-    r = _ok(F36, {"span_mm": 4000, "fy_mpa": fy})
+    r = _ok(F36, {"span_mm": 4000, "support_condition": "simply_supported", "fy_mpa": fy})
     assert r["min_thickness_mm"] == pytest.approx(h, abs=0.06)
 
 
 @pytest.mark.parametrize("params, h", [
     # d = 4000/20 = 200; h = 200 + 25 + 0/2 = 225
-    ({"span_mm": 4000, "code": "eurocode"}, 225.0),
+    ({"span_mm": 4000, "support_condition": "simply_supported", "code": "eurocode"}, 225.0),
     # d = 1600/8 = 200; h = 200 + 25 + 12/2 = 231
     ({"span_mm": 1600, "code": "eurocode", "support_condition": "cantilever",
       "bar_diameter_mm": 12}, 231.0),
@@ -303,7 +303,7 @@ def test_f36_t_eurocode_depth_plus_cover(params, h):
     ("13.12336 ft", 200.0),  # 13.12336 x 304.8 = 4000.0 mm / 20 = 200
 ])
 def test_f36_u_span_in_m_or_ft(span, h):
-    r = _ok(F36, {"span_mm": span})
+    r = _ok(F36, {"span_mm": span, "support_condition": "simply_supported"})
     assert r["min_thickness_mm"] == pytest.approx(h, abs=0.06)
 
 
@@ -331,7 +331,7 @@ def _udl(w: float) -> list[dict]:
     (6, [{"kind": "point", "P": 60, "a": 2}], 40.0, 20.0),  # Pb/L = 60x4/6; Pa/L
 ])
 def test_f37_t_simply_supported(span, loads, rl, rr):
-    r = _ok(F37, {"span_m": span, "loads": loads})
+    r = _ok(F37, {"span_m": span, "support": "simply_supported", "loads": loads})
     assert r["reaction_left_kn"] == pytest.approx(rl, abs=0.002)
     assert r["reaction_right_kn"] == pytest.approx(rr, abs=0.002)
 
@@ -357,7 +357,7 @@ def test_f37_t_other_supports(support, span, w, rl, rr, ml):
     ("15 ft", 8, 18.288),   # 4.572 m x 8 / 2 = 18.288
 ])
 def test_f37_u_span_in_feet(span, w, r_each):
-    r = _ok(F37, {"span_m": span, "loads": _udl(w)})
+    r = _ok(F37, {"span_m": span, "support": "simply_supported", "loads": _udl(w)})
     assert r["reaction_left_kn"] == pytest.approx(r_each, abs=0.002)
     assert r["reaction_right_kn"] == pytest.approx(r_each, abs=0.002)
 
@@ -367,9 +367,6 @@ def test_f37_m_no_span_asks(params):
     _asks(F37, params, "span", ("reaction_left_kn", "reaction_right_kn"))
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: with no load given the calculator returns success with "
-    "0 kN reactions instead of asking for the load"))
 @pytest.mark.parametrize("params", [{"span_m": 6}, {"span_m": 4, "support": "cantilever"}])
 def test_f37_m_no_load_asks(params):
     _asks(F37, params, "load", ("reaction_left_kn", "reaction_right_kn"))
@@ -386,5 +383,5 @@ def test_f37_b_zero_or_negative_span_refused(span):
     (5, [{"kind": "point", "P": 12, "a": 1}, {"kind": "point", "P": 18, "a": 4}], 30),
 ])
 def test_f37_b_reactions_sum_to_the_load(span, loads, total):
-    r = _ok(F37, {"span_m": span, "loads": loads})
+    r = _ok(F37, {"span_m": span, "support": "simply_supported", "loads": loads})
     assert r["reaction_left_kn"] + r["reaction_right_kn"] == pytest.approx(total, abs=0.004)

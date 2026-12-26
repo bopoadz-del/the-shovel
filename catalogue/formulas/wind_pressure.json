@@ -25,7 +25,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (ASCE 7)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 1 (EC1, EN 1991)"
+          }
+        ]
       },
       {
         "name": "kz",

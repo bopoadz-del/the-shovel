@@ -17,7 +17,7 @@ import re
 import string
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
+from app.lib.source_labels import CALCULATOR_SUFFIX, choice_words, input_phrase
 
 _LOG = logging.getLogger(__name__)
 #: The words a tool result's own ``status`` takes.
@@ -359,6 +359,11 @@ def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
         if isinstance(row.get("value"), bool) or _states_nothing(row.get("value")):
             continue
         shown = _value(row.get("value"))
+        one_of = declared[str(row.get("parameter"))]
+        if shown is not None and one_of.choices:
+            # What the value stands for, and what else the input can be.
+            shown, others = choice_words(one_of, row.get("value"))
+            shown += f"; it can also be {others}" if others else ""
         if shown is not None:
             label = row.get("label") or input_phrase(str(row.get("parameter") or ""), "").strip()
             out.append({**row, "label": label, "shown": shown})

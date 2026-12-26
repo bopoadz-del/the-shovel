@@ -77,8 +77,8 @@ def test_every_lane_param_has_a_unit_or_choice_and_a_range(spec, name, p):
 def test_rupture_code_selects_one_of_the_two_declared_forms():
     """The design code is a declared choice: ACI or the default form.
 
-    An unknown string keeps the default form — that fallback is pinned
-    outside this lane and is not a silent table lookup.
+    No code is the default form, listed as assumed; a string that names
+    neither form is refused with the forms held, never worked to the default.
     """
     aci = run_calculation("modulus_of_rupture", {
         "fck_n_mm2": 30, "code": "ACI 318-19",
@@ -87,10 +87,10 @@ def test_rupture_code_selects_one_of_the_two_declared_forms():
     unknown = run_calculation("modulus_of_rupture", {
         "fck_n_mm2": 30, "code": "something else",
     })
-    assert aci["status"] == default["status"] == unknown["status"] == "success"
+    assert aci["status"] == default["status"] == "success" and unknown["status"] == "error"
     assert aci["result"]["modulus_of_rupture_n_mm2"] == pytest.approx(3.396, abs=0.005)
-    assert default["result"]["modulus_of_rupture_n_mm2"] == pytest.approx(4.157, abs=0.005)
-    assert unknown["result"]["modulus_of_rupture_n_mm2"] == pytest.approx(4.157, abs=0.005)
+    assert default["result"]["modulus_of_rupture_n_mm2"] == pytest.approx(4.117, abs=0.0005)
+    assert "something else" in unknown["error"] and "metric_technical" in unknown["error"]
     assert aci["result"]["modulus_of_rupture_n_mm2"] != default["result"]["modulus_of_rupture_n_mm2"]
 
 
@@ -116,7 +116,7 @@ def test_every_lane_formula_recomputes_a_hand_checked_figure():
     assert "NG" not in r["verdict"]
 
     r = run_calculation("modulus_of_rupture", {"fck_n_mm2": 40})["result"]
-    assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.8, abs=0.005)
+    assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.753, abs=0.0005)
 
     r = run_calculation("concrete_curing_time", {"target_strength_fraction": 0.70})["result"]
     assert r["days_to_target"] == pytest.approx(6.91, abs=0.05)

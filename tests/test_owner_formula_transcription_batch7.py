@@ -64,7 +64,7 @@ def test_diaphragm_wall_refuses_degenerate_input(length, thick, depth, n):
     (5.0, 1, 5.0),
     (5.01, 2, 10.0),
     (12.0, 3, 15.0),
-    (16.0, 4, 20.0),
+    (16.0, 4, 15.0),  # past the 3 stages well points allow: the capacity stays at what 3 reach
 ])
 def test_well_point_stages_are_five_metres_each(drawdown, stages, capacity):
     out = dewatering_well_point_spacing(5e-4, drawdown)

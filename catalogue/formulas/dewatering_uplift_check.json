@@ -52,7 +52,8 @@
           5
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "concrete_unit_weight",

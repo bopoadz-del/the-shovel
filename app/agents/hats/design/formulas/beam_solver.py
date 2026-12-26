@@ -24,11 +24,15 @@ from typing import Any
 
 import sympy as sp
 
-from app.lib.formula_registry import Param, formula
+from app.agents.hats.design.formulas.support_condition import read_support, support_param
+from app.lib.formula_registry import Param, formula, written_in_full
 
 logger = logging.getLogger(__name__)
 
 x = sp.Symbol("x", nonnegative=True)
+# The coordinate the balance is solved in. It may lie left of the beam: on a
+# coordinate that cannot, a step at 0 has always acted and the load is lost.
+_X = sp.Symbol("x", real=True)
 
 SUPPORT_CONDITIONS: tuple[str, ...] = (
     "simply_supported",
@@ -109,19 +113,70 @@ def selected_condition(text: str | None) -> str | None:
 
 
 def _num(value: Any) -> sp.Expr:
-    return sp.nsimplify(sp.Float(float(value)))
+    return sp.nsimplify(sp.Float(float(value)), rational=True)
+
+
+_LOAD_SHAPE = ('give each load as an object with its kind (udl, partial_udl, point, triangular or moment) and its figures, '
+               'such as {"kind": "udl", "w": 12}')
+
+
+def _loads_not_given(loads: Any) -> dict[str, Any] | None:
+    """The question for the loads when none is given: a beam with none stated
+    has not been described, and zeros would read as its answer."""
+    if _load_list(loads):
+        return None
+    return {"error": f"loads is needed: no load was given and none is not taken as no load; {_LOAD_SHAPE}.",
+            "needs_input": ["loads"]}
 
 
 def _load_list(loads: Any) -> list[dict[str, Any]]:
     """Normalise the loads input: a list of load dicts, one dict, or None.
 
     The calc plumbing flattens a single-element list to its dict; the solver
-    accepts both shapes rather than iterating a dict's keys."""
+    accepts both shapes rather than iterating a dict's keys. Loads written as
+    words or as a bare figure are asked for, never read as no load."""
     if isinstance(loads, dict):
         return [loads]
     if isinstance(loads, (list, tuple)):
-        return [load for load in loads if isinstance(load, dict)]
+        for load in loads:
+            if not isinstance(load, dict):
+                raise ValueError(f"{load!r} is not a load: {_LOAD_SHAPE}")
+        return list(loads)
+    if loads not in (None, ""):
+        raise ValueError(f"loads {loads!r} is not a list of loads: {_LOAD_SHAPE}")
     return []
+
+
+#: What each load kind states: its size, then the positions it must give.
+_LOAD_FIGURES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "udl": ("w", ()),
+    "partial_udl": ("w", ()),
+    "point": ("P", ("a",)),
+    "triangular": ("w_max", ()),
+    "moment": ("M", ("a",)),
+}
+
+
+def _load_figures(load: dict[str, Any], span: sp.Expr) -> tuple[str, sp.Expr, sp.Expr, sp.Expr]:
+    """``(kind, size, a, b)`` of one load. A partial or triangular load that
+    states no start or end runs from 0 or to the span's end; a load whose size
+    or position is not stated, or that lies off the beam, is refused."""
+    kind = str(load.get("kind") or "")
+    if kind not in _LOAD_FIGURES:
+        raise ValueError(f"unknown load kind: {kind or 'none given'}; {_LOAD_SHAPE}")
+    size_key, needed = _LOAD_FIGURES[kind]
+    missing = [key for key in (size_key, *needed) if load.get(key) in (None, "")]
+    if missing:
+        raise ValueError(f"a {kind} load needs {', '.join(missing)}: it was not given and is not taken as 0")
+    a = _num(0 if load.get("a") in (None, "") else load["a"])
+    b = _num(span if load.get("b") in (None, "") else load["b"])
+    if kind == "udl":
+        a, b = _num(0), _num(span)
+    if not 0 <= a <= _num(span) or (kind in ("partial_udl", "triangular") and not a < b <= _num(span)):
+        raise ValueError(
+            f"a {kind} load must lie on the beam, from 0 to {written_in_full(float(span))} m"
+            + ("" if kind in ("point", "moment") else ", and start before it ends"))
+    return kind, _num(load[size_key]), a, b
 
 
 def _intensity(loads: list[dict[str, Any]] | None, span: sp.Expr) -> sp.Expr:
@@ -129,48 +184,129 @@ def _intensity(loads: list[dict[str, Any]] | None, span: sp.Expr) -> sp.Expr:
 
     Kinds (Macaulay step functions for anything not full-span):
       udl            w over the whole span
-      partial_udl    w over [a, b]
+      partial_udl    w over [a, b] (defaults 0..L)
       point          P at a
       triangular     linear ramp, w_max at a falling to 0 at b (defaults 0..L)
       moment         applied moment M at a
     """
     w: sp.Expr = sp.Integer(0)
     for load in _load_list(loads):
-        kind = str(load.get("kind") or "")
+        kind, size, a, b = _load_figures(load, span)
         if kind == "udl":
-            w += _num(load.get("w") or 0)
+            w += size
         elif kind == "point":
-            w += _num(load.get("P") or 0) * sp.SingularityFunction(
-                x, load.get("a", 0), -1,
-            )
+            w += size * sp.SingularityFunction(_X, a, -1)
         elif kind == "moment":
-            w += -_num(load.get("M") or 0) * sp.SingularityFunction(
-                x, load.get("a", 0), -2,
-            )
+            w += -size * sp.SingularityFunction(_X, a, -2)
         elif kind == "partial_udl":
-            a = sp.sympify(load.get("a", 0))
-            b = sp.sympify(load.get("b", span))
-            w += _num(load.get("w") or 0) * (
-                sp.SingularityFunction(x, a, 0) - sp.SingularityFunction(x, b, 0)
-            )
-        elif kind == "triangular":
+            w += size * (sp.SingularityFunction(_X, a, 0) - sp.SingularityFunction(_X, b, 0))
+        else:
             # The ramp (b - x)/(b - a) between a and b, written in step
             # functions only: a step times x does not integrate in every case.
-            a = _num(load.get("a", 0))
-            b = _num(load.get("b", span))
-            w += _num(load.get("w_max") or 0) * (
-                sp.SingularityFunction(x, a, 0)
-                - (sp.SingularityFunction(x, a, 1) - sp.SingularityFunction(x, b, 1)) / (b - a)
+            w += size * (
+                sp.SingularityFunction(_X, a, 0)
+                - (sp.SingularityFunction(_X, a, 1) - sp.SingularityFunction(_X, b, 1)) / (b - a)
             )
-        else:
-            raise ValueError(f"unknown load kind: {kind}")
     return w
+
+
+def _before_beam(expr: sp.Expr) -> sp.Expr:
+    """``expr`` just left of the beam: no load, not even one at 0, has acted."""
+    return expr.replace(sp.SingularityFunction, lambda var, start, power: sp.Integer(0)).subs(_X, 0)
+
+
+def _just_left_of(expr: sp.Expr, at: sp.Expr) -> sp.Expr:
+    """``expr`` just left of ``at``: what stands exactly there has not acted yet."""
+    return expr.replace(
+        sp.SingularityFunction,
+        lambda var, start, power: (var - start) ** power if power >= 0 and at > start else sp.Integer(0),
+    ).subs(_X, at)
+
+
+def _past_beam(expr: sp.Expr, length: sp.Expr) -> sp.Expr:
+    """``expr`` just right of the beam: every load, one at the end included, has acted."""
+    return expr.replace(
+        sp.SingularityFunction,
+        lambda var, start, power: (var - start) ** power if power >= 0 else sp.Integer(0),
+    ).subs(_X, length)
+
+
+def _support_positions(span: sp.Expr, support: str, positions: Any) -> tuple[sp.Expr, sp.Expr]:
+    """Where the beam's two ends of support are: the span's ends, or for an
+    overhang the two positions the caller gives."""
+    given = [] if positions is None else list(positions) if isinstance(positions, (list, tuple)) else [positions]
+    if support != "overhang":
+        if given:
+            raise ValueError(f"support_positions_m is for the overhang support only, not {support}")
+        return sp.Integer(0), span
+    if len(given) != 2:
+        raise ValueError(
+            "overhang requires the support positions; the solver does not guess them -- give "
+            "support_positions_m, the two supports' distances from the left end in m",
+        )
+    left, right = sorted(_num(p) for p in given)
+    if not 0 <= left < right <= span:
+        raise ValueError(f"the two supports must be at different points on the beam, from 0 to {written_in_full(float(span))} m")
+    return left, right
+
+
+def _solve(
+    span: float,
+    loads: list[dict[str, Any]] | None,
+    support: str,
+    positions: Any = None,
+) -> tuple[sp.Expr, sp.Expr, sp.Expr, sp.Expr]:
+    """``(V, M, left, right)``: the shear and moment fields with the boundary
+    conditions imposed, and the reactions at the two supports.
+
+    The conditions are read just outside the beam, so a load or a moment that
+    stands exactly on an end is inside the balance, not lost at the edge.
+    """
+    if support not in SUPPORT_CONDITIONS:
+        raise ValueError(f"unknown support condition: {support}")
+    L = _num(span)
+    at_left, at_right = _support_positions(L, support, positions)
+    C1, C2 = sp.symbols("C1 C2")
+    unknowns: list[sp.Symbol] = [C1, C2]
+    V = -sp.integrate(_intensity(loads, L), _X) + C1
+    if support == "overhang":
+        # Two pins inside the beam, both ends free: the unknowns are the pins.
+        left_pin, right_pin = sp.symbols("left_pin right_pin")
+        V = (V - C1) + left_pin * sp.SingularityFunction(_X, at_left, 0) + right_pin * sp.SingularityFunction(_X, at_right, 0)
+        M = sp.integrate(V, _X)
+        unknowns = [left_pin, right_pin]
+        eqs = [_past_beam(M, L), _past_beam(V, L)]
+    else:
+        M = sp.integrate(V, _X) + C2
+        if support == "simply_supported":
+            eqs = [_before_beam(M), _past_beam(M, L)]
+        elif support == "cantilever":
+            # Fixed at x=0, free at x=L: no moment and no shear past the free end.
+            eqs = [_past_beam(M, L), _past_beam(V, L)]
+        else:
+            # Indeterminate: slope and deflection are zero at the fixed left
+            # end; at L the deflection is zero, and so is the slope (fixed) or
+            # the moment (propped).
+            C3, C4 = sp.symbols("C3 C4")
+            theta = sp.integrate(M, _X) + C3
+            delta = sp.integrate(theta, _X) + C4
+            unknowns = [C1, C2, C3, C4]
+            eqs = [_before_beam(theta), _before_beam(delta), _past_beam(delta, L),
+                   _past_beam(theta if support == "fixed_fixed" else M, L)]
+    sol = sp.solve(eqs, unknowns, dict=True)
+    if not sol:
+        raise ValueError(f"no solution for support={support} with these loads")
+    V, M = sp.simplify(V.subs(sol[0])), sp.simplify(M.subs(sol[0]))
+    if support == "overhang":
+        return V, M, sol[0][unknowns[0]], sol[0][unknowns[1]]
+    return V, M, _before_beam(V), -_past_beam(V, L)
 
 
 def moment_field(
     span: float,
     loads: list[dict[str, Any]] | None,
     support: str = "simply_supported",
+    positions: Any = None,
 ) -> sp.Expr:
     """M(x) derived by double integration with the boundary conditions imposed.
 
@@ -181,55 +317,10 @@ def moment_field(
     support: simply_supported | fixed_fixed | cantilever |
              propped_cantilever | overhang. Indeterminate supports solve the
     compatibility condition on the integration constants -- no assumed
-    coefficient. ``overhang`` needs support positions the generic solver
-    does not guess, so it errors naming that reason.
+    coefficient. ``overhang`` is two pins at ``positions``, which the solver
+    does not guess: without them it errors naming the input.
     """
-    if support == "overhang":
-        raise ValueError(
-            "overhang requires the support positions; the generic solver does "
-            "not guess them -- supply the support locations explicitly",
-        )
-    L = sp.sympify(span)
-    w = _intensity(loads, L)
-    C1, C2 = sp.symbols("C1 C2")
-    V = -sp.integrate(w, x) + C1
-    M = sp.integrate(V, x) + C2
-
-    unknowns: list[sp.Symbol] = [C1, C2]
-    eqs: list[sp.Expr] = []
-    if support == "simply_supported":
-        eqs = [M.subs(x, 0), M.subs(x, L)]
-    elif support == "cantilever":
-        # Fixed at x=0, free at x=L: no moment and no shear at the free end.
-        eqs = [M.subs(x, L), V.subs(x, L)]
-    elif support == "fixed_fixed":
-        # Fixed at 0 (slope and deflection zero) and fixed at L: the
-        # compatibility conditions theta(L)=0 and delta(L)=0.
-        C3, C4 = sp.symbols("C3 C4")
-        theta = sp.integrate(M, x) + C3
-        delta = sp.integrate(theta, x) + C4
-        unknowns = [C1, C2, C3, C4]
-        eqs = [
-            theta.subs(x, 0), delta.subs(x, 0),
-            theta.subs(x, L), delta.subs(x, L),
-        ]
-    elif support == "propped_cantilever":
-        # Fixed at 0, pin prop at L: no moment at the prop, no deflection.
-        C3, C4 = sp.symbols("C3 C4")
-        theta = sp.integrate(M, x) + C3
-        delta = sp.integrate(theta, x) + C4
-        unknowns = [C1, C2, C3, C4]
-        eqs = [
-            theta.subs(x, 0), delta.subs(x, 0),
-            M.subs(x, L), delta.subs(x, L),
-        ]
-    else:
-        raise ValueError(f"unknown support condition: {support}")
-
-    sol = sp.solve(eqs, unknowns, dict=True)
-    if not sol:
-        raise ValueError(f"no solution for support={support} with these loads")
-    return sp.simplify(M.subs(sol[0]))
+    return _solve(span, loads, support, positions)[1].subs(_X, x)
 
 
 def _finite_in_range(value: Any, lo: float, hi: float) -> float | None:
@@ -259,25 +350,25 @@ def _between_load_points(expr: sp.Expr, at: sp.Expr) -> sp.Expr:
 
 
 def _candidate_moments(
-    M: sp.Expr, span: float, loads: list[dict[str, Any]] | None,
+    M: sp.Expr, span: float, loads: list[dict[str, Any]] | None, positions: Any = None,
 ) -> list[tuple[float, float]]:
     """``(position, moment)`` wherever the moment can be largest: both ends of
-    every stretch between load points, and each place inside a stretch where
-    the shear is zero. A stretch is a polynomial, so its zero shear is solved,
-    never skipped; a moment that jumps at a point is read on both sides."""
+    every stretch between load points and supports, and each place inside a
+    stretch where the shear is zero. A stretch is a polynomial, so its zero
+    shear is solved, never skipped; a moment that jumps at a point is read on
+    both sides."""
     ends = {sp.Integer(0), _num(span)}
-    for load in _load_list(loads):
-        for key in ("a", "b"):
-            if load.get(key) is not None:
-                at = _num(load[key])
-                if 0 < at < _num(span):
-                    ends.add(at)
+    stated = [load[key] for load in _load_list(loads) for key in ("a", "b") if load.get(key) not in (None, "")]
+    for value in (*stated, *(positions or ())):
+        at = _num(value)
+        if 0 < at < _num(span):
+            ends.add(at)
     points = sorted(ends)
     found: list[tuple[float, float]] = []
     for start, end in zip(points, points[1:]):
         stretch = sp.expand(_between_load_points(M, (start + end) / 2))
         shear = sp.Poly(sp.diff(stretch, x), x)
-        inside = [] if shear.is_zero else [r for r in shear.nroots(n=20) if r.is_real and start < r < end]
+        inside = [] if shear.is_zero else [r for r in set(shear.real_roots()) if start < r < end]
         for at in (start, end, *inside):
             position = _finite_in_range(at, 0.0, float(span))
             moment = _finite_in_range(stretch.subs(x, at), -math.inf, math.inf)
@@ -290,6 +381,7 @@ def governing_moment(
     span: float,
     loads: list[dict[str, Any]] | None,
     support: str = "simply_supported",
+    positions: Any = None,
 ) -> dict[str, Any]:
     """The governing (largest magnitude) moment along the beam and where.
 
@@ -298,10 +390,10 @@ def governing_moment(
     """
     if float(span) <= 0:
         raise ValueError("span must be > 0")
-    M = moment_field(span, loads, support)
+    M = moment_field(span, loads, support, positions)
     best_m: float | None = None
     best_pos: float = 0.0
-    for position, moment in _candidate_moments(M, float(span), loads):
+    for position, moment in _candidate_moments(M, float(span), loads, positions):
         # Equal peaks (both ends of a fixed beam) keep the first position:
         # a difference in the last digits of a float is not a larger moment.
         if best_m is None or abs(moment) > abs(best_m) + 1e-9 * max(1.0, abs(best_m)):
@@ -321,60 +413,27 @@ def reactions(
     span: float,
     loads: list[dict[str, Any]] | None,
     support: str = "simply_supported",
+    positions: Any = None,
 ) -> dict[str, Any]:
     """Support reactions from the solved shear field. Absent from the
-    platform before this solver -- exposed here, not assumed anywhere."""
+    platform before this solver -- exposed here, not assumed anywhere.
+
+    The moments are those at the two supports: what a fixed end carries, zero
+    at a pin on the beam's end, and the hogging of the overhang over a pin
+    inside it."""
     if float(span) <= 0:
         raise ValueError("span must be > 0")
-    L = sp.sympify(span)
-    w = _intensity(loads, L)
-    C1, C2 = sp.symbols("C1 C2")
-    V = -sp.integrate(w, x) + C1
-    M = sp.integrate(V, x) + C2
-    unknowns: list[sp.Symbol] = [C1, C2]
-    eqs: list[sp.Expr] = []
-    if support == "simply_supported":
-        eqs = [M.subs(x, 0), M.subs(x, L)]
-    elif support == "cantilever":
-        eqs = [M.subs(x, L), V.subs(x, L)]
-    elif support == "propped_cantilever":
-        C3, C4 = sp.symbols("C3 C4")
-        theta = sp.integrate(M, x) + C3
-        delta = sp.integrate(theta, x) + C4
-        unknowns = [C1, C2, C3, C4]
-        eqs = [
-            theta.subs(x, 0), delta.subs(x, 0),
-            M.subs(x, L), delta.subs(x, L),
-        ]
-    elif support == "fixed_fixed":
-        C3, C4 = sp.symbols("C3 C4")
-        theta = sp.integrate(M, x) + C3
-        delta = sp.integrate(theta, x) + C4
-        unknowns = [C1, C2, C3, C4]
-        eqs = [
-            theta.subs(x, 0), delta.subs(x, 0),
-            theta.subs(x, L), delta.subs(x, L),
-        ]
-    elif support == "overhang":
-        raise ValueError(
-            "overhang requires the support positions; the generic solver does "
-            "not guess them -- supply the support locations explicitly",
-        )
+    _V, M, left, right = _solve(span, loads, support, positions)
+    at_left, at_right = _support_positions(_num(span), support, positions)
+    if support == "overhang":
+        moment_left, moment_right = _just_left_of(M, at_left), _just_left_of(M, at_right)
     else:
-        raise ValueError(f"unknown support condition: {support}")
-    sol = sp.solve(eqs, unknowns, dict=True)
-    if not sol:
-        raise ValueError(f"no solution for support={support} with these loads")
-    V_solved = sp.simplify(V.subs(sol[0]))
-    M_solved = sp.simplify(M.subs(sol[0]))
-    # Reactions at the beam ends, in the shear-field sign convention.
-    shear_left = float(sp.N(V_solved.subs(x, 0)))
-    shear_right = float(sp.N(V_solved.subs(x, L)))
+        moment_left, moment_right = _before_beam(M), _past_beam(M, _num(span))
     return {
-        "reaction_left_kn": round(shear_left, 3),
-        "reaction_right_kn": round(-shear_right, 3),
-        "moment_left_kn_m": round(float(sp.N(M_solved.subs(x, 0))), 3),
-        "moment_right_kn_m": round(float(sp.N(M_solved.subs(x, L))), 3),
+        "reaction_left_kn": round(float(sp.N(left)), 3),
+        "reaction_right_kn": round(float(sp.N(right)), 3),
+        "moment_left_kn_m": round(float(sp.N(moment_left)), 3),
+        "moment_right_kn_m": round(float(sp.N(moment_right)), 3),
         "support": support,
     }
 
@@ -519,8 +578,9 @@ def resolve_beam_moment_calc(
     ),
     inputs={
         "span_m": Param("m", 0, 200, label="span"),
-        "support": Param("-", label="support condition"),
+        "support": support_param(SUPPORT_CONDITIONS),
         "loads": Param("-", kind="object", label="load list"),
+        "support_positions_m": Param("m", 0, 200, from_call=True, label="positions of the two supports of an overhang, from the left end"),
     },
     outputs={
         "moment_kn_m": "kN.m",
@@ -532,12 +592,19 @@ def resolve_beam_moment_calc(
 )
 def beam_governing_moment(
     span_m: float,
-    support: str = "simply_supported",
+    support: str | None = None,
     loads: list[dict[str, Any]] | None = None,
+    support_positions_m: list[float] | None = None,
 ) -> dict[str, Any]:
     """The governing moment of a beam, solved from its boundary conditions."""
+    support, refused = read_support(support, SUPPORT_CONDITIONS, "support")
+    if refused:
+        return refused
     try:
-        out = governing_moment(float(span_m), loads, support)
+        asked = _loads_not_given(loads)
+        if asked:
+            return asked
+        out = governing_moment(float(span_m), loads, support, support_positions_m)
     except ValueError as exc:
         return {"error": str(exc)}
     return {
@@ -558,8 +625,9 @@ def beam_governing_moment(
     ),
     inputs={
         "span_m": Param("m", 0, 200, label="span"),
-        "support": Param("-", label="support condition"),
+        "support": support_param(SUPPORT_CONDITIONS),
         "loads": Param("-", kind="object", label="load list"),
+        "support_positions_m": Param("m", 0, 200, from_call=True, label="positions of the two supports of an overhang, from the left end"),
     },
     outputs={
         "reaction_left_kn": "kN",
@@ -571,11 +639,18 @@ def beam_governing_moment(
 )
 def beam_reactions(
     span_m: float,
-    support: str = "simply_supported",
+    support: str | None = None,
     loads: list[dict[str, Any]] | None = None,
+    support_positions_m: list[float] | None = None,
 ) -> dict[str, Any]:
     """Support reactions of a beam, solved from its boundary conditions."""
+    support, refused = read_support(support, SUPPORT_CONDITIONS, "support")
+    if refused:
+        return refused
     try:
-        return reactions(float(span_m), loads, support)
+        asked = _loads_not_given(loads)
+        if asked:
+            return asked
+        return reactions(float(span_m), loads, support, support_positions_m)
     except ValueError as exc:
         return {"error": str(exc)}

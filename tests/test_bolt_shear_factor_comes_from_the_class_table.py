@@ -10,7 +10,11 @@ class. The answer now states the class and the coefficient it used.
 import pytest
 
 from app.lib import construction_formulas as cf
-from app.agents.hats.design.formulas.construction_formulas_structural_steel import _norm_code
+from app.agents.hats.design.formulas import HeldCodes, read_design_code
+
+
+def _norm_code(code):
+    return read_design_code(code, HeldCodes("AISC 360", (3,)))[0]
 
 
 @pytest.mark.parametrize("code", ["EC3", "Eurocode 3", "EN 1993-1-8", "BS EN 1993-1-8", "ec", "eurocode"])
@@ -18,7 +22,7 @@ def test_every_eurocode_spelling_is_the_eurocode(code):
     assert _norm_code(code) == "eurocode"
 
 
-@pytest.mark.parametrize("code", ["AISC 360", "aci", "ACI 318", "", None, "english"])
+@pytest.mark.parametrize("code", ["AISC 360", "aci", "ACI 318", "", None, "American"])
 def test_other_codes_stay_on_the_aisc_path(code):
     assert _norm_code(code) == "aci"
 

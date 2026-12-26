@@ -133,9 +133,11 @@ CASES: Dict[str, Case] = {
     # SS beam, UDL 10 kN/m over 6 m: M = wL^2/8 = 10*36/8 = 45 kN.m at L/2 = 3 m,
     # sagging.
     "beam_governing_moment": Case(
-        {"span_m": 6, "loads": [{"kind": "udl", "w": 10}]},
+        {"span_m": 6, "support": "simply_supported",
+         "loads": [{"kind": "udl", "w": 10}]},
         {"moment_kn_m": 45.0, "position_m": 3.0, "sense": "sagging"}, "span_m",
-        ({"span_m": "6000 mm", "loads": [{"kind": "udl", "w": 10}]},
+        ({"span_m": "6000 mm", "support": "simply_supported",
+         "loads": [{"kind": "udl", "w": 10}]},
          {"moment_kn_m": 45.0, "position_m": 3.0})),
     # Fixed-fixed, UDL 12 kN/m over 6 m: support = wL^2/12 = 12*36/12 = 36;
     # midspan = wL^2/24 = 18 kN.m; max is the support moment, 36.
@@ -151,10 +153,12 @@ CASES: Dict[str, Case] = {
     # SS 6 m, point load 12 kN at a = 2 m: R_right = P*a/L = 24/6 = 4 kN,
     # R_left = P - R_right = 8 kN; no end moments on a simple support.
     "beam_reactions": Case(
-        {"span_m": 6, "loads": [{"kind": "point", "P": 12, "a": 2}]},
+        {"span_m": 6, "support": "simply_supported",
+         "loads": [{"kind": "point", "P": 12, "a": 2}]},
         {"reaction_left_kn": 8.0, "reaction_right_kn": 4.0,
          "moment_left_kn_m": 0.0, "moment_right_kn_m": 0.0}, "span_m",
-        ({"span_m": "600 cm", "loads": [{"kind": "point", "P": 12, "a": 2}]},
+        ({"span_m": "600 cm", "support": "simply_supported",
+         "loads": [{"kind": "point", "P": 12, "a": 2}]},
          {"reaction_left_kn": 8.0, "reaction_right_kn": 4.0})),
     # (60 x 80 + 40 x 70) / 100 = 76 and (60 x 60 + 40 x 90) / 100 = 72; the
     # weights are in percent and sum to 100. Weights are required (no

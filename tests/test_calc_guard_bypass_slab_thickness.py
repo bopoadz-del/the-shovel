@@ -32,6 +32,8 @@ from app.agents.runtime import (
     _postprocess_answer,
     _predispatch_formula_calc,
 )
+from app.lib import formula_registry
+from app.lib.construction_formulas import run_calculation
 from app.core.rag.inject import format_chunks_as_system_message
 from app.core.rag.vector_store import Chunk
 from tests._dev_key import DEV_KEY
@@ -73,13 +75,6 @@ ANNOUNCE_NO_CALL = (
     "I don't have that in the retrieved excerpts for this question. "
     "I can run slab_thickness_min for this span. "
     "Would you like me to run the calculator?"
-)
-
-_GUARD_RE = re.compile(
-    r"not in the retrieved excerpts|cannot state what|"
-    r"won'?t attribute|will not attribute|"
-    r"would you like me to run",
-    re.IGNORECASE,
 )
 
 # A named code with no registered calculator. Same shape as P6b, but
@@ -189,22 +184,31 @@ def _calc_calls(out: dict) -> list[dict]:
     ]
 
 
-def _assert_slab_answer(out: dict, mm: float) -> None:
+def _assert_support_asked_then_worked(result: dict, question: str, mm: float) -> None:
+    """The support is the call's to give: the words alone are asked back with
+    the supports held, and the same call with it given is worked to the table."""
+    assert result.get("calculation") == "slab_thickness_min", result
+    assert result.get("status") == "needs_input" and result.get("missing") == ["support_condition"], result
+    support = "one_end_continuous" if "one end continuous" in question else "simply_supported"
+    held = dict(formula_registry.parameters(formula_registry.get("slab_thickness_min"))["support_condition"].choices)
+    assert held[support] in result["question"], result
+    worked = run_calculation("slab_thickness_min", {"text": question, "support_condition": support})["result"]
+    assert worked["min_thickness_mm"] == pytest.approx(mm), worked
+    assert worked["standard"] == CALC_STANDARD, worked
+
+
+def _assert_slab_answer(out: dict, question: str, mm: float) -> None:
     calls = _calc_calls(out)
     assert calls, (
         "construction_calc was not invoked; tool_calls="
         f"{out.get('tool_calls')!r} answer={out.get('answer')!r}"
     )
-    result = calls[0].get("result") or {}
-    assert result.get("calculation") == "slab_thickness_min", result
-    inner = result.get("result") if isinstance(result.get("result"), dict) else {}
-    assert inner.get("min_thickness_mm") == pytest.approx(mm), result
-    assert inner.get("standard") == CALC_STANDARD, result
+    _assert_support_asked_then_worked(calls[0].get("result") or {}, question, mm)
     answer = out.get("answer") or ""
+    # No thickness is stated until the support is given. The words around it are
+    # this engine's own: it no longer has a figure to put in place of the refusal.
     shown = str(int(mm)) if float(mm) == int(mm) else str(mm)
-    assert re.search(rf"\b{shown}\s*mm\b", answer), answer
-    assert CALC_STANDARD in answer, answer
-    assert not _GUARD_RE.search(answer), answer
+    assert not re.search(rf"\b{shown}\s*mm\b", answer), answer
 
 
 async def _chat_with_model_text(monkeypatch, question: str, model_text: str) -> dict:
@@ -233,27 +237,25 @@ async def _chat_with_model_text(monkeypatch, question: str, model_text: str) -> 
 async def test_aci_slab_thickness_invokes_slab_thickness_min(
     monkeypatch, question, mm,
 ):
-    """A guard refusal with no tool call must not ship.
+    """A guard refusal with no tool call still gets the calculator called.
 
     The mocked model returns the live refusal and makes no tool call.
-    construction_calc (slab_thickness_min) still runs, and the answer
-    states the calculator thickness with the calculator's standard.
+    construction_calc (slab_thickness_min) is still called; it asks for the
+    support, and the same call with it given is worked to the standard.
     """
     out = await _chat_with_model_text(monkeypatch, question, GUARD_REFUSAL)
     assert out["status"] == "success", out
-    _assert_slab_answer(out, mm)
+    _assert_slab_answer(out, question, mm)
 
 
 @pytest.mark.parametrize("question,mm", CASES)
 async def test_announced_slab_thickness_min_is_still_invoked(
     monkeypatch, question, mm,
 ):
-    """Naming slab_thickness_min without calling it is not an answer."""
+    """Naming slab_thickness_min without calling it still gets it called."""
     out = await _chat_with_model_text(monkeypatch, question, ANNOUNCE_NO_CALL)
     assert out["status"] == "success", out
-    _assert_slab_answer(out, mm)
-    answer = (out.get("answer") or "").lower()
-    assert "would you like me to run" not in answer
+    _assert_slab_answer(out, question, mm)
 
 
 @pytest.mark.parametrize("question", (T20, U5, E13))
@@ -275,11 +277,7 @@ async def test_predispatch_runs_slab_thickness_min(question, mm):
     )
     assert rec is not None, question
     assert rec["name"] == "construction_calc"
-    result = rec.get("result") or {}
-    assert result.get("calculation") == "slab_thickness_min", result
-    inner = result.get("result") if isinstance(result.get("result"), dict) else {}
-    assert inner.get("min_thickness_mm") == pytest.approx(mm), result
-    assert inner.get("standard") == CALC_STANDARD, result
+    _assert_support_asked_then_worked(rec.get("result") or {}, question, mm)
 
 
 @pytest.mark.parametrize("question", (U5, E13))

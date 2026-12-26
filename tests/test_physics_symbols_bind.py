@@ -158,9 +158,11 @@ def test_the_aci_form_is_recognised_however_it_is_spelled(code):
     assert rr["result"]["value"] == pytest.approx(3.396, abs=0.005)
 
 
-def test_a_non_aci_code_still_gets_the_default_form():
-    r = _run(MODULUS, {"fck_n_mm2": 35, "code": "BS 8110"})
-    assert r["result"]["unit"] == "kg/cm2"
+@pytest.mark.parametrize("fck,code", [(35, "BS 8110"), (30, "Acidic")])
+def test_a_code_not_held_is_refused_and_no_code_gets_the_default_form(fck, code):
+    r = _run(MODULUS, {"fck_n_mm2": fck, "code": code})
+    assert r["status"] == "error" and code in r["error"]
+    assert _run(MODULUS, {"fck_n_mm2": fck})["result"]["unit"] == "kg/cm2"
 
 
 # ── third attempt: live still 0/6 on 7dc1133 — the ask TEXT re-injects E/I ───

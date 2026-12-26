@@ -306,8 +306,9 @@ def _not_given(held: Iterable[tuple[float, str | None]], inputs: str) -> tuple[Q
 
 
 def _calculator_quantities(calculation: str, result: dict[str, Any], inputs: str) -> tuple[Quantity, ...]:
-    """A calculator's own outputs, each in the unit it declares, and the other
-    numbers of its result that the call was not given."""
+    """A calculator's own outputs, each in the unit the result gives for it, and
+    the other numbers of its result that the call was not given."""
+    from app.agents.driver.sheet import result_unit
     from app.lib import formula_registry
 
     spec = formula_registry.get(calculation)
@@ -317,7 +318,7 @@ def _calculator_quantities(calculation: str, result: dict[str, Any], inputs: str
     for key, value in result.items():
         number = cp._finite(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
         if key in declared and number is not None:
-            outputs.append((number, str(result.get(f"{key}_unit") or declared[key])))
+            outputs.append((number, result_unit(result, key, declared[key])))
         elif key != "notes":
             rest[key] = value
     held: list[tuple[float, str | None]] = []

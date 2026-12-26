@@ -121,10 +121,10 @@ def test_the_agents_stream_never_loses_the_stop(monkeypatch, event):
     assert _still_running(make) == []
 
 
-def test_no_wait_in_the_app_can_lose_a_cancel():
+@pytest.mark.parametrize("written", ["asyncio.wait_for", "asyncio.tasks.wait_for"])
+def test_no_wait_in_the_app_can_lose_a_cancel(written):
     """Every bounded wait of the app goes through ``within``."""
     found = [f"{path.relative_to(APP)}:{node.lineno}" for path in APP.rglob("*.py")
              for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-             if isinstance(node, ast.Attribute) and node.attr == "wait_for"
-             and isinstance(node.value, ast.Name) and node.value.id == "asyncio"]
+             if isinstance(node, ast.Attribute) and ast.unparse(node) == written]
     assert found == []

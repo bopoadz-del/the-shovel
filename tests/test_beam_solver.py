@@ -41,10 +41,10 @@ from app.agents.hats.design.formulas.construction_formulas_beam_analysis import 
 from app.lib import construction_formulas as cf
 
 
-def answer(q: str, name: str = "beam_moment_fixed_udl") -> str:
-    """The calc envelope for ``q``, through the live run path with the wrong
-    pick ``name`` -- exactly the defective route from the transcript."""
-    env = cf.run_calculation(name, {"text": q})
+def answer(q: str, name: str, **inputs) -> str:
+    """The calc envelope through the live run path: the calculator and its
+    inputs as the model gives them, the user's words beside them."""
+    env = cf.run_calculation(name, {**inputs, "text": q})
     return json.dumps(env, default=str, sort_keys=True)
 
 
@@ -108,7 +108,8 @@ def test_the_resolver_reads_numbers_from_params(params):
 
 
 def test_a_cantilever_never_gets_the_fixed_fixed_coefficient():
-    out = answer("moment of 100 kN evenly distributed on a 10 m cantilever")
+    out = answer("moment of 100 kN evenly distributed on a 10 m cantilever", "beam_governing_moment",
+                 support="cantilever", span_m=10, loads=[{"kind": "udl", "w": 10}])
     assert "83.333" not in out and "w*L^2/12" not in out
     assert '"moment_kn_m": -500.0' in out
 
@@ -121,9 +122,9 @@ def test_a_cantilever_never_gets_the_fixed_fixed_coefficient():
     ],
 )
 def test_a_classified_condition_without_a_load_errors_naming_the_reason(q, condition):
-    env = cf.run_calculation("beam_moment_fixed_udl", {"text": q})
-    assert env.get("status") == "error"
-    assert condition in str(env.get("error") or "")
+    env = cf.run_calculation("beam_governing_moment", {"text": q, "support": condition, "span_m": 5})
+    assert env.get("status") == "needs_input"
+    assert "loads is needed" in str(env.get("error") or "")
 
 
 # --- P1.2 the solver and its oracles ----------------------------------------
@@ -301,11 +302,12 @@ def test_the_solver_accepts_a_single_load_dict(loads):
     "q,condition,key",
     [
         ("moment of 100 kN evenly distributed on a 10 m cantilever", "cantilever", "support"),
-        ("moment of 100 kN evenly distributed on a 10 m beam fixed both ends", "fixed_fixed", "support_condition"),
+        ("moment of 100 kN evenly distributed on a 10 m beam fixed both ends", "fixed_fixed", "support"),
     ],
 )
 def test_the_printed_condition_equals_the_classified_condition(q, condition, key):
-    env = cf.run_calculation("beam_moment_fixed_udl", {"text": q})
+    env = cf.run_calculation("beam_governing_moment", {"text": q, "support": condition, "span_m": 10,
+                                                       "loads": [{"kind": "udl", "w": 10}]})
     assert env.get("status") == "success", env
     assert env["result"][key] == condition
     assert env["result"][key] == selected_condition(q)
@@ -322,7 +324,8 @@ def test_the_printed_condition_equals_the_classified_condition(q, condition, key
     ],
 )
 def test_total_load_over_length_resolves_by_dimension(phrasing):
-    env = cf.run_calculation("beam_moment_fixed_udl", {"text": phrasing})
+    name, params = resolve_beam_moment_calc("beam_moment_fixed_udl", {"text": phrasing})
+    env = cf.run_calculation(name, params)
     assert env.get("status") == "success", env
     assert abs(env["result"]["moment_kn_m"]) == 500.0
 

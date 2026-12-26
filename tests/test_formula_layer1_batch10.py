@@ -209,10 +209,9 @@ def test_f63_m(params, missing):
 
 @pytest.mark.parametrize("h", [0.25, 0.3])
 def test_f63_b_zero_span(h):
-    # L = 0 -> P = w x 0 / (8e) = 0 kN, no strands
-    r = _ok(F63, {"span_m": 0, "slab_thickness_m": h, "live_load_kn_m2": 3})
-    assert r[_P] == pytest.approx(0.0, abs=1e-9)
-    assert r["num_strands"] == 0
+    # no span is no slab: 0 kN and no strands was a figure for nothing
+    env = run_calculation(F63, {"span_m": 0, "slab_thickness_m": h, "live_load_kn_m2": 3})
+    assert env["status"] == "error" and "span given (0 m)" in env["error"], env
 
 
 @pytest.mark.parametrize("dl, P", [
@@ -226,9 +225,7 @@ def test_f63_b_force_linear_in_dead_load(dl, P):
     assert r[_P] == pytest.approx(P, rel=_REL)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: with no tendon drape (e = 0) P = wL^2/(8e) has no "
-    "value, but the calculator returns 0 kN (no prestress needed)"))
+# With no tendon drape (e = 0) P = wL^2/(8e) has no value.
 @pytest.mark.parametrize("span, dl", [(10, 6.25), (8, 7.0)])
 def test_f63_b_zero_eccentricity_refused(span, dl):
     _refuses(F63, {"span_m": span, "slab_thickness_m": 0.25, "live_load_kn_m2": 3,

@@ -173,10 +173,6 @@ def test_f50_b_zero_dimension_refused(params):
     _refuses(F50, params, (_P,))
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "suspected defect: a code named by its standard number ('EN 1996', "
-    "'EN 1996-1-1') is not recognised and the wall is silently checked to "
-    "TMS 402 instead of EN 1996 Annex G"))
 @pytest.mark.parametrize("code", ["EN 1996", "EN 1996-1-1"])
 def test_f50_b_code_named_by_standard(code):
     # e = 0 -> A1 = 1; u = 0.41134/0.73 = 0.56348; Phi = exp(-0.15875) = 0.85321;

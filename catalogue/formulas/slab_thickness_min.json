@@ -24,8 +24,26 @@
         "type": "text",
         "unit": "",
         "range": null,
-        "required": false,
-        "basis": ""
+        "required": true,
+        "basis": "",
+        "choices": [
+          {
+            "value": "simply_supported",
+            "means": "simply supported at both ends"
+          },
+          {
+            "value": "one_end_continuous",
+            "means": "continuous at one end, simply supported at the other"
+          },
+          {
+            "value": "both_ends_continuous",
+            "means": "continuous at both ends"
+          },
+          {
+            "value": "cantilever",
+            "means": "fixed at one end and free at the other"
+          }
+        ]
       },
       {
         "name": "code",
@@ -34,7 +52,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (ACI 318)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 2 (EC2, EN 1992)"
+          }
+        ]
       },
       {
         "name": "fy_mpa",

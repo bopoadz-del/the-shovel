@@ -220,9 +220,7 @@ def test_m04_footing_check_then_pit_and_haul(b, load, allow, pit, depth, bulk, r
     assert priced["total_cost"] == pytest.approx(cost, rel=_REL)
 
 
-@pytest.mark.xfail(strict=True, reason="suspected defect: with a footing depth and no soil unit weight, "
-                   "the bearing check subtracts an unstated overburden of depth x 18 kN/m3 "
-                   "(plan M04 convention: net pressure must not be invented)")
+# Plan M04 convention: with a footing depth and no soil unit weight, the net pressure is not invented.
 @pytest.mark.parametrize("b, load, allow, depth, fos", [
     (2.5, 1_500, 250, 1.5, 1.042),  # gross 240: 250/240 = 1.042 (an invented 18 kN/m3 gives 250/213 = 1.17)
     (2.0, 800, 220, 1.2, 1.100),    # gross 200: 220/200 = 1.100 (an invented 18 kN/m3 gives 220/178.4 = 1.23)
