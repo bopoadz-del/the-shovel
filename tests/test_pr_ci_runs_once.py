@@ -164,10 +164,9 @@ def test_an_image_job_still_runs_when_the_question_itself_failed(job, wanted):
     assert "needs.inputs.outputs.changed != 'false'" in text and "changed == 'true'" not in text
 
 
-@pytest.mark.parametrize("name, job", [("fast.yml", "targeted-tests")])
-def test_the_tests_of_a_draft_stop_when_test_yml_takes_over(name, job):
-    assert _doc(name)["jobs"][job]["if"] == "github.event.pull_request.draft"
-    assert "if" not in _doc(name)["jobs"]["two-input-lint"]
+@pytest.mark.parametrize("job, when", [("targeted-tests", "github.event.pull_request.draft"), ("two-input-lint", None)])
+def test_of_the_quick_jobs_only_the_tests_stop_when_test_yml_takes_over(job, when):
+    assert _doc("fast.yml")["jobs"][job].get("if") == when
 
 
 # --- the job time limits ----------------------------------------------------
