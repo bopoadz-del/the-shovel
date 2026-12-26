@@ -301,6 +301,21 @@ def test_two_answers_of_the_same_words_keep_their_own_sources(client, google, wo
     assert (first[3], second[3]) == ("Trench.pdf", "Wall.pdf") and first[1] != second[1]
 
 
+@pytest.mark.parametrize("fmt", ["xlsx", "docx"])
+def test_what_a_kept_report_was_made_from_is_as_before(client, google, monkeypatch, fmt):
+    """A file is kept once under what it was made from: a word more in it and
+    the same report is kept again."""
+    from app.routers import exports
+
+    kept = []
+    monkeypatch.setattr(exports, "_save_produced_to_session", lambda *_a, source, **_k: kept.append(source))
+    me = Person(client)
+    me.answered("It is 3 m wide.", _from("Trench.pdf", 4, "3 m"))
+    path = f"/v1/projects/{me.project}/conversations/{me.chat}/export"
+    assert me.call("POST", path, params={"format": fmt, "scope": "answers"}).status_code == 200
+    assert [sorted(p) for p in kept[0]["pairs"]] == [["answer", "label", "question"]]
+
+
 # -- what Google may answer ---------------------------------------------------
 
 @pytest.mark.parametrize("step,fault,code", [

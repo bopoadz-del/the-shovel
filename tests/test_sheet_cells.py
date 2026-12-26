@@ -112,6 +112,26 @@ def test_a_tag_that_would_change_the_layout_is_left_out(word):
     assert _placed([answer], [list(want)], lay_out) == list(want.values())
 
 
+@pytest.mark.parametrize("bad,lines", [(300, 300), (40, 2000)])
+def test_a_search_for_tags_that_change_the_layout_ends(monkeypatch, bad, lines):
+    """Lines that name a source by words with a figure in them are not laid out."""
+    asked = []
+
+    def lay_out(answers):
+        asked.append(sum(map(len, answers)))
+        return [c for c in _lay_out(answers) if not c[2].endswith("Wall 3 m high")]
+
+    said = ["5 m wide" if n % (lines // bad) else "see Wall 3 m high" for n in range(lines)]
+    record = ["3 m" if line.startswith("see") else "5 m" for line in said]
+    monkeypatch.setattr(sheet_cells, "_MOST_LAID_OUT", 200_000)
+    placed = _placed(["\n".join(said)], [record], lay_out)
+    assert sum(asked) < 200_000 + 5 * asked[0]
+    # What is named is right: the n-th line that is laid out is the n-th cell.
+    shown = iter(range(1, lines + 1))
+    right = ["" if line.startswith("see") else f"T0A{next(shown)}" for line in said]
+    assert all(got in ("", want) for got, want in zip(placed, right))
+
+
 @pytest.mark.parametrize("answer", ["5 m " + chr(0xF0000), chr(0xF0001) + " 5 m"])
 def test_a_text_that_holds_a_tag_character_of_its_own_names_no_cell(answer):
     assert _placed([answer], [["5 m"]]) == [""]

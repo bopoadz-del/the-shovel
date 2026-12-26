@@ -290,13 +290,15 @@ def collect_answer_pairs(
     messages: Iterable[dict[str, Any]],
     start: Optional[int] = None,
     end: Optional[int] = None,
+    *,
+    with_ids: bool = False,
 ) -> list[dict[str, str]]:
     """Pair user questions with assistant answers; skip export asks.
 
     Labels are ``A1``… in conversation order (then sliced to ``start``–``end``).
     The current H1 export ask and a prior 'report is ready' confirmation
-    are not answers. A stored answer keeps its ``message_id``: two answers may
-    say the same words from different sources.
+    are not answers. ``with_ids`` adds each stored answer's ``message_id``: two
+    answers may say the same words from different sources.
     """
     pairs: list[dict[str, str]] = []
     pending_q = ""
@@ -316,7 +318,7 @@ def collect_answer_pairs(
         if _REPORT_READY_RE.search(content):
             pending_q = ""
             continue
-        pairs.append({"question": pending_q, "answer": content, **({"message_id": raw["id"]} if raw.get("id") else {})})
+        pairs.append({"question": pending_q, "answer": content, **({"message_id": raw["id"]} if with_ids else {})})
         pending_q = ""
 
     origin = start or 1

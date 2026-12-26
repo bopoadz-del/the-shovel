@@ -120,6 +120,9 @@ Cell = Tuple[str, str, str]
 #: A stored figure with the tab and the name of its cell, both empty when not known.
 Placed = Tuple[Dict[str, Any], str, str]
 _TAGS = range(0xF0000, 0xFFFFE)  # characters no text uses: one stands for one figure
+#: How many characters are laid out, over all tries, to find the tags that change
+#: a workbook: about three seconds.
+_MOST_LAID_OUT = 3_000_000
 _TAG = re.compile(f"[{chr(_TAGS[0])}-{chr(_TAGS[-1])}]")
 
 
@@ -130,7 +133,8 @@ def place(answers: List[str], records: List[List[Dict[str, Any]]],
     Nothing is matched by what a cell says. Each figure is tagged where it
     stands in its answer, the tagged answers are laid out by the same steps as
     the workbook, and the cell a tag ends in is that figure's cell. A tag that
-    changes what is laid out is taken out again, and its figure has no cell."""
+    changes what is laid out is taken out again, and its figure has no cell.
+    When too many do, those not yet told apart have none either."""
     tags: Dict[str, Tuple[int, int, str]] = {}  # the answer, the place in its record, the figure
     at: List[Tuple[int, int, str]] = []
     plain = lay_out(answers)
@@ -148,14 +152,21 @@ def place(answers: List[str], records: List[List[Dict[str, Any]]],
             out[n] = out[n][:end] + tag + out[n][end:]
         return lay_out(out)
 
+    tries = iter(range(_MOST_LAID_OUT // (1 + sum(map(len, answers))) + 1))
+
+    def same(which: List[Tuple[int, int, str]]) -> bool:
+        return not which or (next(tries, None) is not None
+                             and [(t, c, _TAG.sub("", w)) for t, c, w in laid(which)] == plain)
+
     def harmless(which: List[Tuple[int, int, str]]) -> List[Tuple[int, int, str]]:
-        if not which or [(t, c, _TAG.sub("", w)) for t, c, w in laid(which)] == plain:
+        if same(which):
             return which
         if len(which) == 1:
             return []
         half = len(which) // 2
-        both = harmless(which[:half]) + harmless(which[half:])
-        return both if [(t, c, _TAG.sub("", w)) for t, c, w in laid(both)] == plain else []
+        first, second = harmless(which[:half]), harmless(which[half:])
+        # Each half was laid out alone; only two that hold tags need it together.
+        return first + second if not first or not second or same(first + second) else first
 
     where: Dict[Tuple[int, int], Tuple[str, str]] = {}
     for tab, cell, words in laid(harmless(at)):

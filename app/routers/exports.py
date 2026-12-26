@@ -2063,7 +2063,8 @@ async def export_conversation_message(
 
         parsed = parse_answer_report_range(range or "")
         start, end = parsed if parsed else (None, None)
-        pairs = collect_answer_pairs(msgs, start, end)
+        # A file is kept under what it was made from, so its pairs stay as they are.
+        pairs = collect_answer_pairs(msgs, start, end, with_ids=to == TO_SHEET)
         if not pairs:
             raise HTTPException(
                 404, "No assistant answers in this conversation to export",
