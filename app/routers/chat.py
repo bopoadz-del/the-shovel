@@ -1473,6 +1473,9 @@ async def chat_stream_v1(
     # caller cannot stream into a victim's ws-{pid} conversation.
     if conversation_id is not None:
         (await _off_loop(_enforce_conversation_access, conversation_id, auth))
+    # The turn may be started twice below; its question is stored once.
+    from app.core import agent_memory
+    agent_memory.one_question()
     # The turn's chat session: only its files (and the project's own) are
     # listed or searched while it runs, the attachment lookup below included
     # (projects.document_in_scope). Set in the request's context, which the
