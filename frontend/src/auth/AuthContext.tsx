@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { ApiError, apiGet, apiPost } from '../lib/api'
+import { ApiError, apiGet, apiPost, apiSignOut, signOutSettled } from '../lib/api'
 import {
   clearRememberedEmail,
   clearToken,
@@ -114,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string,
     remember = true,
   ): Promise<void> => {
+    await signOutSettled()
     const data = await apiPost<LoginResponse>('/v1/users/login', { email, password })
     // remember=true  -> localStorage, survives a browser restart
     // remember=false -> sessionStorage, gone when the tab closes
@@ -157,6 +158,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = (): void => {
+    // The server ends the session too, so a copy of the token stops working.
+    // Signing out here never waits for it or fails with it.
+    void apiSignOut()
     clearToken()
     setUser(null)
   }

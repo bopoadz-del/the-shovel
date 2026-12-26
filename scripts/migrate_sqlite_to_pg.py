@@ -221,6 +221,8 @@ def _migrate_users(
             "display_name": row["display_name"],
             "role": row["role"] or "user",
             "created_at": row["created_at"],
+            # Without it a session ended here would be live again there.
+            "pw_version": (row["pw_version"] if "pw_version" in row.keys() else 0) or 0,
         }
         if dry_run:
             inserted += 1
@@ -229,9 +231,9 @@ def _migrate_users(
             text(
                 """
                 INSERT INTO users (
-                    id, email, password_hash, salt, display_name, role, created_at
+                    id, email, password_hash, salt, display_name, role, created_at, pw_version
                 ) VALUES (
-                    :id, :email, :password_hash, :salt, :display_name, :role, :created_at
+                    :id, :email, :password_hash, :salt, :display_name, :role, :created_at, :pw_version
                 )
                 ON CONFLICT (id) DO NOTHING
                 """
