@@ -18,7 +18,8 @@ CREATE TABLE users (
     display_name  TEXT,
     role          TEXT NOT NULL DEFAULT 'user'
                   CHECK (role IN ('user', 'admin')),
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    pw_version    INTEGER NOT NULL DEFAULT 0
 );
 
 INSERT INTO users (id, email, password_hash, salt, display_name, role, created_at)

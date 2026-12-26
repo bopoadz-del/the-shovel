@@ -153,6 +153,17 @@ except Exception as e:
 security = HTTPBearer(auto_error=False)
 
 
+async def _session_user(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """The user a decoded session token signs in, or 401: the user is gone, or
+    the session was ended by a password change, a reset or a sign-out."""
+    user = await _off_loop(users_store.get_user_by_id, payload.get("user_id"))
+    if not user:
+        raise HTTPException(status_code=401, detail="Token user no longer exists")
+    if not jwt_auth.session_is_current(payload, user):
+        raise HTTPException(status_code=401, detail="This session has ended. Sign in again.")
+    return user
+
+
 async def require_api_key(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)
 ) -> Dict[str, Any]:
@@ -174,9 +185,7 @@ async def require_api_key(
             payload = None
 
         if payload is not None:
-            user = (await _off_loop(users_store.get_user_by_id, payload.get("user_id")))
-            if not user:
-                raise HTTPException(status_code=401, detail="Token user no longer exists")
+            user = await _session_user(payload)
             principal = {
                 # Legacy require_api_key keys (callers read these)
                 "user": user["email"],
@@ -267,9 +276,7 @@ async def require_user(
         payload = None
 
     if payload is not None:
-        user = (await _off_loop(users_store.get_user_by_id, payload.get("user_id")))
-        if not user:
-            raise HTTPException(status_code=401, detail="Token user no longer exists")
+        user = await _session_user(payload)
         principal = {
             "user_id": user["id"],
             "role": user["role"],
