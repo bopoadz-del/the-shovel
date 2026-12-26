@@ -1,9 +1,12 @@
 """A permanent delete removes the files, the log rows and the table rows, keeps
 what another project uses, and names every file it could not remove."""
+import asyncio
 import json
 import os
+import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,16 +14,17 @@ from sqlalchemy import column, func, insert, inspect, select, table, update
 
 from app.agents.driver import trace_store
 from app.blocks.learning_engine import LearningEngineBlock
-from app.core import (
-    agent_memory, audit, byte_store, conversation_wbs, doc_index, jsonl_events, jwt_auth,
-    llm_memory, project_purge, projects, shovel_memory, users,
-)
+from app.core import agent_memory, audit, byte_store, conversation_wbs, doc_index, jsonl_events
+from app.core import jwt_auth, llm_memory, project_purge, projects, shovel_memory, users
 from app.core.construction_learning import ConstructionLearningEngine
 from app.core.models import Document, DocIndexEntry
 from app.core.rag import audit as rag_audit
 from app.core.rag import dataset_log
 from app.lib import new_domain_candidates
 from app.main import app
+from app.routers import admin as admin_routes
+from app.routers import exports as export_routes
+from app.routers import projects as project_routes
 from scripts.bill_plan_once import default_work_dir
 
 
@@ -662,8 +666,6 @@ def test_the_cleanup_script_deletes_as_the_app_does(client, dry_run):
 
 @pytest.mark.parametrize("kind", ["xlsx", "docx"])
 def test_a_rendered_export_is_sent_whole_and_leaves_no_file(client, monkeypatch, tmp_path, kind):
-    import tempfile
-
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     before = set(os.listdir(tmp_path))
     pid = _project()
@@ -676,10 +678,6 @@ def test_a_rendered_export_is_sent_whole_and_leaves_no_file(client, monkeypatch,
 
 @pytest.mark.parametrize("broken_off", [False, True])
 def test_a_download_that_is_broken_off_leaves_no_file_either(tmp_path, broken_off):
-    import asyncio
-
-    from app.routers.exports import _RenderedFile
-
     path = _write(str(tmp_path / "r" / "x.txt"), "words")
     sent = []
 
@@ -689,7 +687,7 @@ def test_a_download_that_is_broken_off_leaves_no_file_either(tmp_path, broken_of
             raise ConnectionResetError
 
     async def go():
-        await _RenderedFile(path)({"type": "http", "method": "GET", "headers": []}, None, send)
+        await export_routes._RenderedFile(path).__call__({"type": "http", "method": "GET", "headers": []}, None, send)
 
     if broken_off:
         with pytest.raises(ConnectionResetError):
@@ -701,7 +699,134 @@ def test_a_download_that_is_broken_off_leaves_no_file_either(tmp_path, broken_of
 
 
 async def _no_file_is_no_error(path):
-    from app.routers.exports import _RenderedFile
-
     with pytest.raises(RuntimeError, match="does not exist"):
-        await _RenderedFile(path)({"type": "http", "method": "GET", "headers": []}, None, None)
+        await export_routes._RenderedFile(path).__call__({"type": "http", "method": "GET", "headers": []}, None, None)
+
+
+# --- each step by itself -------------------------------------------------------
+
+@pytest.mark.parametrize("reason", ["", "disk away"])
+def test_a_store_that_cannot_be_read_refuses_the_delete(client, monkeypatch, reason):
+    blocked = SimpleNamespace(reason="unavailable", detail=reason) if reason else None
+    monkeypatch.setattr(byte_store, "_store_blocks_absence_checks", lambda: blocked)
+    if reason:
+        with pytest.raises(byte_store.StoreUnavailable, match=reason):
+            byte_store.require_available()
+    else:
+        assert byte_store.require_available() is None
+    assert os.path.isdir(byte_store.store_root())
+
+
+@pytest.mark.parametrize("doc, own", [
+    ({"id": "d1", "file_path": "/a/x.txt", "stored_as": "in/s_x.txt"}, ["/a/x.txt", "s_x.txt"]),
+    ({"id": "d2", "file_path": None, "stored_as": "s_y.txt"}, ["s_y.txt"]),
+    ({"id": "d3", "file_path": "/a/z.txt"}, ["/a/z.txt"]),
+])
+def test_where_a_documents_files_may_be(client, doc, own):
+    own = [p if p.startswith("/") else os.path.join(byte_store.store_root(), p) for p in own]
+    assert project_purge.original_files(doc) == own
+    every = [p for p in project_purge.document_files(doc) if p]
+    assert every[:len(own)] == own and projects._preview_cache_path(doc) in every
+
+
+@pytest.mark.parametrize("words", ["one", "two words"])
+def test_the_steps_of_a_purge_remove_files_then_rows(client, words):
+    pid, other = _project(), _project("Neighbour")
+    doc, kept = _document(pid, "a.txt", words), _document(other, "b.txt", words)
+    chat = f"ws-{pid}-1"
+    ledger = _write(os.path.join(os.environ["DATA_DIR"], "projects", pid, "m.jsonl"), words)
+    report = project_purge.new_report()
+    assert project_purge.remove_document_files([doc], report) is report
+    assert (report["files_removed"], os.path.exists(doc["file_path"])) == (1, False)
+    assert project_purge.remove_project_files(pid, [doc], [chat], report) is report
+    assert (report["files_removed"], os.path.exists(ledger)) == (2, False)
+    with projects.SessionLocal() as session:
+        assert project_purge.delete_project_rows(session, pid, [chat]) >= 1
+        session.commit()
+    assert projects.get_document(doc["id"]) is None
+    assert projects.get_document(kept["id"]) and os.path.exists(kept["file_path"])
+
+
+@pytest.mark.parametrize("ages, days", [([9, 1], 5), ([9, 7], 5)])
+def test_only_what_is_older_goes(client, ages, days):
+    pid = _project()
+    docs = [_document(pid, f"n{age}.txt", "words") for age in ages]
+    for doc, age in zip(docs, ages):
+        _age(doc["id"], age)
+    gone = [d["id"] for d in projects.purge_documents_older_than(days) if d["project_id"] == pid]
+    assert gone == [d["id"] for d, age in zip(docs, ages) if age > days]
+    assert [projects.get_document(d["id"]) is None for d in docs] == [age > days for age in ages]
+
+
+@pytest.mark.parametrize("old", [0, 2])
+def test_the_retention_run_is_counted_and_written_down(client, old):
+    pid = _project()
+    for i in range(old):
+        _age(_document(pid, f"r{i}.txt", "words")["id"], 4000)
+    counts = project_routes._purge_expired(3000, "purge-admin")
+    assert counts == {"documents_purged": old, "files_removed": old, "files_not_removed": [], "failed": []}
+    assert [e["event"] for e in audit.read_audit(project_id=pid)].count("document.deleted") == old
+    assert audit.read_audit()[-1]["event"] == "governance.purge"
+
+
+@pytest.mark.parametrize("state, code", [("archived", None), ("active", 409), ("missing", 404), ("reader", 403)])
+def test_who_may_purge_and_what(client, state, code):
+    pid = _project() if state != "missing" else "no-such-project"
+    if state in ("archived", "reader"):
+        projects.archive_project(pid)
+    auth = {"user_id": "purge-admin", "role": "user" if state == "reader" else "admin"}
+    if code:
+        with pytest.raises(admin_routes.HTTPException) as refused:
+            admin_routes.admin_purge_archived_project(pid, auth)
+        assert refused.value.status_code == code
+    else:
+        assert admin_routes.admin_purge_archived_project(pid, auth)["status"] == "purged"
+        assert projects.get_project(pid) is None
+
+
+@pytest.mark.parametrize("mode, ids, code", [
+    ("delete", "own", None), ("export", "own", None), ("remove", "own", 400), ("delete", "none", 400),
+    ("delete", "many", 400), ("delete", "own", 403)])
+def test_a_named_list_of_documents_is_read_or_deleted(client, monkeypatch, mode, ids, code):
+    pid = _project()
+    doc, stuck = _document(pid, "l.txt", "listed"), _document(pid, "m.txt", "stuck")
+    foreign = _document(_project("Neighbour"), "f.txt", "foreign")
+    real = projects.purge_document
+
+    def purge(doc_id):
+        if doc_id == stuck["id"]:
+            raise RuntimeError("row locked")
+        return real(doc_id)
+
+    monkeypatch.setattr(projects, "purge_document", purge)
+    listed = {"own": [doc["id"], stuck["id"], foreign["id"], "gone"], "none": [], "many": ["x"] * 5001}[ids]
+    req = admin_routes._DeleteDocsRequest(project_id=pid, doc_ids=listed, mode=mode)
+    auth = {"user_id": "purge-admin", "role": "user" if code == 403 else "admin"}
+    if code:
+        with pytest.raises(admin_routes.HTTPException) as refused:
+            admin_routes.admin_corpus_delete_docs(req, auth)
+        assert refused.value.status_code == code
+        return
+    body = admin_routes.admin_corpus_delete_docs(req, auth)
+    assert (body["not_found"], body["wrong_project"]) == (["gone"], [foreign["id"]])
+    if mode == "export":
+        assert [d["id"] for d in body["docs"]] == [doc["id"], stuck["id"]]
+    else:
+        assert (body["deleted"], body["files_removed"]) == (1, 1)
+        assert body["failed"] == [{"id": stuck["id"], "error": "row locked"}]
+    assert os.path.exists(doc["file_path"]) is (mode == "export")
+
+
+@pytest.mark.parametrize("periods, code", [([{"period": "M1", "pv": 10, "ev": 8, "ac": 9}], None), ([], 400)])
+async def test_the_earned_value_workbook_is_rendered_for_one_download(client, periods, code):
+    pid = _project()
+    req = export_routes.EvmExportRequest(periods=periods, bac=100)
+    auth = {"user_id": "purge-user", "role": "user"}
+    if code:
+        with pytest.raises(export_routes.HTTPException) as refused:
+            await export_routes.export_evm(pid, req, auth)
+        assert refused.value.status_code == code
+        return
+    sent = await export_routes.export_evm(pid, req, auth)
+    assert isinstance(sent, export_routes._RenderedFile) and os.path.getsize(sent.path) > 1000
+    os.remove(sent.path)
