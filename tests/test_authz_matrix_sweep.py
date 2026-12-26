@@ -11,7 +11,8 @@ Surfaces: open detail, list documents, upload document, delete project,
 RAG search, project memory, execute-with-project_id.
 
 Expected access:
-  open+docs+upload+rag+execute -> owner: yes; stranger: shared only.
+  open+docs+rag+execute -> owner: yes; stranger: shared only.
+  upload           -> owner: private only; a shared project's library is an admin's.
   memory           -> owner only.
   delete           -> owner or admin (soft-archive curation); strangers denied.
 
@@ -132,9 +133,9 @@ MATRIX = [
     ("upload", "owner",    "private", True),
     ("upload", "admin",    "private", True),
     ("upload", "stranger", "private", False),
-    ("upload", "owner",    "shared",  True),
+    ("upload", "owner",    "shared",  False),
     ("upload", "admin",    "shared",  True),
-    ("upload", "stranger", "shared",  True),
+    ("upload", "stranger", "shared",  False),
     ("delete", "stranger", "private", False),
     ("delete", "stranger", "shared",  False),
     # Same grant as open: owner / admin / shared-stranger. A new RAG

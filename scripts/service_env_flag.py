@@ -21,6 +21,9 @@ Safety, in order:
      read the value back again and search the new tasks' CloudWatch stream
      for the startup line that proves the flag took, when the key has one.
 
+A READ_ONLY switch (value `read`) is only reported as on or off; it cannot be
+written here.
+
 Map mode (P-H1c, `--map true`) is for an allowlisted key that the live task
 definition does not map at all.
   - It copies the LIVE task definition: the revision the service runs, not
@@ -71,6 +74,13 @@ ALLOWLIST: dict[str, str] = {
 }
 
 _BOOL_VALUES = {"true", "false"}
+
+# Yes/no switches whose state this script tells and never writes: asked for
+# with the value "read"; any other value is refused.
+READ_ONLY = frozenset({"ALLOW_OPEN_REGISTRATION"})
+READ = "read"
+# What the app takes as on (_registration_allowed); anything else is off.
+_ON_VALUES = {"1", "true", "yes"}
 
 
 class Refused(Exception):
@@ -315,10 +325,29 @@ def _find_proof(clients: Clients, group: str, streams: list[str], pattern: str,
     return ""
 
 
+def read_switch(key: str, clients: Clients, cluster: str, service: str, out=print) -> int:
+    """Say whether a :data:`READ_ONLY` switch is on in the live task: on or
+    off, never the stored text. Nothing is written."""
+    td = _live_task_definition(clients, cluster, service)
+    mapping = find_mapping(td, key)
+    held = ""
+    if mapping.where == "secret":
+        held = read_value(_secret_string(clients, mapping.secret_id), mapping.json_key)
+    elif mapping.where == "environment":
+        held = next(env.get("value") or "" for c in td["containerDefinitions"]
+                    if c.get("name", "") == mapping.container
+                    for env in c.get("environment") or [] if env.get("name") == key)
+    out(f"mapped_in_task_definition={mapping.where}")
+    out(f"{key} is {'on' if held.strip().lower() in _ON_VALUES else 'off'} on live; nothing written")
+    return 0
+
+
 def run(key: str, value: str, execute: bool, clients_factory: Callable[[], Clients],
         cluster: str, service: str, out=print, sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.time, log_attempts: int = 20,
         map_key: bool = False) -> int:
+    if key in READ_ONLY and value == READ:
+        return read_switch(key, clients_factory(), cluster, service, out)
     try:
         value = validate_request(key, value)
     except Refused as exc:

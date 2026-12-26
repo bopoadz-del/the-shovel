@@ -127,7 +127,7 @@ def test_unknown_rule_id_raises_key_error(rule_id):
 )
 def test_unrounded_reads_the_expression_structure(monkeypatch, expression, values, result, unrounded):
     synthetic = {"id": "synthetic.count", "type": "formula", "expression": expression,
-                 "thresholds": {"unit": "items"}, "provenance": {}, "credibility_tier": 3}
+                 "variables": {name: {} for name in values}, "thresholds": {"unit": "items"}, "provenance": {}, "credibility_tier": 3}
     monkeypatch.setattr(kb, "get_rule", lambda rule_id: synthetic)
     out = kb.evaluate("synthetic.count", **values)
     assert out["result"] == result

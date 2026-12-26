@@ -10,6 +10,7 @@ Roadmap V2 · Part 0:
 import io
 import math
 import os
+import sys
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -79,12 +80,9 @@ def _owned_or_404(
     project owned by the seeding account). Mutating handlers are
     unaffected — they never pass ``role``.
 
-    2026-07-25 — document upload uses the SAME extended access rule
-    (``read_only=True`` + caller role). The pilot works on shared projects:
-    anyone who can OPEN a project must be able to add documents to it —
-    the old owner-only check made the upload button 404 with "Project not
-    found" on every project the caller didn't personally create, which
-    testers reported as "upload is broken". Destructive mutations
+    Opening a project is not changing it: adding a document to its library or
+    replacing one also asks ``store.may_change_documents``
+    (:func:`_may_change_documents_or_404`). Destructive mutations
     (delete/clear/archive) stay owner-only.
 
     ``doc_limit``/``doc_offset`` paginate the returned documents (default None
@@ -101,6 +99,14 @@ def _owned_or_404(
     if not proj:
         raise HTTPException(404, f"Project '{project_id}' not found")
     return proj
+
+
+def _may_change_documents_or_404(project_id: str, auth: Dict[str, Any],
+                                 uploader_id: Optional[str] = None) -> None:
+    """404 unless the caller may add to (or, for ``uploader_id``'s document,
+    replace in) the project's library: ``store.may_change_documents``."""
+    if not store.may_change_documents(project_id, auth["user_id"], auth.get("role"), uploader_id):
+        raise HTTPException(404, f"Project '{project_id}' not found")
 
 
 # ── request models ──────────────────────────────────────────────────────────
@@ -407,6 +413,8 @@ async def get_project(project_id: str, auth: dict = Depends(require_user)):
     # the documents the project holds, and how many of them search reaches.
     proj["held_document_count"] = store.count_documents(project_id, visible_only=True)
     proj["searchable_document_count"] = None
+    # Whether this caller's "Add to project" is taken (the route's own rule).
+    proj["may_add_documents"] = store.may_change_documents(project_id, auth["user_id"], auth.get("role"))
 
     # Live chunk counts come from the vector store, not the legacy doc_index
     # JSON blob. Bulk-inserted chunks (the master-corpus migration) never touch
@@ -1150,7 +1158,11 @@ async def add_document(
 
     ``session_id`` (W2) attaches the file to one chat session of this
     project: it is listed under that session, pinned to its questions, and
-    kept out of the project's search.
+    kept out of the project's search. Only its uploader sees it, so anyone who
+    can open the project may attach one.
+
+    Without ``session_id`` the file joins the project's library: the project's
+    owner or an admin; a project shared with every account, an admin only.
 
     This STORES and CLASSIFIES the file — it runs no pipeline, no blocks, no
     analysis. Attaching a file is not the same as asking for analysis; run a
@@ -1160,8 +1172,6 @@ async def add_document(
     ASCII-safe stand-in as the multipart filename; the type is proven from
     the content when the name has no extension or a contradicting one.
     """
-    # Anyone who can OPEN the project can add documents to it (shared pilot
-    # projects + admin access) — see _owned_or_404's 2026-07-25 note.
     proj = _owned_or_404(
         project_id, auth["user_id"], read_only=True,
         role=auth.get("role", "user"), doc_limit=0,
@@ -1170,6 +1180,8 @@ async def add_document(
     # id is checked before any byte is stored.
     if session_id is not None:
         session_id = _session_id_for_upload(project_id, session_id, auth["user_id"])
+    else:
+        _may_change_documents_or_404(project_id, auth)
 
     original_name = upload_limits.upload_display_name(display_name, file.filename)
     if not original_name or original_name in (".", ".."):
@@ -1234,7 +1246,8 @@ async def add_document(
         metadata=upload_meta,
     )
     await audit.arecord("document.added", project_id=project_id,
-                 document_id=doc["id"], name=original_name, size=size, user_id=auth["user_id"])
+                 document_id=doc["id"], name=original_name, size=size, user_id=auth["user_id"],
+                 chat_file=session_id is not None)
     # Only the admin path adds to the project's knowledge base (owner ruling,
     # app/core/privileges.py). A user's upload is stored, not indexed.
     from app.core import privileges
@@ -1322,7 +1335,8 @@ async def restore_document_bytes(
 ):
     """Replace the stored bytes of an existing document. The row id stays.
 
-    Same access as adding a document: anyone who can open the project.
+    The document's uploader, the project's owner or an admin; in a project
+    shared with every account, an admin only. Anyone else: not found (404).
     A file attached to a chat: only from that chat (``session_id``), by the
     user who attached it; from anywhere else it is not found (404), the same
     rule as delete, fetch and ask by id (``store.document_in_scope``).
@@ -1339,6 +1353,9 @@ async def restore_document_bytes(
     if not doc or owner not in {project_id, resolved} or not store.document_in_scope(
             doc.get("metadata"), _chat_scope(session_id, auth["user_id"])):
         raise HTTPException(404, f"Document '{document_id}' not found")
+    meta = store.coerce_document_metadata(doc.get("metadata"))
+    if not store.is_session_document(meta):
+        _may_change_documents_or_404(project_id, auth, meta.get("uploader_id"))
 
     inspection = store.document_byte_inspection(doc)
     if inspection.reason == "drive_source":
@@ -1529,7 +1546,8 @@ async def update_document(
     auth: dict = Depends(require_user),
 ):
     """Set ``drive_file_id`` on an existing document. A project document:
-    owner or admin only, as before. A file attached to a chat: only from
+    owner or admin only, and in a project shared with every account an admin
+    only. A file attached to a chat: only from
     that chat (``session_id``), by the user who attached it; from anywhere
     else, and for anyone else, it is not found (404) -- the same rule as
     delete, fetch and ask by id (``store.document_in_scope``).
@@ -1554,6 +1572,9 @@ async def update_document(
             raise HTTPException(404, f"Project '{project_id}' not found")
         if proj.get("user_id") != auth["user_id"] and not is_admin:
             raise HTTPException(403, "Admin or project owner required")
+        # The id decides which file the document is fetched from: in a project
+        # shared with every account it is an admin's to set, like the file.
+        _may_change_documents_or_404(project_id, auth)
 
     drive_file_id = (req.drive_file_id or "").strip()
     if not is_valid_drive_file_id(drive_file_id):
@@ -1610,7 +1631,8 @@ async def delete_document(
     index_pruned = purged["index_pruned"]
     await audit.arecord("document.deleted", project_id=project_id,
                  document_id=document_id, file_removed=file_removed,
-                 index_pruned=index_pruned, user_id=auth["user_id"])
+                 index_pruned=index_pruned, user_id=auth["user_id"],
+                 chat_file=bool(meta.get("session_id")))
     return {
         "status": "deleted",
         "document_id": document_id,
@@ -1623,12 +1645,20 @@ async def delete_document(
 async def project_audit(
     project_id: str, limit: int = 100, auth: dict = Depends(require_user)
 ):
-    """The audit trail for a project — uploads, deletions, purges."""
+    """The audit trail for a project — uploads, deletions, purges.
+
+    A file attached to a chat is named only to the user who attached it. Rows
+    written before ``chat_file`` was recorded are told by the document."""
+    from app.core.offload import off_loop
+
     _owned_or_404(project_id, auth["user_id"])
-    return {
-        "project_id": project_id,
-        "entries": audit.read_audit(limit, project_id),
-    }
+    chat_files = await off_loop(store.session_hidden_document_ids, project_id)
+    entries = [
+        entry for entry in await off_loop(audit.read_audit, sys.maxsize, project_id)
+        if entry.get("user_id") == auth["user_id"]
+        or not (entry.get("chat_file") or entry.get("document_id") in chat_files)
+    ]
+    return {"project_id": project_id, "entries": entries[-limit:]}
 
 
 @router.get("/v1/governance")

@@ -1071,6 +1071,29 @@ def get_project(
     return proj
 
 
+def may_change_documents(project_id: str, user_id: Optional[str], role: Optional[str],
+                         uploader_id: Optional[str] = None) -> bool:
+    """Whether the caller may add a document to a project's library, or replace
+    one that ``uploader_id`` added.
+
+    An admin: always. Anyone else: only in a project that is not shared with
+    every account (the Master Corpus under either of its ids, the
+    general-knowledge libraries, an admin-approved project), as its owner or,
+    for a replacement, as the document's own uploader. Reading a shared
+    project gives no right to change it, and neither does owning its row."""
+    if (role or "").lower() == "admin":
+        return True
+    if not user_id:
+        return False
+    source_id = storage_project_id(project_id)
+    _ensure_db()
+    with SessionLocal() as session:
+        project = session.get(Project, source_id)
+    if project is None or source_id == MASTER_CORPUS_SOURCE_PROJECT_ID or _is_shared_platform_grant(project):
+        return False
+    return user_id in (project.user_id, uploader_id)
+
+
 def project_owner(project_id: str) -> Optional[str]:
     """Return the user_id that owns the project, or None if the project doesn't exist."""
     _ensure_db()
@@ -2716,6 +2739,14 @@ def document_in_scope(meta: Any, scope: Optional[Tuple[str, str]] = None) -> boo
     if not scope:
         return False
     return (str(meta.get("session_id")), str(meta.get("uploader_id") or "")) == scope
+
+
+def attached_by_or_shared(meta: Any, user_id: str) -> bool:
+    """True for the project's own document, and for a chat session's file only
+    when ``user_id`` attached it. For a route that is given a document id and
+    no chat to look in (``document_in_scope`` asks for the chat as well)."""
+    meta = coerce_document_metadata(meta)
+    return not _names_a_session(meta) or str(meta.get("uploader_id") or "") == str(user_id)
 
 
 def _outside_any_session():

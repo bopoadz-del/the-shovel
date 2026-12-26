@@ -454,10 +454,12 @@ def _may_export_conversation(
     return conv["owner_id"] == user_id
 
 
-def _require_document_in_project(project_id: str, document_id: str) -> Dict[str, Any]:
-    """Load a document only when it belongs to this project (or its storage alias)."""
+def _require_document_in_project(project_id: str, document_id: str, user_id: str) -> Dict[str, Any]:
+    """Load a document only when it belongs to this project (or its storage
+    alias) and is the project's own, or a file ``user_id`` attached to a chat
+    of theirs: for anyone else such a file is not there."""
     doc = projects_store.get_document(document_id)
-    if not doc:
+    if not doc or not projects_store.attached_by_or_shared(doc.get("metadata"), user_id):
         raise HTTPException(404, "document not found")
     stored = doc.get("project_id")
     # Test fixtures (and a few in-memory mocks) omit project_id after
@@ -469,10 +471,10 @@ def _require_document_in_project(project_id: str, document_id: str) -> Dict[str,
     return doc
 
 
-def _categories_from_document(project_id: str, document_id: str) -> List[Dict[str, Any]]:
+def _categories_from_document(project_id: str, document_id: str, user_id: str) -> List[Dict[str, Any]]:
     """Derive cost-BOQ categories from an uploaded priced BOQ via boq_processor
     (groups its line items by section). Raises 4xx if no priced items parse."""
-    doc = _require_document_in_project(project_id, document_id)
+    doc = _require_document_in_project(project_id, document_id, user_id)
     if not doc.get("file_path"):
         raise HTTPException(404, "document not found")
     from app.blocks.boq_processor import BOQProcessorBlock
@@ -758,7 +760,7 @@ async def export_cost_boq(
             400, "provide `categories` or a `document_id` to derive them from",
         )
     if not categories:
-        categories = _categories_from_document(project_id, req.document_id)
+        categories = _categories_from_document(project_id, req.document_id, auth["user_id"])
     from app.lib.boq_excel import generate_cost_boq
     meta = {
         "title": req.title or f"{name} — Bill of Quantities",
@@ -991,7 +993,7 @@ async def price_boq(
     name = req.project_name or proj.get("name") or "Project"
     # Ownership before asset-type validation so a foreign document_id
     # cannot be distinguished from a missing one via a 400.
-    doc = _require_document_in_project(project_id, req.document_id)
+    doc = _require_document_in_project(project_id, req.document_id, auth["user_id"])
     if not doc.get("file_path"):
         raise HTTPException(404, "document not found")
 
@@ -1274,7 +1276,7 @@ async def export_schedule_from_document(
     if not req.document_ids:
         raise HTTPException(400, "document_ids is required and must be non-empty")
     for document_id in req.document_ids:
-        _require_document_in_project(project_id, document_id)
+        _require_document_in_project(project_id, document_id, auth["user_id"])
     name = req.project_name or proj.get("name") or "Project"
     working_week = _working_week(req, proj)
     from app.lib.schedule_feed import extract_documents_text, extract_schedule_feed
@@ -2185,7 +2187,7 @@ async def export_schedule_from_boq(
     """
     _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
-    doc = _require_document_in_project(project_id, req.document_id)
+    doc = _require_document_in_project(project_id, req.document_id, auth["user_id"])
     if not doc.get("file_path"):
         raise HTTPException(404, "document not found")
 

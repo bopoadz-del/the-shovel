@@ -3,12 +3,14 @@
 # `github.event.pull_request.draft == false`). While a PR is a draft, only
 # these cheap gates run so the author can iterate without paying the 20-45
 # minute full suite on every push. Target: <=5 minutes of runner time.
+# Once it is ready, test.yml runs every test the change can reach, so
+# targeted-tests stops: it would run the same tests a second time. The
+# two-input lint has no other home and runs in both states.
 #
 # Mechanism, not special cases: this file carries no branch names or PR
 # numbers. The targeted test selection is the same `tests_for` mapping the
-# ready-state mutation gate uses (scripts/mutation_gate.py), so a test that
-# runs here is the same test CI-M would use to kill a mutant on the changed
-# function.
+# mutation gate uses (scripts/mutation_gate.py), so a test that runs here is
+# the same test CI-M would use to kill a mutant on the changed function.
 name: fast
 
 on:
@@ -24,7 +26,7 @@ concurrency:
 
 jobs:
   two-input-lint:
-    # Gate 2 from the mutation gate, alone. Pure AST over the diff -- no app
+    # Gate 2 of scripts/mutation_gate.py. Pure AST over the diff -- no app
     # dependencies, no model download, so this stays under a minute.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -49,6 +51,7 @@ jobs:
     # else. Needs the app installed (these tests import app.*), so this job
     # pays the pip-install cost once; it does not install OCR system deps or
     # stand up Postgres, so it stays well short of the full suite.
+    if: github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -77,7 +80,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio pytest-timeout
+          pip install pytest pytest-asyncio pytest-timeout pytest-xdist
 
       - name: Install the OCR engine (same packages as the test.yml jobs)
         # A test that reads a rendered page through real tesseract is selected
@@ -105,8 +108,19 @@ jobs:
           TESTS=$(python3 scripts/mutation_gate.py --base "$BASE" --src app --tests tests --print-tests)
           echo "targeted tests:"
           printf '%s\n' "$TESTS"
-          if [ -n "$TESTS" ]; then
-            python -m pytest -q -p no:cacheprovider --timeout=120 --ignore=tests/browser $TESTS
-          else
+          if [ -z "$TESTS" ]; then
             echo "no changed source functions with referencing tests; nothing to run"
+            exit 0
+          fi
+          # One worker per core, as in test.yml; the tests marked serial then
+          # run alone. 5 = nothing selected, which one of the two may say.
+          rc=0; python -m pytest -q -p no:cacheprovider --timeout=120 --ignore=tests/browser \
+            -n auto --dist loadfile -m "not serial" $TESTS || rc=$?
+          [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || exit "$rc"
+          alone=$(grep -l 'mark\.serial' $TESTS || true)
+          if [ -n "$alone" ]; then
+            last=0; python -m pytest -q -p no:cacheprovider --timeout=120 -m serial $alone || last=$?
+            [ "$last" -eq 0 ] || { [ "$last" -eq 5 ] && [ "$rc" -eq 0 ]; }
+          else
+            [ "$rc" -eq 0 ]
           fi

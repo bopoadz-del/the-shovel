@@ -278,6 +278,33 @@ def test_plan_prints_only_the_one_key_and_writes_nothing(key, value, current):
 
 
 @pytest.mark.parametrize("execute", [False, True])
+@pytest.mark.parametrize("where, held, state", [
+    ("secret", "true", "on"), ("secret", " YES", "on"), ("secret", "1", "on"), ("secret", "false", "off"),
+    ("secret", "an odd text", "off"), ("environment", "true", "on"), ("environment", "0", "off"),
+    ("absent", None, "off"),
+])
+def test_a_read_only_switch_is_told_and_nothing_is_written(where, held, state, execute):
+    key = "ALLOW_OPEN_REGISTRATION"
+    td = _td(secrets=[{"name": key, "valueFrom": f"{_ARN}:{key}::"}] if where == "secret" else [],
+             environment=[{"name": key, "value": held}] if where == "environment" else [])
+    rc, lines, calls, _ = _run(key, "read", execute, td=td, doc={key: held, "API_TOKEN": "must-not-print"})
+    assert (rc, calls) == (0, [])
+    assert lines == [f"mapped_in_task_definition={where}", f"{key} is {state} on live; nothing written"]
+
+
+@pytest.mark.parametrize("key, value", [
+    ("ALLOW_OPEN_REGISTRATION", "true"), ("ALLOW_OPEN_REGISTRATION", "false"),
+    ("DATABASE_URL", "read"), ("HYDRATION_ENABLED", "read"),
+])
+@pytest.mark.parametrize("map_key", [False, True])
+def test_a_read_only_switch_is_never_written_and_nothing_else_is_read_that_way(key, value, map_key):
+    built, lines = [], []
+    rc = sef.run(key, value, True, lambda: built.append(1), "c", "s", out=lines.append, map_key=map_key)
+    assert (rc, built) == (2, [])
+    assert lines[0].startswith("REFUSED")
+
+
+@pytest.mark.parametrize("execute", [False, True])
 def test_unmapped_key_is_refused_without_reading_or_writing(execute):
     td = _td(secrets=[{"name": "OTHER", "valueFrom": f"{_ARN}:OTHER::"}])
     rc, lines, calls, _ = _run("HYDRATION_ENABLED", "true", execute, td=td)

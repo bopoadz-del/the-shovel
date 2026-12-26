@@ -306,7 +306,7 @@ it is in `PRIVILEGED_BLOCKS` or the reviewed allowlist in
 | `DELETE` | `/v1/projects/{project_id}` | `require_user` | owner OR admin | get_project scoped unless admin; 403 if not owner/admin | — | COVERED | MATRIX surface 'delete'. Soft-archive. |
 | `POST` | `/v1/projects/{project_id}/conversations/{conversation_id}/clear` | `require_user` | owner OR admin | project owner/admin + ws- prefix bind + stored conv.project_id in {None,'',pid,resolved} | — | OTHER_TENANCY | test_project_detail_admin_access mutation. Stored row with project_id=None still clears if ws- prefix passes. |
 | `GET` | `/v1/projects/{project_id}/conversations` | `require_user` | owner OR admin | project owner/admin; lists convs for pid+alias | — | UNPROVEN | Owner-only (stranger on shared = 403). Not in matrix. |
-| `POST` | `/v1/projects/{project_id}/documents` | `require_user` | admin via role | _owned_or_404 read_only=True (open-access upload) | — | COVERED | MATRIX surface 'upload'. Also test_upload_shared_project_access |
+| `POST` | `/v1/projects/{project_id}/documents` | `require_user` | admin via role | opens the project (_owned_or_404 read_only=True) + store.may_change_documents: owner or admin; a shared platform project, admin only; a chat's own file (session_id), its uploader | — | COVERED | MATRIX surface 'upload'. Also test_upload_shared_project_access |
 | `POST` | `/v1/projects/{project_id}/progress` | `require_user` | no | _owned_or_404 owner-only | — | UNPROVEN | Not in matrix |
 | `GET` | `/v1/projects/{project_id}/memory` | `require_user` | no | _owned_or_404 owner-only | — | OTHER_TENANCY | test_projects_tenancy cross-tenant 404. Shared-project stranger also 404 (owner-only). |
 | `POST` | `/v1/projects/{project_id}/memory` | `require_user` | no | _owned_or_404 owner-only | — | UNPROVEN | Write facts; not in matrix |
@@ -372,6 +372,7 @@ it is in `PRIVILEGED_BLOCKS` or the reviewed allowlist in
 | `GET` | `/v1/users/verify-email` | `none` | no | purpose JWT user_id | public | UNPROVEN | Token is the gate |
 | `POST` | `/v1/users/resend-verification` | `none` | no | email lookup; always 202 | public | UNPROVEN | Anti-oracle |
 | `POST` | `/v1/users/login` | `none` | no | n/a | public | UNPROVEN | Constant-time dummy hash |
+| `POST` | `/v1/users/logout` | `require_user` | no | auth.user_id | — | COVERED | Self; ends every session of the caller (test_a_kept_session_ends_with_the_password) |
 | `GET` | `/v1/users/me` | `require_user` | no | auth.user_id | — | UNPROVEN | Self |
 
 ### `workflows.py` (5)

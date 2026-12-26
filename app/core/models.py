@@ -306,6 +306,11 @@ class User(Base):
     driver_mode: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa_text("FALSE"),
     )
+    # Raised by a password change, a reset and a sign-out. A session token
+    # carries the value it was issued under and is refused once it differs.
+    pw_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0"),
+    )
 
 
 class Project(Base):
@@ -760,7 +765,7 @@ class Confirmation(Base):
     """confirmations table: something prepared for a user and not done until
     they press the button on its card (app/core/confirm.py). What the card
     holds (``payload``, ``card``, ``file``) is cleared as soon as it is over.
-    Migration 0045."""
+    Migration 0046."""
 
     __tablename__ = "confirmations"
     __table_args__ = (Index("idx_confirmations_chat", "conversation_id"),)
@@ -790,7 +795,7 @@ class Confirmation(Base):
 class Delivery(Base):
     """deliveries table: one row for each thing sent off the platform for a
     user, written before it leaves (app/core/deliveries.py). Ids, counts and
-    states, never contents. Migration 0045."""
+    states, never contents. Migration 0046."""
 
     __tablename__ = "deliveries"
     __table_args__ = (Index("idx_deliveries_chat", "conversation_id"),)

@@ -11,7 +11,9 @@ source roots, apply the standard mutants one at a time --
                         ``dispatch*`` / ``route*`` / ``handle*``) is replaced
                         by its first argument
 
--- and run the tests that reference the function's module. A mutant the
+-- and run the tests that reference the function's module: the ones the diff
+itself changes first, then the others (``--workers`` spreads them over the
+cores, the tests marked ``serial`` alone after them). A mutant the
 suite does not kill FAILS the PR. A changed function no test references is
 a FAIL too (nothing can kill its mutants). No allowlists.
 
@@ -28,9 +30,12 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+import hashlib
+import importlib.util
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -249,19 +254,53 @@ class MutantResult:
     outcome: str  # killed | survived | uncovered | timeout
 
 
-def run_tests(repo: Path, tests: Sequence[str], workdir: str, pytest_args: Sequence[str]) -> str:
+def stages(repo: Path, tests: Sequence[str], workdir: str, own: set[str], workers: str) -> list[list[str]]:
+    """``tests`` as pytest arguments, in the order that finds a kill soonest.
+
+    Every file is in it. The ones in ``own`` (changed by the pull request) come
+    first: they were written for the change. The others follow, on ``workers``
+    cores when there are several; a test marked ``serial`` measures time, so it
+    never runs beside another."""
+    first = [t for t in tests if t in own]
+    rest = [t for t in tests if t not in own]
+    found = [first] if first else []
+    if workers and len(rest) > 1:
+        found.append(["-n", workers, "--dist", "loadfile", "-m", "not serial", *rest])
+        alone = [t for t in rest if "mark.serial" in (repo / workdir / t).read_text("utf-8", "replace")]
+        found += [["-m", "serial", *alone]] if alone else []
+    elif rest:
+        found.append(rest)
+    return found
+
+
+def run_tests(repo: Path, tests: Sequence[str], workdir: str, pytest_args: Sequence[str],
+              own: frozenset[str] = frozenset(), workers: str = "") -> str:
     """Outcome of the suite against a mutant: ``survived`` (suite passed),
     ``killed`` (suite failed) or ``timeout`` -- a hang proves nothing, so it
-    is reported as its own red outcome, never counted as a kill."""
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *pytest_args, *tests],
-            check=False, cwd=repo / workdir, capture_output=True, text=True, timeout=TEST_TIMEOUT_S,
-        )
-    except subprocess.TimeoutExpired as exc:
-        print(f"mutation_gate: suite timed out after {exc.timeout}s: {list(tests)}", file=sys.stderr)
-        return "timeout"
-    return "survived" if proc.returncode == 0 else "killed"
+    is reported as its own red outcome, never counted as a kill. Neither does
+    a stage in which no test was selected (pytest's exit 5)."""
+    end = time.monotonic() + TEST_TIMEOUT_S
+    for stage in stages(repo, tests, workdir, set(own), workers):
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *pytest_args, *stage],
+                check=False, cwd=repo / workdir, capture_output=True, text=True, timeout=max(end - time.monotonic(), 1),
+            )
+        except subprocess.TimeoutExpired:
+            print(f"mutation_gate: suite timed out after {TEST_TIMEOUT_S}s: {list(tests)}", file=sys.stderr)
+            return "timeout"
+        if proc.returncode not in (0, 5):
+            return "killed"
+    return "survived"
+
+
+def diff_key(repo: Path, base: str, roots: Sequence[str]) -> str:
+    """A name for what the gate would judge: the pull request's own diff of the
+    sources and the tests, and this script. The same diff on a newer base has
+    the same name; line numbers and object ids are not part of it."""
+    diff = git("diff", "--binary", "--no-color", "--no-ext-diff", f"{base}...HEAD", "--", *roots, cwd=repo)
+    kept = [re.sub(r"^@@ .*? @@.*", "@@", line) for line in diff.split("\n") if not line.startswith("index ")]
+    return hashlib.sha256("\n".join([*kept, Path(__file__).read_text("utf-8")]).encode("utf-8")).hexdigest()
 
 
 def workdir_relative(tests: Sequence[str], workdir: str) -> list[str]:
@@ -271,8 +310,10 @@ def workdir_relative(tests: Sequence[str], workdir: str) -> list[str]:
     return [str(Path(t).relative_to(workdir)) for t in tests]
 
 
-def mutation_gate(repo: Path, base: str, src_roots: Sequence[str], test_roots: Sequence[str], workdir: str, pytest_args: Sequence[str]) -> list[MutantResult]:
+def mutation_gate(repo: Path, base: str, src_roots: Sequence[str], test_roots: Sequence[str], workdir: str, pytest_args: Sequence[str], workers: str = "") -> list[MutantResult]:
     results: list[MutantResult] = []
+    own = frozenset(workdir_relative(
+        git("diff", "--name-only", "--diff-filter=AM", f"{base}...HEAD", "--", *test_roots, cwd=repo).split("\n")[:-1], workdir))
     for path, lines in sorted(changed_lines(base, repo, src_roots).items()):
         file = repo / path
         if not file.is_file() or is_test_file(path):
@@ -292,7 +333,7 @@ def mutation_gate(repo: Path, base: str, src_roots: Sequence[str], test_roots: S
                     continue
                 try:
                     file.write_text(ast.unparse(ast.fix_missing_locations(mtree)) + "\n", "utf-8")
-                    outcome = run_tests(repo, wd_rel, workdir, pytest_args)
+                    outcome = run_tests(repo, wd_rel, workdir, pytest_args, own, workers)
                 finally:
                     file.write_text(original, "utf-8")
                 results.append(MutantResult(path, fname, kind, outcome))
@@ -392,8 +433,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument(
         "--print-tests", action="store_true", help="print the targeted tests for changed files and exit"
     )
+    ap.add_argument("--mutants-only", action="store_true", help="leave the two-input lint to its own run (--lint-only)")
+    ap.add_argument("--workers", default="", help="pytest-xdist workers for the tests the diff does not change")
+    ap.add_argument("--print-key", action="store_true", help="print the name of what would be judged and exit")
     a = ap.parse_args(argv)
     repo = Path(git("rev-parse", "--show-toplevel", cwd=Path.cwd()).strip())
+
+    if a.print_key:
+        print(diff_key(repo, a.base, [*a.src, *a.tests]))
+        return 0
+
+    if a.workers and importlib.util.find_spec("xdist") is None:
+        # Pytest would refuse its arguments, and a refusal is not a kill.
+        ap.error("--workers needs pytest-xdist")
 
     if a.lint_only:
         lint = lint_two_inputs(repo, a.base, a.tests)
@@ -407,12 +459,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(t)
         return 0
 
-    results = mutation_gate(repo, a.base, a.src, a.tests, a.workdir, a.pytest_arg)
-    lint = lint_two_inputs(repo, a.base, a.tests)
+    results = mutation_gate(repo, a.base, a.src, a.tests, a.workdir, a.pytest_arg, a.workers)
+    lint = [] if a.mutants_only else lint_two_inputs(repo, a.base, a.tests)
     red = [r for r in results if is_red(r.outcome)]
     lines = ["## CI-M mutation gate", "", f"Mutants run: {len(results)}; killed: {len(results) - len(red)}; red: {len(red)}", ""]
     lines += [f"- {r.outcome.upper()}: `{r.path}::{r.function}` mutant `{r.mutant}`" for r in red]
-    lines += ["", "## Two-input test lint", "", f"New single-input value tests: {len(lint)}"]
+    if not a.mutants_only:
+        lines += ["", "## Two-input test lint", "", f"New single-input value tests: {len(lint)}"]
     lines += [f"- FAIL: `{t}` (needs parametrize with >= 2 distinct inputs)" for t in lint]
     text = "\n".join(lines) + "\n"
     print(text)

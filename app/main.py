@@ -670,7 +670,9 @@ _RATE_LIMIT_EXEMPT_EXACT = {
 
 def _rate_limit_identity(request: Request) -> str:
     """Identify the caller for rate-limiting: user id (JWT), hashed API key,
-    or client IP for an unauthenticated request."""
+    or client IP for an unauthenticated request. The user id goes with the
+    version the token was issued under, so a token from an ended session
+    spends nothing of the owner's own limit."""
     authz = request.headers.get("Authorization", "")
     if authz.startswith("Bearer "):
         token = authz[7:].strip()
@@ -690,7 +692,7 @@ def _rate_limit_identity(request: Request) -> str:
                 "Exception", exc_info=True,
             )
         if payload and payload.get("user_id"):
-            return f"user:{payload['user_id']}"
+            return f"user:{payload['user_id']}:{payload.get('pv', 0)}"
         import hashlib
         return "key:" + hashlib.sha256(token.encode()).hexdigest()[:24]
     host = request.client.host if request.client else "unknown"

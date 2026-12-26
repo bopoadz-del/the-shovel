@@ -97,13 +97,23 @@ def _get_secret() -> str:
         return _cached_secret
 
 
-def create_token(user_id: str, expires_in: int | None = None) -> str:
+def create_token(user_id: str, expires_in: int | None = None, *, pw_version: int = 0) -> str:
+    """A session token. ``pw_version`` is the user's at sign-in: once the
+    stored one moves on, :func:`session_is_current` refuses the token."""
     exp_seconds = _default_expiry() if expires_in is None else expires_in
     payload = {
         "user_id": user_id,
         "exp": datetime.now(timezone.utc) + timedelta(seconds=exp_seconds),
+        "pv": pw_version,
     }
     return jwt.encode(payload, _get_secret(), algorithm=_ALGORITHM)
+
+
+def session_is_current(payload: dict, user: dict) -> bool:
+    """Whether a decoded session token was issued under the user's current
+    ``pw_version``. A token with no ``pv`` predates the claim and counts as
+    version 0, so it lives until that user's first change, reset or sign-out."""
+    return payload.get("pv", 0) == user.get("pw_version", 0)
 
 
 def create_purpose_token(user_id: str, purpose: str, expires_in: int) -> str:
@@ -132,6 +142,10 @@ def decode_token(token: str) -> dict:
     (``dependencies.require_user``, ``dependencies`` API-key path, and
     ``main._rate_limit_identity``), so rejecting purpose-scoped tokens at this
     one seam closes the door for all of them.
+
+    This proves who signed the token and that it has not expired. Whether the
+    session was ended since (password change, reset, sign-out) needs the user's
+    row: a caller that signs someone in also asks :func:`session_is_current`.
 
     Session tokens predate the ``typ`` claim and carry none, so a missing
     ``typ`` is treated as a session; anything else is refused.

@@ -70,6 +70,8 @@ interface ProjectDetail extends Project {
   held_document_count?: number | null
   /** Documents project search reaches; null when the index is unavailable. */
   searchable_document_count?: number | null
+  /** False when this user cannot add to or replace the project's documents. */
+  may_add_documents?: boolean
 }
 
 /** A document pinned to the next question ("Ask about this document"). */
@@ -402,6 +404,8 @@ interface DocumentsPanelProps {
   onAsk: (doc: DocumentRecord) => void
   /** Ids of the documents pinned to the next question. */
   pinnedIds: string[]
+  /** False hides "+ Add to project" and Re-upload: the server refuses both. */
+  mayAdd: boolean
 }
 
 // Cap how many document rows we render at once. The master-corpus alias backs
@@ -419,6 +423,7 @@ export function DocumentsPanel({
   onDocumentReplaced,
   onAsk,
   pinnedIds,
+  mayAdd,
 }: DocumentsPanelProps) {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -571,7 +576,7 @@ export function DocumentsPanel({
                       {formatRelativeDate(doc.uploaded_at)}
                     </span>
                   )}
-                  {indexNote?.status === 'bytes_missing' && (
+                  {mayAdd && indexNote?.status === 'bytes_missing' && (
                     <button
                       type="button"
                       className="btn btn--ghost"
@@ -630,14 +635,16 @@ export function DocumentsPanel({
           disabled={uploading}
           aria-label="Choose file to upload"
         />
-        <input
-          type="file"
-          id="doc-project-file-input"
-          className="docs-upload__input"
-          onChange={(e) => void handleFileChange(e, 'project')}
-          disabled={uploading}
-          aria-label="Choose file to add to the project"
-        />
+        {mayAdd && (
+          <input
+            type="file"
+            id="doc-project-file-input"
+            className="docs-upload__input"
+            onChange={(e) => void handleFileChange(e, 'project')}
+            disabled={uploading}
+            aria-label="Choose file to add to the project"
+          />
+        )}
         <label
           htmlFor="doc-file-input"
           className={`docs-upload__btn btn btn--ghost${uploading ? ' btn--disabled' : ''}`}
@@ -645,14 +652,16 @@ export function DocumentsPanel({
         >
           {uploading ? 'Uploading…' : '+ Upload file'}
         </label>
-        <label
-          htmlFor="doc-project-file-input"
-          className={`docs-upload__btn btn btn--ghost${uploading ? ' btn--disabled' : ''}`}
-          aria-busy={uploading}
-          title="Add a document to the project's files (not only this chat)"
-        >
-          + Add to project
-        </label>
+        {mayAdd && (
+          <label
+            htmlFor="doc-project-file-input"
+            className={`docs-upload__btn btn btn--ghost${uploading ? ' btn--disabled' : ''}`}
+            aria-busy={uploading}
+            title="Add a document to the project's files (not only this chat)"
+          >
+            + Add to project
+          </label>
+        )}
         {uploadError && (
           <p className="docs-upload__error" role="alert">{uploadError}</p>
         )}
@@ -2121,6 +2130,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               onDocumentReplaced={handleDocumentReplaced}
               onAsk={handleAskAboutDocument}
               pinnedIds={pinnedDocs.map((d) => d.id)}
+              mayAdd={project?.may_add_documents !== false}
             />
           }
         />

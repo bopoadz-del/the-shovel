@@ -580,6 +580,26 @@ def clear_conversation(conversation_id: str) -> Dict[str, int]:
 
 # ── messages ─────────────────────────────────────────────────────────────────
 
+#: The question of the request now running, once it is stored
+#: (``one_question``): ``{(conversation, words): message id}``.
+_QUESTION: "contextvars.ContextVar[Optional[Dict[Any, str]]]" = contextvars.ContextVar(
+    "agent_memory_question", default=None)
+
+
+def one_question() -> None:
+    """From here on this request stores its user's question once. The answer is
+    started before the router has decided and started again when it redirects;
+    both store the question they answer. Set before the request's tasks exist,
+    so they share the record."""
+    _QUESTION.set({})
+
+
+def question_stored(conversation_id: Optional[str]) -> Optional[str]:
+    """The id of this request's own question when it is stored already: it is
+    no earlier message of the chat."""
+    return next((mid for (chat, _), mid in list((_QUESTION.get() or {}).items()) if chat == conversation_id), None)
+
+
 def append_message(
     conversation_id: str, role: str, content: str, provenance: Optional[list] = None,
 ) -> Dict[str, Any]:
@@ -606,8 +626,13 @@ def append_message(
         from app.agents import answer_exit
 
         content = answer_exit.check_text_or_fallback(content)
+    asked = _QUESTION.get() if role == "user" else None
     with _lock:
         with SessionLocal() as session:
+            if asked and (conversation_id, content) in asked:
+                stored = session.get(Message, asked[conversation_id, content])
+                if stored is not None:
+                    return _message_as_dict(stored)
             session.add(
                 Message(
                     id=mid,
@@ -635,6 +660,8 @@ def append_message(
                         .values(title=title)
                     )
             session.commit()
+        if asked is not None:
+            asked[conversation_id, content] = mid
     if role == "assistant":
         holder = _STORED_ANSWER.get()
         if holder is not None:

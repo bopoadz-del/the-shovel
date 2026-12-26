@@ -46,7 +46,7 @@ from app.main import app
 @pytest.fixture
 def master_corpus(tmp_path, monkeypatch):
     """The production shape: a backing corpus owned by SOMEONE ELSE, surfaced
-    to every user through the alias."""
+    to every user through the alias; an admin, who alone adds to it."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("DATA_ENCRYPTION_KEY", raising=False)
 
@@ -60,7 +60,7 @@ def master_corpus(tmp_path, monkeypatch):
     )
 
     app.dependency_overrides[require_user] = lambda: {
-        "user_id": "pilot_user", "role": "user",
+        "user_id": "pilot_user", "role": "admin",
     }
     with TestClient(app) as client:
         yield client
