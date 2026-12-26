@@ -747,6 +747,18 @@ def test_the_steps_of_a_purge_remove_files_then_rows(client, words):
     assert projects.get_document(kept["id"]) and os.path.exists(kept["file_path"])
 
 
+@pytest.mark.parametrize("role, days, answer", [("user", "5", 403), ("admin", "0", "skipped"), ("admin", "9000", "purged")])
+def test_the_retention_purge_is_the_admins_and_needs_a_retention(client, monkeypatch, role, days, answer):
+    monkeypatch.setenv("DATA_RETENTION_DAYS", days)
+    run = project_routes.governance_purge({"user_id": "purge-admin", "role": role})
+    if answer == 403:
+        with pytest.raises(admin_routes.HTTPException) as refused:
+            asyncio.run(run)
+        assert refused.value.status_code == answer
+    else:
+        assert asyncio.run(run)["status"] == answer
+
+
 @pytest.mark.parametrize("ages, days", [([9, 1], 5), ([9, 7], 5)])
 def test_only_what_is_older_goes(client, ages, days):
     pid = _project()

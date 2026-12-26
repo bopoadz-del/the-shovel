@@ -3159,9 +3159,7 @@ class PurgeIncomplete(RuntimeError):
     """A document's record could not be deleted. ``done`` is what had been
     removed by then; deleting it again finishes."""
 
-    def __init__(self, reason: str, done: Dict[str, Any]):
-        super().__init__(reason)
-        self.done = done
+    done: Dict[str, Any] = {}
 
 
 def purge_document(doc_id: str) -> Dict[str, Any]:
@@ -3201,14 +3199,14 @@ def purge_document(doc_id: str) -> Dict[str, Any]:
             out.setdefault("derived_deleted", []).append(made["id"])
         delete_document(doc_id)
     except Exception as exc:
-        raise PurgeIncomplete(str(exc), out) from exc
+        halted = PurgeIncomplete(str(exc))
+        halted.done = out
+        raise halted from exc
     out.update(deleted=True, index_pruned=_drop_index_entry(doc))
     return out
 
 
 def _drop_index_entry(doc: Dict[str, Any]) -> bool:
-    if not doc.get("project_id"):
-        return False
     try:
         from app.core import doc_index as _doc_index
 
@@ -3230,9 +3228,7 @@ def purge_documents_older_than(days: int) -> Iterator[Dict[str, Any]]:
     with SessionLocal() as session:
         ids = session.scalars(select(Document.id).where(Document.uploaded_at < cutoff)).all()
     for doc_id in ids:
-        doc = get_document(doc_id)
-        if not doc:
-            continue
+        doc = get_document(doc_id) or {"id": doc_id, "project_id": None}
         try:
             purged = purge_document(doc_id)
         except byte_store.StoreUnavailable:

@@ -274,7 +274,7 @@ def forget_project(project_id: str) -> int:
     gone: set = set()
     kept: set = set()
 
-    def belongs(row: Dict[str, Any]) -> bool:
+    def is_the_projects_row(row: Dict[str, Any]) -> bool:
         mine = row.get("project") == project_id
         (gone if mine else kept).add(_system_digest_of(row))
         return mine
@@ -282,7 +282,7 @@ def forget_project(project_id: str) -> int:
     with _LOCK:
         for key in [k for k in _LAST_SHEET if k[2] == project_id]:
             del _LAST_SHEET[key]
-        removed = sum(drop_rows(str(path), belongs) for path in sorted(directory().glob("*.jsonl")))
+        removed = sum(drop_rows(str(path), is_the_projects_row) for path in sorted(directory().glob("*.jsonl")))
         for digest in gone - kept:
             if _DIGEST.match(digest):
                 (_system_dir() / f"{digest}.txt").unlink(missing_ok=True)
