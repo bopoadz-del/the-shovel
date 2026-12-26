@@ -20,7 +20,7 @@ from app.agents.core.tool_registry import is_notes
 RETRIEVAL_TOOLS = frozenset({"search_project_documents", "search_general_knowledge",
                              "fetch_document", "list_project_documents", "bill_section_map",
                              "bill_rows_read", "table_rows_read", "programme_file_read",
-                             "drawing_measures_read", "drawing_sheet_read"})
+                             "drawing_measures_read", "drawing_sheet_read", "look_at_page"})
 #: The look-up of encoded knowledge: the entries it matched are the model's
 #: reading matter, never rows of the answer nor a calculation.
 KNOWLEDGE_LOOKUP = "construction_advisor"
