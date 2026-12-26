@@ -1,9 +1,11 @@
 name: dependency-audit
 
 # Closes the "no CI-gated dependency-vuln scan" gap from the repo audit.
-# Runs pip-audit against requirements.txt on every PR and on push to main,
-# plus a weekly schedule so newly-disclosed advisories surface even when the
-# tree is quiet.
+# Runs pip-audit against requirements.txt when a PR or a push to main changes
+# the requirements, plus a weekly schedule so newly-disclosed advisories
+# surface even when the tree is quiet. On main it also runs when its last
+# finished run was not green: a later push that changes nothing here must not
+# turn a red audit green.
 #
 # ENFORCING since 2026-08-04. The "report-only during rollout" phase promised
 # a promotion once the advisory list hit zero — it never happened, and the
@@ -30,10 +32,11 @@ on:
 
 permissions:
   contents: read
+  actions: read # this workflow's last run on main
 
 concurrency:
   group: dependency-audit-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pip-audit:
@@ -78,21 +81,51 @@ jobs:
       IGNORE_ARGS: "--ignore-vuln PYSEC-2026-2132 --ignore-vuln CVE-2026-137940"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Did the requirements change?
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          base=""
+          if [ "$EVENT" = "pull_request" ]; then
+            base=$(git merge-base "origin/$BASE_BRANCH" HEAD || true)
+          elif [ "$EVENT" = "push" ]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/dependency-audit.yml/runs?branch=main&status=completed&per_page=20" \
+              --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")][0]
+                    | select(.conclusion == "success") | .head_sha' || true)
+          fi
+          audit=true
+          if [ -n "$base" ] && files=$(git diff --name-only "$base" HEAD); then
+            printf '%s\n' "$files" | grep -qE '^(requirements[^/]*\.txt|\.github/workflows/dependency-audit\.yml)$' || audit=false
+          fi
+          echo "audit=$audit" >> "$GITHUB_OUTPUT"
+          if [ "$audit" = "false" ]; then
+            echo "::notice::The requirements are those of ${base:0:10}, which was audited; nothing to audit again."
+          fi
 
       - uses: actions/setup-python@v5
+        if: steps.diff.outputs.audit == 'true'
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Install pip-audit
+        if: steps.diff.outputs.audit == 'true'
         run: python -m pip install --upgrade pip pip-audit
 
       - name: Audit requirements.txt (gating)
+        if: steps.diff.outputs.audit == 'true'
         run: |
           # shellcheck disable=SC2086 — IGNORE_ARGS is deliberately word-split
           pip-audit --requirement requirements.txt --progress-spinner off $IGNORE_ARGS
 
       - name: Audit requirements-ml.txt (report-only — see scope note)
+        if: steps.diff.outputs.audit == 'true'
         continue-on-error: true
         run: |
           pip-audit --requirement requirements-ml.txt --progress-spinner off || {

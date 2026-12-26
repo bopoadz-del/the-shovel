@@ -2,7 +2,10 @@
 
     python -m scripts.affected_tests_pick pick --base origin/main --map map.json --out DIR
     python -m scripts.affected_tests_pick pick --all "a push to main" --out DIR
-    python -m scripts.affected_tests_pick check --plan DIR --records DIR
+    python -m scripts.affected_tests_pick check --plan DIR --records DIR --profile virgin
+    python -m scripts.affected_tests_pick docs --base origin/main --map map.json
+    python -m scripts.affected_tests_pick profiles --map map.json --of DIR
+    python -m scripts.affected_tests_pick replay --index index.tsv --maps DIR --profiles map.json --out table.md
 
 The map (``scripts/affected_tests_map.py``) says what each test file ran and
 read when the whole suite last ran on main. The change is read as Python, not
@@ -29,22 +32,39 @@ history or is far behind, a change to what every test stands on
 the app's code that no test is known to reach. A pull request whose change
 reaches no test is told so in words.
 
+Every chosen file runs in the production-like profile. It runs in the virgin
+profile as well when the kit can change it, and on PostgreSQL when it uses the
+database; ``profiles`` writes both facts into the map (see ``profile_facts``).
+A test file the pull request adds or edits, one that changed on main after the
+map was built and one the map says nothing of run in the virgin profile too, and
+on PostgreSQL unless nothing they import, name or start can open the database.
+
 Standard library only; it runs before anything is installed.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import math
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from scripts.affected_tests_code import Code, Module, Target, dotted_of, read_module, read_tree
+from scripts.affected_tests_code import (
+    Code,
+    Module,
+    Target,
+    dotted_of,
+    read_module,
+    read_tree,
+)
 
 SCHEMA = 1
 EVERY = "(every test)"
@@ -59,7 +79,16 @@ EVERY_TEST = (
 SUITE = ("tests/", "--ignore=tests/browser")
 NOT_IN_SUITE = "tests/browser/"
 FAR_BEHIND = 25  # commits on main since the map was built
+# The three suites of test.yml. The first runs every chosen file.
+PROFILES = ("production-like", "virgin", "postgres")
+# What tells the app and the tests which kit is loaded, and which database.
+READS = {"virgin": ("CEREBRUM_VIRGIN", "CEREBRUM_DOMAIN_KITS"), "postgres": ("DATABASE_URL", "PYTEST_USE_POSTGRES")}
+ENGINE = "create_engine"  # SQLAlchemy's; what calls it opens the database
+ALONE = ("serial", "timing")  # marks of the tests that have a step of their own
+DOCUMENT = re.compile(r"^(docs|FLEET_OPS)/|\.md$")
+SQLITE, POSTGRES = 3, 4  # the most shards of a SQLite profile, and of PostgreSQL
 WORKERS = 4  # pytest-xdist workers on a hosted runner
+SETUP_SECONDS = 90.0  # what a test job costs before its first test
 SHARD_SECONDS = 240.0  # a shard's setup costs about 90 s, so split no finer
 UNKNOWN_SECONDS = 5.0
 
@@ -172,10 +201,12 @@ class Picker:
         self.notes: list[str] = []
         self.code: Code = read_tree(root, sorted(p for p in self.files if not is_test(p)))
         self._text: dict[str, str] = {}
+        self.unlike_the_map: set[str] = set()  # test files the map's facts no longer describe
         self._followed: set[Target] = set()
         self._used: set[Target] = set()
         self._file_users: dict[str, set[str]] = {}
         self._processes: dict[tuple[str, ...], set[str]] = {}
+        self._openers: tuple[re.Pattern[str], set[str]] | None = None
 
     # -- the map ---------------------------------------------------------------
     def names(self, number: int | None) -> set[str]:
@@ -422,6 +453,7 @@ class Picker:
         if is_test(path):
             if change.status != "D":
                 self.choose([path], "changed or new in this pull request")
+                self.unlike_the_map.add(path)
             self.data(change)
             return
         if path.startswith(NOT_IN_SUITE):
@@ -445,8 +477,9 @@ class Picker:
         """Main moved after the map was built. The tests that changed there may
         reach more than the map says, and so may the functions that changed
         there and now name something this pull request changes."""
-        self.choose((c.path for c in behind if is_test(c.path) and c.status != "D"),
-                    "changed on main after the map was built")
+        moved = {c.path for c in behind if is_test(c.path) and c.status != "D"}
+        self.choose(moved, "changed on main after the map was built")
+        self.unlike_the_map |= moved
         touched: set[Target] = set()
         for change in mine:
             if change.path.endswith(".py") and not is_test(change.path):
@@ -461,6 +494,139 @@ class Picker:
                                     f"ran {change.path}::{name}, which changed on main after the map was built")
 
 
+    def also_in(self, profile: str, mine: Sequence[Change]) -> dict[str, str]:
+        """Of the chosen tests, those that run in ``profile`` too, and why."""
+        facts = self.map.get("profiles")
+        if not facts:
+            return dict.fromkeys(self.why, "the map does not say which profiles change a test")
+        for change in mine:
+            why = _moves(change, profile, set(facts["readers"][profile]))
+            if why:
+                return dict.fromkeys(self.why, why)
+        found: dict[str, str] = {}
+        words = _naming(self.root, self.files, READS[profile])
+        for test in self.why:
+            unknown = test in self.unlike_the_map or test not in facts["known"]
+            if profile == "postgres" and unknown and test not in facts[profile] and not self.can_open_database(test, facts):
+                continue
+            if test in self.unlike_the_map:
+                found[test] = "it changed after the map was built"
+            elif test not in facts["known"]:
+                found[test] = "the map does not know it"
+            elif test in facts[profile]:
+                found[test] = facts[profile][test]
+            elif words.search(self.text(test)):
+                found[test] = "it names what tells the profiles apart"
+        return found
+
+    def can_open_database(self, test: str, facts: dict) -> bool:
+        """Whether a test file of which the map says nothing now can reach the
+        database: by an import, by a path or a module it names, or by a helper
+        of the tests that does. Said of the text alone, so it errs on yes."""
+        if self._openers is None:
+            opens = self.code.importers([r for r in facts["readers"]["postgres"] if r in self.code.modules])
+            words = (*READS["postgres"], ENGINE, "import_module", "__import__", "exec_module")
+            self._openers = _naming(self.root, self.files, words, opens, self.code), opens
+        naming, opens = self._openers
+        text = self.text(test)
+        try:
+            module = read_module(test, text)
+        except SyntaxError:
+            return True
+        return bool(self.code.files_named(module) & opens or naming.search(text)
+                    or any(p in text or dotted_of(p) in text for p in opens))
+
+
+def _moves(change: Change, profile: str, readers: set[str]) -> str:
+    """Why ``change`` can give a test a new dependence on the profile: it is in
+    a file that asks for the kit or the database, or it makes a file ask."""
+    path = change.path
+    if not path.endswith(".py") or is_test(path):
+        return ""
+    if path in readers or any(word in (change.new or "") for word in READS[profile]):
+        return f"{path} changed, which asks for the {'kit' if profile == 'virgin' else 'database'}"
+    dotted = {dotted_of(r) for r in readers}
+    sides = []
+    for text in (change.old, change.new):
+        named = read_module(path, text or "").aliases.values()
+        sides.append({d for d in dotted if any(n == d or n.startswith(d + ".") for n in named)})
+    added = sides[1] - sides[0]
+    return f"{path} now imports {min(added)}" if added else ""
+
+
+def _naming(root: Path, files: Iterable[str], words: Sequence[str], opens: set[str] | None = None,
+            code: Code | None = None) -> re.Pattern[str]:
+    """``words``, and every name a helper of the tests makes from one of them
+    (a marker, a predicate, a fixture), at any depth. With ``opens``, also the
+    names a helper makes from a module of ``opens`` that it imports."""
+    parts: list[tuple[set[str], str]] = []
+    seeds: set[str] = set()
+    for path in files:
+        if not path.startswith("tests/") or path.startswith(NOT_IN_SUITE) or not path.endswith(".py") or is_test(path):
+            continue
+        source = (root / path).read_text(encoding="utf-8", errors="replace")
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            continue
+        taken: set[str] = set()
+        if opens and code:
+            taken = {name for name, dotted in read_module(path, source).aliases.items()
+                     if {code.by_dotted.get(dotted), code.by_dotted.get(dotted.rpartition(".")[0])} & opens}
+        uses = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, taken))) + r")\b") if taken else None
+        for node in tree.body:
+            binds = {node.name} if hasattr(node, "name") else {
+                n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            shared = any("autouse" in ast.dump(d) for d in getattr(node, "decorator_list", ()))
+            if binds and not shared:
+                part = ast.get_source_segment(source, node) or ""
+                parts.append((binds, part))
+                if uses and uses.search(part) and not isinstance(node, (ast.Import, ast.ImportFrom)):
+                    seeds |= binds
+    known = {*words, *seeds}
+    while True:
+        word = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, known))) + r")\b")
+        more = set().union(*(b for b, text in parts if not b <= known and word.search(text)), set())
+        if not more - known:
+            return word
+        known |= more
+
+
+def _askers(code: Code, texts: dict[str, list[str]], words: Sequence[str]) -> dict[str, set[str]]:
+    """File -> its functions that name one of ``words``, or call one that does
+    in the same file."""
+    word = re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b")
+    found: dict[str, set[str]] = {}
+    for path, module in code.modules.items():
+        lines = texts.get(path, [])
+        if not path.startswith("app/") or not word.search("\n".join(lines)):
+            continue
+        asks = {n for n, d in module.defs.items() if any(word.search(lines[i - 1]) for i in d.lines if i <= len(lines))}
+        while True:
+            last = {a.rpartition(".")[2] for a in asks}
+            more = {n for n, d in module.defs.items() if n not in asks and d.refs & last}
+            if not more:
+                break
+            asks |= more
+        found[path] = asks
+    return found
+
+
+def reached(made: dict) -> dict[str, set[str]]:
+    """Test file -> the functions it ran, the files and folders it read."""
+    sets = [[made["tests"][i] for i in s] for s in made["sets"]]
+    found: dict[str, set[str]] = {t: set() for t in made["tests"]}
+    for path, book in made["functions"].items():
+        for name, number in book.items():
+            for test in sets[number]:
+                found[test].add(f"{path}::{name}")
+    for kind in ("read", "listed"):
+        for path, page in made[kind].items():
+            for test in sets[page["by"]]:
+                found[test].add(f"{kind} {path}")
+    return found
+
+
 @dataclass
 class Plan:
     mode: str  # all, chosen or none
@@ -469,7 +635,24 @@ class Plan:
     notes: list[str] = field(default_factory=list)
     seconds: float = 0.0
     suite_files: int = 0
-    timing: bool = True
+    # Profile -> the test files that run there, and why. Of a profile that is
+    # not a key, the answer is every chosen file.
+    only: dict[str, dict[str, str]] = field(default_factory=dict)
+    spent: dict[str, float] = field(default_factory=dict)  # test file -> seconds on main
+    alone: dict[str, list[str]] = field(default_factory=dict)  # mark -> files that carry it
+
+    def tests_in(self, profile: str) -> list[str]:
+        """The chosen files of one suite (none is an answer: it has no work)."""
+        return sorted(self.only.get(profile, self.tests))
+
+    def mode_in(self, profile: str) -> str:
+        return "none" if self.mode == "chosen" and not self.tests_in(profile) else self.mode
+
+    def alone_in(self, profile: str, mark: str) -> list[str]:
+        """The files with a test marked ``mark``: its own step opens these and
+        not the whole list, which takes minutes to collect."""
+        kept = self.alone.get(mark, [])
+        return kept if self.mode == "all" else [t for t in kept if t in set(self.tests_in(profile))]
 
 
 def load_map(path: Path | None) -> dict:
@@ -507,23 +690,54 @@ def make_plan(root: Path, base: str, map_file: Path | None) -> Plan:
         code_changed = [c.path for c in mine if c.path.startswith("app/") and c.path.endswith(".py") and edits(c)]
         if not picker.why and code_changed:
             raise CannotKnow(f"no test is known to reach {', '.join(code_changed[:3])}")
+        only = {profile: picker.also_in(profile, mine) for profile in READS}
     except CannotKnow as exc:
-        return Plan("all", str(exc))
+        return Plan("all", str(exc), alone=marked(root))
     seconds = made["seconds"]
     plan = Plan("chosen" if picker.why else "none", "", dict(sorted(picker.why.items())), picker.notes,
                 sum(seconds.get(t, UNKNOWN_SECONDS) for t in picker.why), len(picker.test_files))
-    plan.timing = any("mark.timing" in picker.text(t) for t in picker.why)
+    plan.only = only
+    plan.spent = {t: seconds.get(t, UNKNOWN_SECONDS) for t in picker.why}
+    plan.alone = marked(root)
     plan.reason = (f"{len(plan.tests)} of {plan.suite_files} test files can be reached by this change"
                    if plan.tests else "this change reaches no test: nothing to run in this suite")
     plan.reason += f" (map of {made['commit'][:10]}, {gap} commits behind the base)"
     return plan
 
 
-def shards(plan: Plan, most: int) -> list[int]:
+def marked(root: Path) -> dict[str, list[str]]:
+    """The suite's files that name each mark of ``ALONE``. ``check`` holds this
+    against the marks pytest saw."""
+    found: dict[str, list[str]] = {mark: [] for mark in ALONE}
+    for file in sorted((root / "tests").rglob("test_*.py")):
+        path = file.relative_to(root).as_posix()
+        text = file.read_text(encoding="utf-8", errors="replace") if is_test(path) else ""
+        for mark in ALONE:
+            if f"mark.{mark}" in text:
+                found[mark].append(path)
+    return found
+
+
+def shards(plan: Plan, most: int, profile: str = PROFILES[0]) -> list[int]:
     if plan.mode == "all":
         return list(range(1, most + 1))
-    wanted = math.ceil(plan.seconds / (WORKERS * SHARD_SECONDS))
+    spent = sum(plan.spent.get(t, UNKNOWN_SECONDS) for t in plan.tests_in(profile)) if plan.only else plan.seconds
+    wanted = math.ceil(spent / (WORKERS * SHARD_SECONDS))
     return list(range(1, max(1, min(most, wanted)) + 1))
+
+
+def cost(plan: Plan, spent: dict[str, float], sqlite: int = SQLITE, postgres: int = POSTGRES) -> tuple[int, int]:
+    """The test jobs of a plan and the minutes of machine they take, from the
+    seconds each test file took on main (``spent``)."""
+    jobs, seconds = 0, 0.0
+    for profile, most in zip(PROFILES, (sqlite, sqlite, postgres), strict=True):
+        if plan.mode_in(profile) != "none":
+            tests = spent if plan.mode == "all" else plan.tests_in(profile)
+            jobs += len(shards(plan, most, profile))
+            seconds += sum(spent.get(t, UNKNOWN_SECONDS) for t in tests) / WORKERS
+    if plan.mode != "none" and plan.alone_in("postgres", "timing"):
+        jobs += 1
+    return jobs, round((seconds + jobs * SETUP_SECONDS) / 60)
 
 
 def describe(plan: Plan) -> str:
@@ -538,42 +752,299 @@ def describe(plan: Plan) -> str:
         shown = ", ".join(t.removeprefix("tests/") for t in tests[:6])
         lines.append(f"- {len(tests)}: {reason} -- {shown}{' ...' if len(tests) > 6 else ''}")
     lines += [f"- note: {n}" for n in plan.notes]
+    if plan.tests:
+        lines += ["", f"In the {PROFILES[0]} profile: all {len(plan.tests)}."]
+    for profile, why in plan.only.items():
+        if not plan.tests:
+            break
+        lines.append(f"In {'the virgin profile' if profile == 'virgin' else 'PostgreSQL'} too: {len(why)}.")
+        grouped: dict[str, int] = {}
+        for reason in why.values():
+            grouped[reason] = grouped.get(reason, 0) + 1
+        lines += [f"- {n}: {reason}" for reason, n in sorted(grouped.items(), key=lambda kv: (-kv[1], kv[0]))[:8]]
     return "\n".join(lines) + "\n"
 
 
 def write_plan(plan: Plan, out: Path, sqlite: int, postgres: int) -> dict[str, str]:
+    """The files pytest reads its arguments from, and what the jobs ask."""
     out.mkdir(parents=True, exist_ok=True)
-    args = list(SUITE) if plan.mode == "all" else sorted(plan.tests)
-    (out / "args.txt").write_text("\n".join(args) + "\n", encoding="utf-8", newline="\n")
-    (out / "plan.json").write_text(json.dumps({"mode": plan.mode, "reason": plan.reason, "tests": plan.tests,
-                                               "notes": plan.notes}, indent=1), encoding="utf-8")
+
+    def listed(name: str, paths: Sequence[str]) -> None:
+        (out / name).write_text("".join(f"{p}\n" for p in paths), encoding="utf-8", newline="\n")
+
+    for profile in PROFILES:
+        listed(f"args-{profile}.txt", SUITE if plan.mode == "all" else plan.tests_in(profile))
+        for mark in ALONE:
+            listed(f"args-{profile}-{mark}.txt", plan.alone_in(profile, mark))
+    (out / "plan.json").write_text(json.dumps({
+        "mode": plan.mode, "reason": plan.reason, "tests": plan.tests, "notes": plan.notes,
+        "only": plan.only, "alone": plan.alone}, indent=1), encoding="utf-8")
     (out / "why.md").write_text(describe(plan), encoding="utf-8")
-    a, b = shards(plan, sqlite), shards(plan, postgres)
+    groups = []
+    for profile, virgin in (("virgin", "true"), ("production-like", "false")):
+        if plan.mode_in(profile) == "none":
+            continue
+        numbers = shards(plan, sqlite, profile)
+        groups += [{"profile": profile, "shard": n, "count": len(numbers), "cerebrum_virgin": virgin,
+                    "cerebrum_domain_kits": "" if virgin == "true" else "construction",
+                    "timing": "true" if plan.alone_in(profile, "timing") else "false"} for n in numbers]
+    b = shards(plan, postgres, "postgres")
     # The merge rules of main require every PostgreSQL shard by name, so all of
     # them are listed and the ones without work say so.
-    listed = [{"shard": n, "run": "true" if plan.mode != "none" and n in b else "false"}
-              for n in range(1, postgres + 1)]
-    return {"mode": plan.mode, "timing": "true" if plan.timing else "false",
-            "sqlite_shards": json.dumps(a), "sqlite_count": str(len(a)),
-            "postgres_shards": json.dumps(listed), "postgres_count": str(len(b))}
+    four = [{"shard": n, "run": "true" if plan.mode_in("postgres") != "none" and n in b else "false"}
+            for n in range(1, postgres + 1)]
+    return {"mode": plan.mode, "virgin_mode": plan.mode_in("virgin"), "postgres_mode": plan.mode_in("postgres"),
+            "timing": "true" if plan.alone_in("postgres", "timing") else "false",
+            "sqlite_shards": json.dumps(groups), "postgres_shards": json.dumps(four), "postgres_count": str(len(b))}
 
 
-def check(plan: dict, records: Sequence[dict], root: Path) -> list[str]:
-    """Why this run does not prove what the plan asked for (empty = it does)."""
+def check(plan: dict, records: Sequence[dict], root: Path, profile: str = PROFILES[0]) -> list[str]:
+    """Why this run does not prove what the plan asked of one suite (empty =
+    it does)."""
     if not records:
         return ["no record of a test run was found"]
     collected = set().union(*(r["collected"] for r in records))
     ran = sum(sum(r["ran"].values()) for r in records)
+    faults = []
+    for mark, files in plan.get("alone", {}).items():
+        carry = {t for r in records for t, marks in r.get("marks", {}).items() if mark in marks}
+        faults += [f"it has a {mark} test and its step was not given it: {t}" for t in sorted(carry - set(files))]
     if plan["mode"] == "all":
-        return [] if ran else ["the whole suite was asked for and no test ran"]
-    faults = [f"chosen, but no shard opened it: {t}" for t in plan["tests"] if t not in collected]
-    if not ran and not all("mark.timing" in (root / t).read_text(encoding="utf-8") for t in plan["tests"]):
-        faults.append(f"{len(plan['tests'])} test files were chosen and no test ran")
+        return faults if ran else [*faults, "the whole suite was asked for and no test ran"]
+    tests = plan.get("only", {}).get(profile, plan["tests"])
+    faults += [f"chosen, but no shard opened it: {t}" for t in tests if t not in collected]
+    if not ran and not all("mark.timing" in (root / t).read_text(encoding="utf-8") for t in tests):
+        faults.append(f"{len(tests)} test files were chosen and no test ran")
     return faults
 
 
+# -- which profiles change a test ---------------------------------------------
+def profile_facts(root: Path, maps: dict[str, dict]) -> dict:
+    """What the three suites say of each test file, from one map per suite.
+
+    ``virgin``    the kit can change it: it ran other code or read other files
+                  in the two SQLite profiles, or it names what tells them apart
+    ``postgres``  it uses the database: it ran a function that opens or
+                  addresses it, started a process that can, or names it
+    ``readers``   the files of the app that ask for the kit, or the database
+    ``known``     the test files all three suites collected: of any other file
+                  nothing is known, and it runs everywhere
+    """
+    files = [p for p in git(root, "ls-files", "-z").split("\0") if p]
+    code = read_tree(root, [p for p in files if not is_test(p)])
+    texts = {p: (root / p).read_text(encoding="utf-8").splitlines() for p in code.modules}
+    known = set.intersection(*(set(m["tests"]) for m in maps.values())) - {EVERY, IMPORT}
+    ran = {name: reached(m) for name, m in maps.items()}
+    asks = {"virgin": _askers(code, texts, READS["virgin"]),
+            "postgres": _askers(code, texts, (*READS["postgres"], ENGINE))}
+    database = {f"{path}::{name}" for path, names in asks["postgres"].items() for name in names}
+    found: dict[str, dict[str, str]] = {profile: {} for profile in READS}
+    names = {profile: _naming(root, files, words) for profile, words in READS.items()}
+    started = {t: set().union(*(m["started"].get(t, ()) for m in maps.values())) for t in known}
+    for test in sorted(known):
+        text = (root / test).read_text(encoding="utf-8", errors="replace")
+        apart = ran["virgin"][test] ^ ran["production-like"][test]
+        uses = (ran["virgin"][test] | ran["production-like"][test]) & database
+        if apart:
+            found["virgin"][test] = "the kit changes what it runs"
+        if uses:
+            found["postgres"][test] = "it uses the database"
+        reach = code.imported_by(n for n in started[test] if n != ".")
+        for profile in READS:
+            if test not in found[profile]:
+                if names[profile].search(text):
+                    found[profile][test] = "it names what tells the profiles apart"
+                elif reach & set(asks[profile]):
+                    found[profile][test] = "it starts a process that asks which profile it is in"
+    return {**found, "readers": {k: sorted(v) for k, v in asks.items()}, "known": sorted(known)}
+
+
+# -- documents ---------------------------------------------------------------
+def documents(root: Path, base: str, map_file: Path | None) -> tuple[bool, str]:
+    """Whether the change is only documents that nothing reads, and why.
+
+    ``base`` empty (a push to main) compares with the commit the map was built
+    on, the last one whose whole suite passed: a push whose run was replaced by
+    this one is then part of the change."""
+    try:
+        made = load_map(map_file)
+        start = git(root, "merge-base", base, "HEAD").strip() if base else made["commit"]
+        mine = changes(root, start, "HEAD")
+        other = [c.path for c in mine if not DOCUMENT.search(c.path)]
+        if other or not mine:
+            return False, f"{other[0]} is not a document" if other else "no change was found"
+        files = [p for p in git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0") if p]
+        before = [p for p in git(root, "ls-tree", "-r", "-z", "--name-only", start).split("\0") if p]
+        picker = Picker(root, made, files, before)
+        for change in mine:
+            picker.pick(change)
+            if picker.why:
+                test, reasons = next(iter(picker.why.items()))
+                return False, f"{change.path} is read by a test: {test} ({reasons[0]})"
+            reader = named_in_code(root, files, change.path)
+            if reader:
+                return False, f"{change.path} is read by code: {reader}"
+    except CannotKnow as exc:
+        return False, str(exc)
+    return True, f"{len(mine)} documents changed and nothing reads them"
+
+
+def named_in_code(root: Path, files: Iterable[str], path: str) -> str:
+    """A file of the code that names ``path``, or its folder together with a
+    pattern for such files. A comment or a docstring is not a use."""
+    folder, _, name = path.rpartition("/")
+    suffix = "*." + name.rpartition(".")[2]
+
+    def is_folder(text: str, above: str) -> bool:
+        """The folder itself, from the root or from a folder above the file that
+        says it; not a longer path that begins with it, nor a web address."""
+        text = text.removesuffix("/" + suffix).rstrip("/")
+        while text and not text.startswith("/"):
+            if (f"{above}/{text}" if above else text) == folder:
+                return True
+            if not above:
+                break
+            above = above.rpartition("/")[0]
+        return False
+
+    for file in files:
+        last = file.rpartition("/")[2]
+        if file.startswith("tests/") or not (last == "Dockerfile" or last.endswith(
+                (".py", ".sh", ".yml", ".yaml", ".toml", ".js", ".mjs", ".cjs", ".ts", ".tsx"))):
+            continue
+        text = (root / file).read_text(encoding="utf-8", errors="replace")
+        if name not in text and not (folder and folder.rpartition('/')[2] in text):
+            continue
+        if last.endswith(".py"):
+            texts = _strings(text)
+        else:
+            texts = [line for line in text.splitlines() if not line.lstrip().startswith(("#", "//", "*"))]
+        if any(name in t for t in texts):
+            return file
+        if not last.endswith(".py"):
+            texts = [word for t in texts for word in re.split(r"[\s\"'(),=:;]+", t)]
+        if folder and any(suffix in t for t in texts) and any(is_folder(t, file.rpartition("/")[0]) for t in texts):
+            return file
+    return ""
+
+
+def _strings(source: str) -> list[str]:
+    """The texts in a Python file that are not prose, a path given in pieces
+    (``ROOT / "docs" / "packs"``, ``Path("docs", "packs")``) as one."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return [source]
+
+    def pieces(node: ast.AST) -> list[ast.AST]:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return pieces(node.left) + pieces(node.right)
+        if isinstance(node, ast.Call):
+            return [node.func, *node.keywords, *(p for a in node.args for p in pieces(a))]
+        return [node]
+
+    def is_text(node: ast.AST) -> bool:
+        return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+    found: list[str] = []
+    todo: list[ast.AST] = [tree]
+    while todo:
+        node = todo.pop()
+        if is_text(node):
+            found.append(node.value)
+        elif isinstance(node, ast.Call) or (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)):
+            parts = pieces(node)
+            found.append("/".join(p.value for p in parts if is_text(p)))
+            todo += [p for p in parts if not is_text(p)]
+        elif not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
+            todo.extend(ast.iter_child_nodes(node))
+    return found
+
+
+# -- the proof on pull requests already merged ---------------------------------
+FAILED = re.compile(r"(?:^|\s)(?:FAILED|ERROR)\s+(tests/\S+?\.py)\b|crashed while running '(tests/\S+?\.py)\b")
+
+
+def failed_in(log: str) -> set[str]:
+    """The test files a pytest log says failed, could not be opened, or were
+    running when their worker died."""
+    return {a or b for a, b in FAILED.findall(log)}
+
+
+def suite_of(job: str) -> str:
+    """The suite a job of test.yml or fast.yml runs, by the job's name."""
+    if "postgres" in job.lower():
+        return "postgres"
+    return "production-like" if "production-like" in job else "virgin"
+
+
+def cases_of(index: Path) -> list[dict]:
+    """One case per commit of a pull request, from lines of ``number, commit,
+    job, log file``; a commit on which nothing failed has no job and no log."""
+    cases: dict[tuple[str, str], dict] = {}
+    for line in index.read_text(encoding="utf-8").splitlines():
+        number, head, job, log = (line.split("\t") + ["", ""])[:4]
+        case = cases.setdefault((number, head), {"pr": number, "head": head, "failed": {}})
+        if log:
+            text = (index.parent / log).read_text(encoding="utf-8", errors="replace")
+            failed = {t for t in failed_in(text) if is_test(t)}
+            case["failed"][suite_of(job)] = sorted(failed | set(case["failed"].get(suite_of(job), ())))
+    return list(cases.values())
+
+
+def _again(root: Path, base: str, case: dict, held: list[tuple[int, str, Path]]) -> dict:
+    """What would be chosen for the commit of ``case``, and which of the test
+    files that failed there are left out of the suite they failed in."""
+    start = git(root, "merge-base", base, case["head"]).strip()
+    older = [h for h in held if not git(root, "rev-list", "-n1", f"{start}..{h[1]}").strip()]
+    with tempfile.TemporaryDirectory() as folder:
+        tree = Path(folder) / "tree"
+        git(root, "worktree", "add", "-q", "--detach", str(tree), case["head"])
+        try:
+            file = (older[-1] if older else held[0])[2]
+            plan = make_plan(tree, base, file)
+        finally:
+            git(root, "worktree", "remove", "--force", str(tree))
+    left = {} if plan.mode == "all" else {
+        profile: [t for t in tests if t not in plan.tests_in(profile)] for profile, tests in case["failed"].items()}
+    spent = load_map(file)["seconds"]
+    return {**case, "mode": plan.mode, "reason": plan.reason, "now": cost(plan, spent),
+            "before": cost(replace(plan, only={}), spent),  # every chosen file in all three suites
+            "chosen": {p: "all" if plan.mode == "all" else str(len(plan.tests_in(p))) for p in PROFILES},
+            "left_out": {p: t for p, t in left.items() if t}}
+
+
+def replay(root: Path, base: str, cases: Sequence[dict], maps: Iterable[Path], facts: dict | None) -> list[dict]:
+    """The choice on commits whose result is known, each with the newest map
+    that existed when its branch began (or the oldest there is). ``facts`` on
+    the profiles stand in for those of a map made before maps held them."""
+    held = []
+    for file in maps:
+        made = load_map(file)
+        if facts and "profiles" not in made:
+            file.write_text(json.dumps({**made, "profiles": facts}), encoding="utf-8")
+        held.append((int(git(root, "show", "-s", "--format=%ct", made["commit"]).strip()), made["commit"], file))
+    if not held:
+        raise SystemExit("no map to replay with")
+    held.sort()
+    with ProcessPoolExecutor(max_workers=WORKERS) as pool:
+        return list(pool.map(_again, *zip(*((root, base, case, held) for case in cases), strict=True)))
+
+
+def table(rows: Sequence[dict]) -> str:
+    lines = ["| PR | commit | production-like | virgin | PostgreSQL | test jobs | machine-minutes | failed | of those, left out |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for row in rows:
+        failed = sorted({t for tests in row["failed"].values() for t in tests})
+        left = sorted({f"{t} ({p})" for p, tests in row["left_out"].items() for t in tests})
+        lines.append(f"| #{row['pr']} | {row['head'][:7]} | " + " | ".join(str(row["chosen"][p]) for p in PROFILES)
+                     + "".join(f" | {was} -> {now}" for was, now in zip(row["before"], row["now"], strict=True))
+                     + f" | {len(failed)} | {', '.join(left) or 'none'} |")
+    return "\n".join(lines) + "\n"
+
+
 def _pick(a: argparse.Namespace) -> int:
-    plan = Plan("all", a.all) if a.all else make_plan(a.root, a.base, a.map)
+    plan = Plan("all", a.all, alone=marked(a.root)) if a.all else make_plan(a.root, a.base, a.map)
     outputs = write_plan(plan, a.out, a.sqlite, a.postgres)
     print(describe(plan))
     for name, text in (("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in outputs.items())),
@@ -588,12 +1059,37 @@ def _pick(a: argparse.Namespace) -> int:
 def _check(a: argparse.Namespace) -> int:
     plan = json.loads((a.plan / "plan.json").read_text(encoding="utf-8"))
     records = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(a.records.rglob("record-*.json"))]
-    faults = check(plan, records, a.root)
+    faults = check(plan, records, a.root, a.profile)
     for fault in faults:
         print(f"::error::{fault}")
     if not faults:
         print(f"{plan['mode']}: {plan['reason']}; every one of them was run")
     return 1 if faults else 0
+
+
+def _docs(a: argparse.Namespace) -> int:
+    answer, why = documents(a.root, a.base, a.map)
+    print(f"{'only documents' if answer else 'not only documents'}: {why}", file=sys.stderr)
+    print("true" if answer else "false")
+    return 0
+
+
+def _profiles(a: argparse.Namespace) -> int:
+    maps = {profile: load_map(a.of / f"{profile}.json") for profile in PROFILES}
+    made = load_map(a.map)
+    facts = made["profiles"] = profile_facts(a.root, maps)
+    a.map.write_text(json.dumps(made, separators=(",", ":")), encoding="utf-8")
+    print(f"{len(facts['known'])} test files: the kit can change {len(facts['virgin'])}, "
+          f"{len(facts['postgres'])} use the database")
+    return 0
+
+
+def _replay(a: argparse.Namespace) -> int:
+    facts = load_map(a.profiles).get("profiles") if a.profiles else None
+    rows = replay(a.root, a.base, cases_of(a.index), sorted(a.maps.rglob("map.json")), facts)
+    a.out.write_text(table(rows), encoding="utf-8")
+    print(table(rows))
+    return 1 if any(row["left_out"] for row in rows) else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -605,13 +1101,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     pick.add_argument("--map", type=Path)
     pick.add_argument("--all", default="", metavar="REASON", help="the whole suite, for this reason")
     pick.add_argument("--out", required=True, type=Path)
-    pick.add_argument("--sqlite", type=int, default=3, help="most shards for the SQLite suite")
-    pick.add_argument("--postgres", type=int, default=4, help="most shards for the PostgreSQL suite")
+    pick.add_argument("--sqlite", type=int, default=SQLITE, help="most shards for the SQLite suite")
+    pick.add_argument("--postgres", type=int, default=POSTGRES, help="most shards for the PostgreSQL suite")
     pick.set_defaults(run=_pick)
     chk = sub.add_parser("check", help="fail when the chosen tests did not run")
     chk.add_argument("--plan", required=True, type=Path)
     chk.add_argument("--records", required=True, type=Path)
+    chk.add_argument("--profile", choices=PROFILES, default=PROFILES[0])
     chk.set_defaults(run=_check)
+    docs = sub.add_parser("docs", help="say true when only documents nothing reads changed")
+    docs.add_argument("--base", default="", help="the branch the pull request goes to; empty: since the map")
+    docs.add_argument("--map", type=Path)
+    docs.set_defaults(run=_docs)
+    prof = sub.add_parser("profiles", help="write into the map which profiles change each test")
+    prof.add_argument("--map", required=True, type=Path)
+    prof.add_argument("--of", required=True, type=Path, help="folder with one map per suite, <profile>.json")
+    prof.set_defaults(run=_profiles)
+    again = sub.add_parser("replay", help="hold the choice against runs that failed")
+    again.add_argument("--base", default="origin/main")
+    again.add_argument("--index", required=True, type=Path, help="lines of: number, commit, job, log file")
+    again.add_argument("--maps", required=True, type=Path)
+    again.add_argument("--profiles", type=Path, help="a map whose facts on the profiles are used throughout")
+    again.add_argument("--out", required=True, type=Path)
+    again.set_defaults(run=_replay)
     a = ap.parse_args(argv)
     return a.run(a)
 

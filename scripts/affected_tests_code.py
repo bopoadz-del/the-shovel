@@ -270,13 +270,13 @@ class Code:
             for name in {*m.defs, *m.names}:
                 if "." in name:
                     self.members.setdefault(name.rpartition(".")[2], set()).add((path, name))
-        self._imports = {p: self._files_named(m) for p, m in self.modules.items()}
+        self._imports = {p: self.files_named(m) for p, m in self.modules.items()}
         self._uses: dict[Target, set[tuple[str, str | int]]] | None = None
 
     def _file(self, dotted: str) -> str | None:
         return self.by_dotted.get(dotted)
 
-    def _files_named(self, m: Module) -> set[str]:
+    def files_named(self, m: Module) -> set[str]:
         found = set()
         for dotted in [*m.aliases.values(), *m.stars]:
             for name in (dotted, dotted.rpartition(".")[0]):

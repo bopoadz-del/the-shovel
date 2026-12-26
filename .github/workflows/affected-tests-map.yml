@@ -1,6 +1,7 @@
 # After every green run of the whole suite on main: what each test file ran,
-# opened and listed, as one map. The next pull requests pick their tests from
-# it (test.yml, job `changes`; scripts/affected_tests_pick.py).
+# opened and listed, as one map, with which profiles change it and whether it
+# uses the database. The next pull requests pick their tests from it (test.yml,
+# job `changes`; scripts/affected_tests_pick.py).
 #
 # It is a workflow of its own so that it cannot hold a deploy: deploy-aws
 # waits for `tests` and for nothing here. When it fails, the last map stays in
@@ -9,6 +10,11 @@
 #
 # The map is kept in the Actions cache of the main branch. A pull request can
 # read that cache and cannot write to it, and needs no added permission.
+#
+# A pull request that changes the choice itself also runs this: the map is built
+# with the new code from main's last green run, and the choice is replayed on
+# the last 30 merged pull requests. It is red when a test that failed on one of
+# them would have been left out; the table is posted on the pull request.
 name: affected-tests-map
 
 on:
@@ -16,39 +22,43 @@ on:
     workflows: ["tests"]
     types: [completed]
     branches: [main]
+  pull_request:
+    paths:
+      - "scripts/affected_tests_*.py"
+      - ".github/workflows/affected-tests-map.yml"
 
 permissions:
   contents: read
 
-# Only the newest map is used, so a newer run replaces an older one.
+# Only the newest map is used, so of the runs that wait the newest stays; one
+# under way on main is left to finish, or a busy main would never get a map.
 concurrency:
-  group: affected-tests-map
-  cancel-in-progress: true
+  group: affected-tests-map-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     # A successful push to this repository's main, and not a fork's pull
     # request whose branch is named main (the same test as deploy-aws).
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main'
+      github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       actions: read # the artifacts belong to another run
     env:
-      SHA: ${{ github.event.workflow_run.head_sha }}
       # 2 SQLite profiles x 3 shards + 4 PostgreSQL shards (test.yml, on main).
       # Fewer folders of records than this, and the map is not built.
       SHARDS: "10"
     steps:
       - uses: actions/checkout@v4
         with:
-          # The commit the suite ran on: covered lines are read against it.
-          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -57,17 +67,40 @@ jobs:
       - name: What the run left behind
         id: left
         # A docs-only push runs no test and leaves nothing: the last map still
-        # describes the code. Anything else must be complete.
+        # describes the code. Anything else must be complete. On a pull request
+        # it is the newest green run on main that left records.
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[].name')
-          if [ -z "$names" ]; then
+          if [ -z "$RUN" ]; then
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=main&event=push&status=success&per_page=20" \
+              --jq '.workflow_runs[] | "\(.id):\(.head_sha)"')
+          else
+            runs="$RUN:$SHA"
+          fi
+          found=""
+          for run in $runs; do
+            names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/${run%:*}/artifacts" \
+              --jq '.artifacts[] | select(.expired | not) | .name')
+            if printf '%s\n' "$names" | grep -q '^test-durations$'; then found=$run; break; fi
+            if [ -n "$names" ] && [ -n "$RUN" ]; then found=$run; break; fi
+          done
+          if [ -z "$found" ]; then
             echo "::notice::The run left no records (a docs-only push): the last map stays."
             exit 0
           fi
-          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir left --pattern 'test-*shard-*' --pattern test-durations
+          RUN=${found%:*}; SHA=${found#*:}
+          # One folder per suite: the map of each says what a profile changes.
+          for suite in virgin production-like postgres; do
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir "left/$suite" --pattern "test-$suite-shard-*" &
+          done
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir left/durations --name test-durations &
+          for job in $(jobs -p); do wait "$job"; done
+          # The commit the suite ran on: covered lines are read against it.
+          git worktree add -q --detach suite "$SHA"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
           echo "records=true" >> "$GITHUB_OUTPUT"
 
       - name: Build the map
@@ -75,13 +108,22 @@ jobs:
         run: |
           # The two packages the map builder imports, at the versions the suite ran on.
           grep -E '^(coverage\[toml\]|pytest)==' requirements.txt | xargs pip install
-          mkdir -p test-map
-          python -m scripts.affected_tests_map --records left --commit "$SHA" --shards "$SHARDS" \
-            --durations left/test-durations/test_durations.json \
+          mkdir -p test-map suites
+          # Each suite on its own, beside the map of all of them. A suite with a
+          # shard missing builds no map.
+          for suite in virgin:3 production-like:3 postgres:4; do
+            python -m scripts.affected_tests_map --root suite --records "left/${suite%:*}" --commit "$SHA" \
+              --shards "${suite#*:}" --out "suites/${suite%:*}.json" &
+          done
+          python -m scripts.affected_tests_map --root suite --records left --commit "$SHA" --shards "$SHARDS" \
+            --durations left/durations/test_durations.json \
             --durations-out test-map/test_durations.json --out test-map/map.json
+          for job in $(jobs -p); do wait "$job"; done
+          # Which tests the kit can change, and which use the database.
+          python -m scripts.affected_tests_pick --root suite profiles --map test-map/map.json --of suites
 
       - name: Keep it for the next pull requests
-        if: steps.left.outputs.records == 'true'
+        if: steps.left.outputs.records == 'true' && github.event_name == 'workflow_run'
         uses: actions/cache/save@v4
         with:
           path: test-map
@@ -91,6 +133,89 @@ jobs:
         if: steps.left.outputs.records == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: test-map
+          name: ${{ github.event_name == 'workflow_run' && 'test-map' || 'test-map-of-this-change' }}
           path: test-map
           retention-days: 14
+
+  replay:
+    name: No failed test of the last 30 merged pull requests is left out
+    if: github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # the logs and the maps of earlier runs
+      pull-requests: write # the table
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PULL: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-map-of-this-change
+          path: maps/of-this-change
+
+      - name: The maps those pull requests picked from
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-map&per_page=60" \
+            --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.id)"' \
+            | xargs -P 8 -I{} gh run download {} --repo "$GITHUB_REPOSITORY" --name test-map --dir maps/{}
+          ls maps | wc -l
+
+      - name: What failed on each of them
+        run: |
+          mkdir -p logs
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" \
+            --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:30][] | "\(.number) \(.head.sha)"' > pulls.txt
+          test -s pulls.txt
+          while read -r number head; do
+            git fetch -q origin "refs/pull/$number/head"
+            printf '%s\t%s\t\t\n' "$number" "$head" >> logs/index.tsv
+            # Every run of the suites on one of its commits that ended red.
+            for commit in $(gh api "$api/pulls/$number/commits?per_page=100" --jq '.[].sha'); do
+              gh api "$api/actions/runs?head_sha=$commit&event=pull_request&per_page=100" \
+                --jq '.workflow_runs[] | select((.name == "tests" or .name == "fast") and .conclusion != "success") | .id' \
+              | while read -r run; do
+                gh api "$api/actions/runs/$run/jobs?filter=all&per_page=100" \
+                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(.name | test("shard|timing|targeted")) | "\(.id)\t\(.name)"' \
+                | while IFS=$'\t' read -r job name; do
+                  if gh api "$api/actions/jobs/$job/logs" > "logs/$job.log" 2>/dev/null; then
+                    printf '%s\t%s\t%s\t%s\n' "$number" "$commit" "$name" "$job.log" >> logs/index.tsv
+                  else
+                    echo "::warning::#$number $name: the log of job $job is gone"
+                  fi
+                done
+              done
+            done
+          done < pulls.txt
+          wc -l < logs/index.tsv
+
+      - name: Replay the choice
+        run: |
+          rc=0
+          python -m scripts.affected_tests_pick replay --base origin/main --index logs/index.tsv --maps maps \
+            --profiles maps/of-this-change/map.json --out table.md || rc=$?
+          test -s table.md
+          cat table.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## The choice, replayed on the last 30 merged pull requests"
+            echo
+            echo "Test files that would run in each suite, and the ones that failed there and would have been left out."
+            echo
+            cat table.md
+            echo
+            echo "---"
+            echo "_Generated by [Claude Code](https://claude.ai/code)_"
+          } > comment.md
+          gh pr comment "$PULL" --body-file comment.md || echo "comment not posted"
+          exit "$rc"
