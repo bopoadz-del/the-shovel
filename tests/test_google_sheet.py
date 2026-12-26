@@ -1236,3 +1236,167 @@ async def test_the_press_writes_the_file_its_card_holds(client, google, which):
     (made,) = google.files.values()
     assert made["data"] == held and done["result"]["delivery"]["state"] == "sent"
     assert done["counts"] == {k: card["card"][k] for k in ("rows", "cells", "text_cells")}
+
+
+async def _refused(work, status):
+    with pytest.raises(HTTPException) as no:
+        await work
+    assert no.value.status_code == status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", [0, 1])
+async def test_the_routes_of_cards_and_deliveries_serve_their_owner_alone(client, google, which):
+    from app.routers import confirmations
+
+    me, other = Person(client), Person(client)
+    mine, theirs = {"user_id": me.id, "auth_method": "jwt"}, {"user_id": other.id, "auth_method": "jwt"}
+    assert await confirmations._person(mine) is mine
+    await _refused(confirmations._person({**mine, "auth_method": "api_key"}), 403)
+    message = me.answered(*ANSWERS[which][:2])
+    first, second = me.prepare(message).json(), me.prepare(message).json()
+    held = (await confirmations.list_confirmations(me.chat, mine))["confirmations"]
+    assert {c["id"]: c for c in held} == {first["id"]: first, second["id"]: second}  # of one second, in any order
+    assert await confirmations.list_confirmations(me.chat, theirs) == {"confirmations": []}
+
+    await _refused(confirmations.remove_confirmation(second["id"], theirs), 404)
+    assert await confirmations.remove_confirmation(second["id"], mine) == {"status": "ok"}
+    await _refused(confirmations.remove_confirmation(second["id"], mine), 409)
+
+    google.fault("open", 400)
+    press = confirmations.Press(version=first["version"])
+    await _refused(confirmations.press_confirmation(first["id"], press, theirs), 404)
+    assert (await confirmations.press_confirmation(first["id"], press, mine))["state"] == "done"
+    (row,) = (await confirmations.list_deliveries(me.chat, mine))["deliveries"]
+    assert (row["state"], row["again"]) == ("failed", True) and google.files == {}
+    assert await confirmations.list_deliveries(me.chat, theirs) == {"deliveries": []}
+    assert await confirmations.read_delivery(row["id"], mine) == row
+    await _refused(confirmations.read_delivery(row["id"], theirs), 404)
+    await _refused(confirmations.send_again(row["id"], theirs), 404)
+    assert (await confirmations.send_again(row["id"], mine))["state"] == "sent" and len(google.files) == 1
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_who_may_press_is_asked_of_today(client, which):
+    me, other = Person(client), Person(client)
+    message = me.answered(ANSWERS[which][0])
+    mine = {"user_id": me.id}
+    card = {"project_id": me.project, "conversation_id": me.chat, "message_id": message, "account": "one@example.com"}
+    assert sheet_delivery._connected(me.id) == ("one@example.com", True) and sheet_delivery.may_write(me.id) is True
+    assert sheet_delivery._allowed(me.project, me.chat, message, mine) is None and sheet_delivery._check(card, mine) is None
+
+    def refused(work, *given):
+        with pytest.raises(HTTPException) as no:
+            work(*given)
+        return no.value.status_code
+
+    assert refused(sheet_delivery._allowed, me.project, me.chat, message, {"user_id": other.id}) == 404
+    assert refused(sheet_delivery._allowed, me.project, other.chat, None, mine) == 404
+    assert refused(sheet_delivery._allowed, me.project, me.chat, "no-such-id", mine) == 404
+    assert refused(sheet_delivery._check, {**card, "message_id": "no-such-id"}, mine) == 404
+    assert refused(sheet_delivery._check, {**card, "account": "two@example.com"}, mine) == 409
+    assert refused(sheet_delivery._check, {**card, "account": ""}, mine) == 409
+    me.connect("one@example.com", (drive_auth.READ,))
+    assert sheet_delivery._connected(me.id) == ("one@example.com", False) and sheet_delivery.may_write(me.id) is False
+    assert refused(sheet_delivery._check, card, mine) == 409
+    me.connect("", (drive_auth.FILE,))
+    assert sheet_delivery._connected(me.id) == ("", False)
+
+
+@pytest.mark.parametrize("cards", [1, 2])
+def test_cards_made_before_the_connection_are_named_after_it(client, cards):
+    me = Person(client)
+    drive_auth.clear_token(me.id)
+    message = me.answered(ANSWERS[0][0])
+    for _ in range(cards):
+        me.prepare(message)
+    assert sheet_delivery.name_account(me.id) == 0  # nobody is connected
+    me.connect("two@example.com", (drive_auth.READ, drive_auth.FILE))
+    assert sheet_delivery.name_account(me.id) == cards and sheet_delivery.name_account(me.id) == 0
+    held = confirm.waiting(me.id, sheet_delivery.KIND)
+    assert [(r["payload"]["account"], r["card"]["account"]) for r in held] == [("two@example.com",) * 2] * cards
+
+
+@pytest.mark.parametrize("rows,tabs", [([["a", 1], [None, None], ["b", None]], 1), ([["x"]], 2)])
+def test_what_a_workbook_holds_is_counted(rows, tabs):
+    wb = Workbook()
+    for n in range(tabs - 1):
+        wb.create_sheet(f"More {n}")
+    for row in rows:
+        wb.active.append(row)
+    out = io.BytesIO()
+    wb.save(out)
+    filled = [[v for v in row if v is not None] for row in rows]
+    assert sheet_delivery._measure(out.getvalue()) == {
+        "tabs": wb.sheetnames, "rows": sum(map(bool, filled)), "cells": sum(map(len, filled))}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("email", ["one@example.com", "two@example.com"])
+async def test_the_way_to_google_and_back(client, consent, monkeypatch, email):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app.routers import drive
+
+    me = Person(client, account=email)
+    mine = {"user_id": me.id}
+    for access in ("", drive.SHEETS):
+        held, why = drive._verify_state(drive._make_state(me.id, "/p", access))
+        assert (held["u"], held["r"], held.get("a", ""), why) == (me.id, "/p", access, "")
+        url = (await drive.drive_connect("/p", access, mine))["auth_url"]
+        asked = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        assert asked["scope"] == (drive_auth.FILE if access else drive_auth.READ)
+        assert asked.get("login_hint") == (email if access else None)
+    await _refused(drive.drive_connect("/p", "all", mine), 404)
+
+    consent.update(data={"scope": f"{drive_auth.READ} {drive_auth.FILE}"}, email=email)
+    back = await drive.drive_callback("c", asked["state"], "")
+    assert "/p?drive=connected" in back.headers["location"]
+    assert drive_auth.load_token(me.id)["access_token"] == "new"
+    for state, error, said in (("forged", "", "invalid_state"), (drive._make_state(me.id), "denied", "denied"),
+                               (drive._make_state(me.id), "", "missing_code")):
+        assert said in (await drive.drive_callback("", state, error)).headers["location"]
+    now = await drive.drive_status(mine)
+    assert (now["connected"], now["email"], now["can_write_sheets"]) == (True, email, True)
+    monkeypatch.setenv("GOOGLE_SHEETS_ENABLED", "false")
+    assert set(await drive.drive_status(mine)) == {"connected", "email", "configured"}
+    monkeypatch.delenv("GOOGLE_CLIENT_ID")
+    await _refused(drive.drive_connect("/p", "", mine), 503)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("periods", [1, 3])
+async def test_an_earned_value_workbook_goes_to_a_file_or_to_a_card(client, google, periods):
+    from app.routers import exports
+
+    me = Person(client)
+    mine = {"user_id": me.id, "auth_method": "jwt"}
+    rows = [{"period": f"M{n}", "pv": 10.0 * n, "ev": 9.0 * n, "ac": 11.0 * n} for n in range(1, periods + 1)]
+    ask = exports.EvmExportRequest(project_name="A job", currency="SAR", bac=100, periods=rows)
+    plain = await exports.export_evm(me.project, ask, mine, exports.TO_FILE)
+    assert load_workbook(plain.path).sheetnames and "A_job_EVM.xlsx" in plain.headers["content-disposition"]
+    assert (await exports.export_evm(me.project, ask, mine, "google_sheet")).status_code == 202 and google.asked == []
+    await _refused(exports.export_evm(me.project, ask.model_copy(update={"periods": []}), mine, exports.TO_FILE), 400)
+    await _refused(exports.export_evm(me.project, ask, {"user_id": Person(client).id}, exports.TO_FILE), 404)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("items", [1, 2])
+async def test_a_priced_bill_goes_to_a_file_or_to_a_card(client, google, items):
+    from fastapi import BackgroundTasks
+
+    from app.routers import exports
+
+    me = Person(client)
+    mine = {"user_id": me.id, "auth_method": "jwt"}
+    lines = [{"item_no": f"A.{n}", "description": f"Work {n}", "unit": "m2", "qty": n, "rate": 5} for n in range(1, items + 1)]
+    ask = exports.CostBoqExportRequest(project_name="A job", ingest=False, categories=[{"name": "Site", "items": lines}])
+    plain = await exports.export_cost_boq(me.project, ask, BackgroundTasks(), mine, exports.TO_FILE)
+    cells = {c.value for ws in load_workbook(plain.path) for row in ws for c in row}
+    assert {f"Work {n}" for n in range(1, items + 1)} <= cells
+    card = await exports.export_cost_boq(me.project, ask, BackgroundTasks(), mine, "google_sheet")
+    assert card.status_code == 202 and google.asked == []
+    nothing = ask.model_copy(update={"categories": None})
+    with pytest.raises(HTTPException) as no:
+        await exports.export_cost_boq(me.project, nothing, BackgroundTasks(), mine, exports.TO_FILE)
+    assert no.value.status_code == 400 and "categories" in no.value.detail
