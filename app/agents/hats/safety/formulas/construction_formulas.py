@@ -3,6 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
+from app.agents.hats.safety.defaults import disclose_defaults
 from app.lib.formula_registry import Param, formula
 from typing import Dict, Optional
 
@@ -20,6 +21,7 @@ from typing import Dict, Optional
     },
     outputs={'wind_pressure_kpa': 'kPa', 'wind_force_kn': 'kN', 'overturning_moment_kn_m': 'kN.m', 'bending_stress_n_m2': 'N/m2'},
 )
+@disclose_defaults
 def wind_load_on_formwork(
     wind_velocity_m_s: float,
     formwork_area_m2: Optional[float] = None,
@@ -32,7 +34,8 @@ def wind_load_on_formwork(
 
     When the area is not given, it is the product of the width and the height:
     the area, or the two sides, is what the call gives, and the other is None,
-    not given.
+    not given. All three given must agree: the force is worked from the area and
+    the moment from the height, so figures of two different faces are refused.
     """
     width = float(formwork_width_m or 0)
     height = float(formwork_height_m or 0)
@@ -47,6 +50,14 @@ def wind_load_on_formwork(
                     "the width and the height."
                 ),
             }
+    elif width > 0 and height > 0 and abs(float(area) - width * height) > 1e-6 * max(1.0, float(area)):
+        return {
+            "error": (
+                f"The formwork area given, {float(area):.10g} m2, is not the width {width:.10g} m x "
+                f"the height {height:.10g} m = {width * height:.10g} m2. Give the area, or the two "
+                "sides, of one face."
+            ),
+        }
     q = 0.613 * wind_velocity_m_s**2
     force_n = q * float(area) * shape_factor
     moment_n_m = force_n * (height / 2)
