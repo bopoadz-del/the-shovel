@@ -847,11 +847,15 @@ def test_the_archived_list_says_how_much_a_purge_would_take(client, documents):
     pid, active = _project(), _project()
     for i in range(documents):
         _document(pid, f"s{i}.txt", "words")
+        _document(pid, f"c{i}.txt", "words", metadata={"session_id": "chat", "uploader_id": "u"})
     projects.archive_project(pid)
     listed = admin_routes.admin_list_archived_projects({"user_id": "purge-admin", "role": "admin"})
     rows = {row["id"]: row for row in listed["archived"]}
     assert listed["count"] == len(rows) and active not in rows
-    assert (rows[pid]["documents"], rows[pid]["protected"], rows[pid]["status"]) == (documents, False, "archived")
+    assert (rows[pid]["documents"], rows[pid]["protected"], rows[pid]["status"]) == (2 * documents, False, "archived")
+    report = {}
+    projects.purge_archived_project(pid, report)
+    assert report["documents_removed"] == rows[pid]["documents"]
 
 
 @pytest.mark.parametrize("position", [0, 1])

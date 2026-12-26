@@ -75,6 +75,7 @@ EXEMPT = {
     "app/core/ingest_reconcile.py::plan_legacy_guard_chunks": "maintenance plan over every chunk",
     # admin-only corpus endpoints
     "app/routers/admin.py::admin_corpus_collections": "admin corpus inventory",
+    "app/routers/admin.py::admin_list_archived_projects": "admin: only counts what a permanent purge removes",
     "app/routers/admin.py::admin_corpus_reconcile": "admin repair of misfiled chunks",
     # operator scripts
     "scripts/extraction_census.py::run_census": "operator census",
