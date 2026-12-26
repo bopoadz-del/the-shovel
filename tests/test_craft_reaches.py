@@ -105,11 +105,22 @@ def test_a_pack_with_no_craft_entries_carries_nothing_for_craft(craft):
     assert kp.kernel_teaching(pack, {}) == []
 
 
-@pytest.mark.parametrize("tag", ["k1", "l2"])
-def test_the_teaching_block_carries_an_approved_entry_under_its_kernel(monkeypatch, tag):
+@pytest.mark.parametrize("tag,kind", [("k1", "rule_of_thumb"), ("l2", "trick"), ("o5", "note")])
+def test_the_teaching_block_carries_an_approved_entry_under_its_kernel(monkeypatch, tag, kind):
     monkeypatch.setattr(kp, "base_kernel_id", lambda: "kernel:base")
-    block = kp.teaching_block({"kernel:invented": _pack(_entry(tag))}, {})
-    assert f"kernel:invented\n- k.craft.{tag}\n  kind: example\n  text: invented worked case {tag}" in block
+    block = kp.teaching_block({"kernel:invented": _pack(_entry(tag, kind=kind))}, {})
+    assert f"kernel:invented\n- k.craft.{tag}\n  kind: {kind}\n  text: invented worked case {tag}" in block
+
+
+@pytest.mark.parametrize("tag", ["p6", "q7"])
+def test_a_worked_case_is_in_no_turn_and_comes_whole_when_its_kernel_is_opened(monkeypatch, tag):
+    monkeypatch.setattr(kp, "base_kernel_id", lambda: "kernel:base")
+    pack = _pack(_entry(tag), _entry(tag + "r", kind="rule_of_thumb"))
+    block = kp.teaching_block({"kernel:invented": pack}, {})
+    assert f"invented worked case {tag}r" in block
+    assert f"k.craft.{tag}\n" not in block and f"invented worked case {tag}\n" not in block + "\n"
+    opened = "\n".join(kp.kernel_teaching(pack, {}))
+    assert f"- k.craft.{tag}\n  kind: example\n  text: invented worked case {tag}" in opened
 
 
 @pytest.mark.parametrize("tag", ["m3", "n4"])
