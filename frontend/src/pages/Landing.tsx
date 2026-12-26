@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import BrandMark from '../components/BrandMark'
+import { useRegistrationOpen } from '../lib/registration'
 import './pages.css'
 import './auth.css'
 import './landing.css'
@@ -26,6 +27,7 @@ const CAPABILITIES: { title: string; body: string }[] = [
 export default function Landing() {
   const { user, loading } = useAuth()
   const navigate = useNavigate()
+  const registrationOpen = useRegistrationOpen()
 
   // A signed-in visitor has no use for the front page: straight to the app.
   useEffect(() => {
@@ -61,13 +63,15 @@ export default function Landing() {
           <button className="auth-submit" type="button" onClick={() => navigate('/login')}>
             Sign in
           </button>
-          <button
-            className="auth-toggle__link landing__secondary"
-            type="button"
-            onClick={() => navigate('/login?mode=register')}
-          >
-            Create an account
-          </button>
+          {registrationOpen && (
+            <button
+              className="auth-toggle__link landing__secondary"
+              type="button"
+              onClick={() => navigate('/login?mode=register')}
+            >
+              Create an account
+            </button>
+          )}
         </div>
       </main>
     </div>

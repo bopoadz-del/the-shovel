@@ -92,7 +92,7 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
 
 
 @tool("search_project_documents", stores=False, owner="base", display_name='Project document search', kind="search", params={
-    "query": Param(label="what to look for", kind="text", required=True),
+    "query": Param(label="what to look for", kind="text", required=True, for_reader=True),
     "top_k": Param("nr", 1, 100, label="number of passages", kind="integer", required=False),
     "document_id": Param(label="document id", kind="text", required=False),
 })
@@ -234,8 +234,8 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
 @tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", opens_no_document=True, params={
     "limit": Param("nr", 1, 200, label="number of documents", kind="integer", required=False),
     "offset": Param("nr", 0, 100000, label="documents to skip", kind="integer", required=False),
-    "filename": Param(label="words the file name has", kind="text", required=False),
-    "doc_type": Param(label="document type", kind="text", required=False),
+    "filename": Param(label="words the file name has", kind="text", required=False, for_reader=True),
+    "doc_type": Param(label="document type", kind="text", required=False, for_reader=True),
 })
 async def handle_list_project_documents(call: ToolCall) -> dict:
     """The ``list_project_documents`` tool."""
@@ -312,7 +312,7 @@ async def handle_list_project_documents(call: ToolCall) -> dict:
 
 @tool("fetch_document", stores=False, owner="base", display_name='Document reader', kind="search", params={
     "document_id": Param(label="document id", kind="text", required=False),
-    "filename": Param(label="file name", kind="text", required=False),
+    "filename": Param(label="file name", kind="text", required=False, for_reader=True),
     "start": Param("nr", 0, 1_000_000_000, label="start position", kind="integer", required=False),
 })
 async def handle_fetch_document(call: ToolCall) -> dict:

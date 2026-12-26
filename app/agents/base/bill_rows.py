@@ -155,7 +155,7 @@ def read_hits(result: dict) -> list[dict]:
 @tool(READ, stores=False, owner="base", display_name="Bill rows read", kind="search", schema=READ_SCHEMA,
       reason_codes=BILL_REASON_CODES, params={
     "document_id": Param(label="document id", kind="text", required=False),
-    "text": Param(label="words the bill prints", kind="text", required=False),
+    "text": Param(label="words the bill prints", kind="text", required=False, for_reader=True),
     "section": Param(label="section number", kind="text", required=False),
     "page": Param(label="page of the listing", kind="text", required=False),
 }, when_to_use="To find a bill's rows by words it prints, and to see a bill's sections "
@@ -194,9 +194,9 @@ async def handle_bill_rows_read(call: ToolCall) -> dict:
       statement=bill_rows_statement, reason_codes=BILL_REASON_CODES, schema=AGGREGATE_SCHEMA,
       params={
     "row_ids": Param(label="row ids", kind="text", required=True),
-    "measure": Param(label="quantity or amount", kind="text", required=False),
+    "measure": Param(label="quantity or amount", kind="text", required=False, for_reader=True),
     "document_id": Param(label="document id", kind="text", required=False),
-    "label": Param(label="your name for these rows", kind="text", required=False),
+    "label": Param(label="your name for these rows", kind="text", required=False, for_reader=True),
 })
 async def handle_bill_rows_aggregate(call: ToolCall) -> dict:
     """A deterministic count and sum over the bill rows the model names by
