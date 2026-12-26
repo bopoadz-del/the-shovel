@@ -120,7 +120,7 @@ def test_timeout_is_never_a_kill(tmp_path, monkeypatch, timeout):
     assert out == "timeout" and out != "killed" and mg.is_red(out)
 
 
-@pytest.mark.parametrize("rc,want", [(0, "survived"), (1, "killed"), (5, "killed")])
+@pytest.mark.parametrize("rc,want", [(0, "survived"), (1, "killed"), (5, "survived")])
 def test_run_tests_maps_returncode(tmp_path, monkeypatch, rc, want):
     monkeypatch.setattr(mg.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, rc, "", ""))
     assert mg.run_tests(tmp_path, ["t"], ".", []) == want
@@ -319,3 +319,90 @@ def test_w1_gate_runs_tests_from_the_workdir(tmp_path, tests, survivors):
     res = mg.mutation_gate(_repo(tmp_path, tests), "HEAD~1", ["src"], ["tests"], "tests", [])
     fee = [r for r in res if r.function == "fee"]
     assert fee and any(r.outcome == "survived" for r in fee) is survivors
+
+
+# --- one run of each test, and the soonest kill --------------------------------
+
+@pytest.mark.parametrize("own,workers,want", [
+    ({"t/b.py"}, "", [["t/b.py"], ["t/a.py", "t/c.py"]]),
+    ({"t/b.py"}, "4", [["t/b.py"], ["-n", "4", "--dist", "loadfile", "-m", "not serial", "t/a.py", "t/c.py"],
+                       ["-m", "serial", "t/c.py"]]),
+    ({"t/a.py", "t/b.py"}, "4", [["t/a.py", "t/b.py"], ["t/c.py"]]),
+    (set(), "", [["t/a.py", "t/b.py", "t/c.py"]]),
+])
+def test_every_file_is_run_and_the_pull_requests_own_first(tmp_path, own, workers, want):
+    (tmp_path / "t").mkdir()
+    for name, text in (("a", ""), ("b", ""), ("c", "@pytest.mark.serial\n")):
+        (tmp_path / "t" / f"{name}.py").write_text(text)
+    assert mg.stages(tmp_path, ["t/a.py", "t/b.py", "t/c.py"], ".", own, workers) == want
+
+
+@pytest.mark.parametrize("codes,want,calls", [
+    ([1], "killed", 1), ([0, 1], "killed", 2), ([5, 0], "survived", 2), ([0, 5], "survived", 2), ([5, 2], "killed", 2),
+])
+def test_a_stage_with_no_test_in_it_kills_nothing(tmp_path, monkeypatch, codes, want, calls):
+    seen = []
+
+    def run(args, **_k):
+        seen.append(args)
+        return subprocess.CompletedProcess(args, codes[len(seen) - 1], "", "")
+
+    monkeypatch.setattr(mg.subprocess, "run", run)
+    out = mg.run_tests(tmp_path, ["tests/test_a.py", "tests/test_b.py"], ".", [], frozenset({"tests/test_b.py"}))
+    assert (out, len(seen)) == (want, calls)
+
+
+@pytest.mark.parametrize("tests,survivors", [(STRONG, 0), (WEAK, 4)])
+def test_the_verdict_is_the_same_with_workers(tmp_path, tests, survivors):
+    """A second file that names the function makes the parallel stage run."""
+    repo = _repo(tmp_path, "from pkg.calc import fee\n\ndef test_fee_is_there():\n    assert fee\n")
+    for name in ("x", "y"):
+        (repo / "tests" / f"test_{name}.py").write_text(tests)
+    (repo / "pytest.ini").write_text("[pytest]\nmarkers =\n    serial: alone\n")
+    _commit(repo, "more")
+    base = _git_out(repo, "rev-list", "--max-parents=0", "HEAD")
+    results = [r for r in mg.mutation_gate(repo, base, ["src"], ["tests"], ".", [], "2") if r.function == "fee"]
+    assert len([r for r in results if r.outcome != "killed"]) == survivors
+    assert len(results) == len(mg.MUTANTS)
+
+
+def _git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.parametrize("path,text,same", [
+    ("docs/a.md", "x\n", True), (".github/w.yml", "a: 1\n", True),
+    ("src/pkg/calc.py", FN + "\n\nX = 1\n", False), ("tests/test_calc.py", WEAK + "\n", False),
+])
+def test_the_result_is_kept_for_the_same_diff_only(tmp_path, path, text, same):
+    repo = _repo(tmp_path, STRONG)
+    before = mg.diff_key(repo, "HEAD~1", ["src", "tests"])
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_text(text)
+    _commit(repo, "next")
+    assert (mg.diff_key(repo, "HEAD~2", ["src", "tests"]) == before) is same
+
+
+@pytest.mark.parametrize("bytes_now,same", [(b"\0one", True), (b"\0two", False)])
+def test_a_fixture_with_other_bytes_is_another_diff(tmp_path, bytes_now, same):
+    repo = _repo(tmp_path, STRONG)
+    keys = []
+    for data in (b"\0one", bytes_now):
+        (repo / "tests" / "page.bin").write_bytes(data)
+        (repo / "note.txt").write_text(f"{len(keys)}")
+        _commit(repo, "fixture")
+        keys.append(mg.diff_key(repo, _git_out(repo, "rev-list", "--max-parents=0", "HEAD"), ["src", "tests"]))
+    assert (keys[0] == keys[1]) is same
+
+
+@pytest.mark.parametrize("moved,same", [("src/pkg/other.py", True), ("src/pkg/__init__.py", True)])
+def test_main_merged_in_keeps_the_result(tmp_path, moved, same):
+    repo = _repo(tmp_path, STRONG)
+    before = mg.diff_key(repo, "HEAD~1", ["src", "tests"])
+    _git_out(repo, "branch", "work")
+    _git_out(repo, "checkout", "-q", "-B", "main", "HEAD~1")
+    (repo / moved).write_text("Y = 2\n")
+    _commit(repo, "main moved")
+    _git_out(repo, "checkout", "-q", "work")
+    _git_out(repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main")
+    assert (mg.diff_key(repo, "main", ["src", "tests"]) == before) is same
