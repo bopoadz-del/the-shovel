@@ -149,10 +149,12 @@ def test_every_sheet_line_is_approved(owner):
 
 
 @pytest.mark.parametrize("dropped", ["package_cost_per_area", "monthly_values_to_delay_damages"])
-def test_a_line_dropped_off_the_sheet_is_not_on_it_and_stays_unapproved(dropped):
+def test_a_line_dropped_off_the_sheet_is_not_on_it_and_is_on_by_the_owners_word(dropped):
+    # Dropped from sheet 1 by the owner; switched on by him on 27 Dec ("these too"). It is
+    # still no line of sheet 1's own text and carries no stage.
     assert dropped not in {o["id"] for o in OWNER}
     line = PACKS[dropped][2]
-    assert line["approved"] is False
+    assert line["approved"] is True
     assert "stage" not in line
 
 
