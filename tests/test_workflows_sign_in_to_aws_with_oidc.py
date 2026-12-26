@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -79,7 +80,7 @@ def python_actions(source: str) -> set[str]:
         items = node.elts if isinstance(node, (ast.List, ast.Tuple)) else (
             node.args if isinstance(node, ast.Call) else [])
         words = [i.value if isinstance(i, ast.Constant) and isinstance(i.value, str) else None for i in items]
-        for service, verb in zip(words, words[1:]):
+        for service, verb in pairwise(words):
             if service and verb and re.fullmatch(r"[a-z][a-z0-9-]*", service) and CALL_VERB.match(verb):
                 found.add(action_of(service, verb))
     return found
