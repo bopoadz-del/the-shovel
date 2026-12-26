@@ -41,6 +41,7 @@ import {
 } from 'lucide-react'
 import AppHeader from '../components/AppHeader'
 import AddUser from './AddUser'
+import UserRole from './UserRole'
 import MemoryNotes from './MemoryNotes'
 import { apiGet, apiPost, apiDelete, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
@@ -929,6 +930,7 @@ interface AdminUsersPage {
 }
 
 function UsersSection() {
+  const { user: me } = useAuth()
   const limit = 25
   const [q, setQ] = useState('')
   const [submitted, setSubmitted] = useState('')
@@ -1003,7 +1005,7 @@ function UsersSection() {
               <tr key={user.id}>
                 <td>{user.email}</td>
                 <td>{user.display_name || ''}</td>
-                <td>{user.role}</td>
+                <td><UserRole account={user} isSelf={user.id === me?.id} onChanged={() => void load()} /></td>
                 <td>{user.email_verified ? 'yes' : 'no'}</td>
               </tr>
             ))}
