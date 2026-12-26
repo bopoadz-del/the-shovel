@@ -19,7 +19,7 @@
     {
       "id": "formula:check_review_timeline",
       "fingerprint": "sha256:ad0364350c40033e",
-      "approved": false,
+      "approved": true,
       "purpose": "Calendar days between a design review package's distribution and the review workshop (write each date as a calendar date, 2026-11-01; 20261101 and the week date 2026-W44-7 are read as the same day, and a week with no day, 2026-W44, is read as the Monday of that week; pass no other form: some are refused, such as 2026-305 and 01/11/2026, and some are read with no warning as a date the user did not write, such as 2026110199, which is read as 2026-11-01), and whether the distribution period that the project's own design-review procedure text, which the caller gives with it, states is met: a period in calendar days is checked in calendar days; a period in working days is not judged, because which days are working days is not stated. It checks only what the given procedure states; with no procedure text it asks for it.",
       "not_to_be_confused_with": [
         {
@@ -214,9 +214,9 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:f92a0a9832fed764",
-      "approved": false,
-      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; ACI 318-19 and aci318 give ACI 318-19 0.62 times the square root of f'c in MPa; write the code in one of those two forms: per ACI 318-19 and American Concrete Institute give the default form, and Acidic gives the ACI form. The default form is labelled when no code is given.",
+      "fingerprint": "sha256:321336cff5f8de63",
+      "approved": true,
+      "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (converted exactly to MPa, 1 kg/cm2 being 0.0980665 N/mm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; any name of ACI 318, ACI 318-19, aci318, per ACI 318-19 and American Concrete Institute among them, gives ACI 318-19 0.62 times the square root of f'c in MPa, and a code it does not hold, such as Acidic, is refused by its own name. At 30 MPa the default gives 4.117 MPa, a split-cylinder figure of 3.053 MPa and 10.2 per cent, and ACI 3.396 MPa; at 40 MPa 4.753, 3.525 and 8.8, and ACI 3.921 MPa. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [
         {
           "id": "formula:modulus_of_elasticity_concrete",
@@ -633,7 +633,7 @@
     {
       "id": "maturity_strength_to_early_flexural",
       "fingerprint": "sha256:b8e8da489bfb5856",
-      "approved": false,
+      "approved": true,
       "purpose": "Early-age flexural tensile strength of a pour: the strength reached from the temperatures recorded since the pour by the maturity method, then that strength taken as f'c for the modulus of rupture by ACI 318-19.",
       "steps": [
         {

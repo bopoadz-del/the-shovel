@@ -126,12 +126,12 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # (22 Dec, the owner's word: 17 lines on. money_and_contract 44 -> 47 with the kit,
 # 30 -> 33 without; time_and_supply 67 -> 71 and 58 -> 62; site_quality_and_safety
 # 68 -> 70 and 61 -> 62.)
-_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 47,
+_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 48,
                          "sheet:time_and_supply": 71,
-                         "sheet:measurement": 36, "sheet:design": 65, "sheet:site_quality_and_safety": 68}
-_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 33,
+                         "sheet:measurement": 36, "sheet:design": 84, "sheet:site_quality_and_safety": 73}
+_SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 34,
                             "sheet:time_and_supply": 62,
-                            "sheet:measurement": 36, "sheet:design": 64, "sheet:site_quality_and_safety": 59}
+                            "sheet:measurement": 36, "sheet:design": 83, "sheet:site_quality_and_safety": 64}
 
 
 def _held(sheet, packs, basis, layout):
