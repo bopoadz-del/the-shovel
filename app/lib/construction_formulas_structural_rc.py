@@ -24,7 +24,6 @@ from app.agents.hats.design.formulas.construction_formulas_structural_rc import 
     _SPAN_UNIT,
     _THICKNESS_RE,
     _format_mm,
-    _norm_code,
     _span_mm_from_ask,
     _support_from_ask,
     answer_states_slab_thickness_result,

@@ -73,7 +73,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (ACI 318)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 2 (EC2, EN 1992)"
+          }
+        ]
       }
     ],
     "outputs": [

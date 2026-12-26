@@ -26,7 +26,7 @@ from app.lib.construction_formulas import (
     formula_completed_by_user_text,
     run_calculation,
 )
-from app.lib.formula_registry import all_specs
+from app.lib.formula_registry import all_specs, parameters
 from app.lib.source_labels import calculator_label
 
 _BARE = {"", "-", "currency", "ratio", "count", "no", "nr"}
@@ -76,10 +76,12 @@ def _figure(unit: str, index: int) -> tuple[str, float]:
     return f"{value:g} {shown}", float(value)
 
 
-def _cases() -> tuple[list, list]:
-    """Unique-kind formulas, and formulas whose required inputs share a kind."""
+def _cases() -> tuple[list, list, list]:
+    """Unique-kind formulas, formulas whose required inputs share a kind, and
+    formulas that also need one of a closed set given (a support condition)."""
     positive: list = []
     ambiguous: list = []
+    chosen: list = []
     for spec in all_specs():
         rows = describe_calculation_params(spec.fn, name=spec.name)
         sig = inspect.signature(spec.fn)
@@ -109,14 +111,16 @@ def _cases() -> tuple[list, list]:
             continue
         ask = f"Work out the {spec.display_name} for " + ", ".join(phrases) + "."
         item = (spec.name, ask, expected)
-        if len(kinds) == len(set(kinds)):
+        if any(p.required and p.choices for p in parameters(spec).values()):
+            chosen.append((spec.name, ask))  # the figures alone do not complete it
+        elif len(kinds) == len(set(kinds)):
             positive.append(item)
         else:
             ambiguous.append((spec.name, ask))
-    return positive, ambiguous
+    return positive, ambiguous, chosen
 
 
-POSITIVE, AMBIGUOUS = _cases()
+POSITIVE, AMBIGUOUS, NEEDS_A_CHOICE = _cases()
 
 
 def test_kind_paraphrases_cover_the_registry():
@@ -150,6 +154,13 @@ def test_kind_paraphrase_selects_the_formula_without_parameter_names(name, ask, 
 def test_shared_kind_is_not_guessed(name, ask):
     got = formula_completed_by_user_text(ask)
     assert got is None or got[0] != name
+
+
+@pytest.mark.parametrize("name,ask", NEEDS_A_CHOICE, ids=[name for name, _ask in NEEDS_A_CHOICE])
+@pytest.mark.parametrize("said", ["", " It is a cantilever."])
+def test_figures_do_not_complete_a_formula_that_needs_its_support_given(name, ask, said):
+    assert {n for n, _ in NEEDS_A_CHOICE} == {"beam_governing_moment", "beam_reactions", "slab_thickness_min"}
+    assert formula_completed_by_user_text(ask + said) is None
 
 
 def test_delay_paraphrase_binds_bare_amount_and_percent():

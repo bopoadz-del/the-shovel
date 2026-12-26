@@ -4,41 +4,17 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula
-from typing import Optional
-from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
+from app.agents.hats.design.formulas import EUROCODE as _EC, US as _ACI, HeldCodes, read_design_code
 import math
 
+#: The codes this module is worked to.
+_CODES = HeldCodes("ACI 318", (2,))
 
-_ACI = "aci"
-
-_EC = "eurocode"
-
-_EC_SPELLINGS = ("ec", "eurocode", "en", "en1992")
-
-
-def _reads_eurocode(code) -> bool:
-    return (code or "").strip().lower() in _EC_SPELLINGS
-
-
-def _norm_code(code: str) -> Optional[str]:
-    if _reads_eurocode(code):
-        return _EC
-    if read_as_eurocode_by_a_design_reader(code):
-        # Another design reader takes this text as the Eurocode: computing it
-        # to the default (US) family would be computing it to another code.
-        return None
-    return _ACI
-
-
-def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
-                     f"takes as the Eurocode ({', '.join(_EC_SPELLINGS)}). It is refused, not computed to "
-                     "the US code. Give the Eurocode in one of those forms, or name the US code."}
 
 @formula(
     owner='design',
     display_name='Concrete column axial capacity',
-    description='Axial load capacity of a reinforced concrete column, to the selected code. Slenderness is assessed when unsupported length and radius of gyration are both given.',
+    description='Axial load capacity of a reinforced concrete column, to the selected code. Slenderness is assessed when unsupported length and radius of gyration are both given; it is reported and does not lower the capacity.',
     inputs={
         'gross_area_mm2': Param('mm2', 1, 1e8, label='gross area'),
         'steel_area_mm2': Param('mm2', 0, 1e7, label='steel area'),
@@ -46,7 +22,7 @@ def _code_refusal(code) -> dict:
         'fy_mpa': Param('MPa', 100, 1500, label='reinforcement yield strength', grade='rebar'),
         'unsupported_length_mm': Param('mm', 100, 100000, label='unsupported length'),
         'radius_gyration_mm': Param('mm', 1, 10000, label='radius of gyration'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'tie_type': Param('-', label='tie type'),
         'k_factor': Param('ratio', 0.5, 2.5, label='effective length factor'),
         'applied_load_kn': Param('kN', 0, 1e7, label='applied load'),
@@ -78,10 +54,11 @@ def column_axial_capacity(
     magnifier delta_ns = Cm/(1 - Pu/(0.75*Pc)) >= 1.0.
     EN 1992-1-1 §6.1/§5.8: NRd = fcd*(Ag-As) + fyd*As; slenderness lambda = l0/i;
     lambda_lim = 20*A*B*C/sqrt(n), n = NEd/(Ac*fcd).
+    Slenderness is reported beside the capacity and does not lower it.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     Ag, Ast = float(gross_area_mm2), float(steel_area_mm2)
     if Ag <= 0 or Ast < 0 or Ast >= Ag:
         return {"error": "gross_area_mm2 must be > steel_area_mm2 >= 0."}
@@ -90,6 +67,9 @@ def column_axial_capacity(
     assess = unsupported_length_mm is not None and radius_gyration_mm is not None
     if assess and (unsupported_length_mm <= 0 or radius_gyration_mm <= 0):
         return {"error": "unsupported_length_mm and radius_gyration_mm must be > 0."}
+    tie = str(tie_type or "tied").strip().lower()
+    if tie not in ("tied", "spiral"):
+        return {"error": f"tie_type {str(tie_type)!r} is not one this formula knows: it takes tied or spiral."}
     Ac = Ag - Ast
     out = {"code": cc}
     slenderness = None
@@ -99,6 +79,8 @@ def column_axial_capacity(
         klu = k * lu
         slenderness = klu / r
         out["slenderness_ratio"] = round(slenderness, 2)
+
+    unreduced = " The capacity is the cross-section's: slenderness does not lower it here." if assess else ""
 
     if cc == _EC:
         fcd, fyd = fc_mpa / 1.5, fy_mpa / 1.15
@@ -117,12 +99,16 @@ def column_axial_capacity(
                 note += f"; lambda_lim = 20*A*B*C/sqrt(n) = {lam_lim:.2f} ({'slender' if slenderness>lam_lim else 'short'})"
             else:
                 out["is_slender"] = slenderness > slenderness_limit
-        out["note"] = note + "."
+                note += (f", against the limit {slenderness_limit}; the code's own lambda_lim needs applied_load_kn")
+        out["note"] = note + "." + unreduced
+        # the code's own limit stands in for a given one once the load is known
+        out["not_read"] = ["tie_type", "cm"] + (
+            [] if assess and applied_load_kn is None else ["slenderness_limit"]) + ([] if assess else ["k_factor"])
         return out
 
     # ACI
-    alpha = 0.85 if tie_type.strip().lower() == "spiral" else 0.80
-    phi = 0.75 if tie_type.strip().lower() == "spiral" else 0.65
+    alpha = 0.85 if tie == "spiral" else 0.80
+    phi = 0.75 if tie == "spiral" else 0.65
     p0 = 0.85 * fc_mpa * Ac + fy_mpa * Ast
     pn_max = alpha * p0
     phi_pn = phi * pn_max
@@ -143,10 +129,13 @@ def column_axial_capacity(
         if applied_load_kn is not None:
             pu = float(applied_load_kn) * 1000.0
             denom = 1.0 - pu / (0.75 * pc)
-            delta = max(cm / denom, 1.0) if denom > 0 else float("inf")
+            free = cm / denom if denom > 0 else float("inf")
+            delta = max(free, 1.0)
             out["moment_magnifier_delta_ns"] = round(delta, 3)
-            note += f"; delta_ns = Cm/(1 - Pu/(0.75*Pc)) = {delta:.3f}"
-    out["note"] = note + "."
+            note += f"; delta_ns = Cm/(1 - Pu/(0.75*Pc)) = {free:.3f}" + (", held at 1.0" if free < 1.0 else "")
+    out["note"] = note + "." + unreduced
+    out["not_read"] = ([] if assess else ["k_factor", "slenderness_limit"]) + (
+        [] if assess and applied_load_kn is not None else ["cm"])
     return out
 
 ADDITIONAL_CALCULATORS = {

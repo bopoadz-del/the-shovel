@@ -18,8 +18,8 @@
     },
     {
       "id": "formula:crane_lift_capacity",
-      "fingerprint": "sha256:f3a31f293696ddd6",
-      "approved": true,
+      "fingerprint": "sha256:fa4d6a48121e181f",
+      "approved": false,
       "purpose": "One lift against one crane: the net capacity (the chart capacity less the rigging, block and jib deductions, in tonnes) and the utilisation (the load over the net capacity, in per cent). The lift passes when the utilisation is within the limit given, or within 85% as a labelled default when no limit is given; a load above the net capacity fails with the reason. The chart capacity is taken as given for the lift's radius and boom; no chart is read.",
       "not_to_be_confused_with": [
         {
@@ -140,8 +140,8 @@
     },
     {
       "id": "formula:wind_load_on_formwork",
-      "fingerprint": "sha256:1c93ea4555f5d3e8",
-      "approved": true,
+      "fingerprint": "sha256:4c3ce5366e022c81",
+      "approved": false,
       "purpose": "Wind on a climbing formwork panel: pressure 0.613 times the wind speed squared (kPa), force = pressure times area times the shape factor (kN; shape factor 1 by default), overturning moment = force times half the height (kN.m) and the bending stress over a section of width times height squared over 6 (N/m2). When the area is not given, it is width times height and both are then needed; with neither the area nor both of them, the call is refused. With the area given, a missing height gives a moment of 0 and a missing width a bending stress of 0, and neither is refused.",
       "not_to_be_confused_with": [
         {
@@ -358,7 +358,7 @@
     {
       "id": "rebar_bundle_to_crane_lift",
       "fingerprint": "sha256:b24ba0edd070d61e",
-      "approved": true,
+      "approved": false,
       "purpose": "Lift of a bundle of reinforcing bars: the bundle's mass from the bar diameter, length and count, then that mass as the load against the crane's net capacity and utilisation limit.",
       "steps": [
         {

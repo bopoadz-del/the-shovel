@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Concrete modulus of elasticity",
-    "described_as": "Modulus of elasticity of concrete from its compressive strength, to the selected code.",
+    "described_as": "Modulus of elasticity of concrete from its compressive strength. Two forms: metric-technical (the default, in kg/cm2 with its MPa conversion) and ACI 318-19 (in MPa); the result names its unit. A code that is neither, such as the Eurocode or BS 8110, is refused by name.",
     "inputs": [
       {
         "name": "fck_n_mm2",
@@ -25,13 +25,23 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "metric_technical",
+            "means": "the metric-technical form (f'c in kg/cm2)"
+          },
+          {
+            "value": "aci",
+            "means": "the US code (ACI 318-19)"
+          }
+        ]
       }
     ],
     "outputs": [
       {
         "name": "value",
-        "unit": "currency",
+        "unit": "kg/cm2",
         "main": false
       },
       {

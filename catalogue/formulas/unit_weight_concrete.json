@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Concrete unit weight",
-    "described_as": "Unit weight of plain or reinforced concrete, flagged as an indicative default when not supplied.",
+    "described_as": "Indicative unit weight of plain or reinforced concrete, flagged as indicative in the result. It takes no measured or specified figure.",
     "inputs": [
       {
         "name": "reinforced",
@@ -30,6 +30,11 @@
       {
         "name": "range_kg_m3",
         "unit": "kg/m3",
+        "main": false
+      },
+      {
+        "name": "indicative",
+        "unit": "",
         "main": false
       }
     ],

@@ -571,10 +571,11 @@ async def handle_remember_fact(call: ToolCall) -> dict:
 
 def calculation_statement(result: dict) -> list[Statement]:
     """What a calculator result states: each numeric output its formula
-    DECLARES (``app.lib.formula_registry``: outputs and their units), the
-    declared main output first. Nothing is read from a list of names here;
+    DECLARES (``app.lib.formula_registry``), in the unit the result gives for
+    it (``sheet.result_unit``), the declared main output first. Nothing is read from a list of names here;
     a formula with no declaration, or a result that is not a success,
     states nothing (the caller then says what was asked and why)."""
+    from app.agents.driver.sheet import result_unit
     from app.lib import formula_registry
 
     body = result if isinstance(result, dict) else {}
@@ -593,7 +594,7 @@ def calculation_statement(result: dict) -> list[Statement]:
     order = sorted(spec.outputs, key=lambda k: k != spec.main_output)
     out: list[Statement] = []
     for key in order:
-        unit = spec.outputs[key]
+        unit = result_unit(figures, key, spec.outputs[key])
         value = figures.get(key)
         if unit in ("", "-") or isinstance(value, bool) or not isinstance(value, (int, float)):
             continue

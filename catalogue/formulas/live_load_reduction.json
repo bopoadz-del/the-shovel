@@ -37,7 +37,17 @@
         "unit": "",
         "range": null,
         "required": false,
-        "basis": ""
+        "basis": "",
+        "choices": [
+          {
+            "value": "aci",
+            "means": "the US code (ASCE 7)"
+          },
+          {
+            "value": "eurocode",
+            "means": "Eurocode 1 (EC1, EN 1991)"
+          }
+        ]
       },
       {
         "name": "kll",
@@ -71,6 +81,18 @@
         "range": [
           0,
           1
+        ],
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "floors_supported",
+        "label": "number of floors the member supports",
+        "type": "integer",
+        "unit": "count",
+        "range": [
+          1,
+          300
         ],
         "required": false,
         "basis": ""

@@ -4,9 +4,19 @@
   "kind": "formula",
   "facts": {
     "name": "Slip-form concrete mix",
-    "described_as": "Mix proportions for slip-formed concrete, flagged as indicative defaults when not supplied.",
+    "described_as": "One fixed, indicative mix for slip-formed concrete. It takes no inputs: the result says it is indicative and names any figure that was given and not applied.",
     "inputs": [],
     "outputs": [
+      {
+        "name": "indicative",
+        "unit": "",
+        "main": false
+      },
+      {
+        "name": "not_applied",
+        "unit": "",
+        "main": false
+      },
       {
         "name": "cube_strength_n_mm2",
         "unit": "N/mm2",

@@ -101,6 +101,8 @@ def _input(name: str, p: Any) -> Dict[str, Any]:
         # The range begins ABOVE its lower bound: said in the entry, so the
         # reader of "range": [0, 5] is not told that 0 is accepted.
         entry[LOWER_BOUND_EXCLUDED] = True
+    if getattr(p, "choices", ()):
+        entry["choices"] = [{"value": value, "means": meaning} for value, meaning in p.choices]
     return entry
 
 

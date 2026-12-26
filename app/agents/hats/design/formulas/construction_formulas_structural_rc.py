@@ -3,38 +3,14 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula
-from typing import Optional
-from app.agents.hats.design.formulas import read_as_eurocode_by_a_design_reader
+from app.lib.formula_registry import Param, formula, written_in_full
+from app.agents.hats.design.formulas import EUROCODE as _EC, US as _ACI, HeldCodes, read_design_code
+from app.agents.hats.design.formulas.support_condition import read_support, support_param
 import math
 import re
 
-
-_ACI = "aci"
-
-_EC = "eurocode"
-
-_EC_SPELLINGS = ("ec", "eurocode", "en", "en1992")
-
-
-def _reads_eurocode(code) -> bool:
-    return (code or "").strip().lower() in _EC_SPELLINGS
-
-
-def _norm_code(code: str) -> Optional[str]:
-    if _reads_eurocode(code):
-        return _EC
-    if read_as_eurocode_by_a_design_reader(code):
-        # Another design reader takes this text as the Eurocode: computing it
-        # to the default (US) family would be computing it to another code.
-        return None
-    return _ACI
-
-
-def _code_refusal(code) -> dict:
-    return {"error": f"design code {str(code)!r} reads as the Eurocode, but not in a form this formula "
-                     f"takes as the Eurocode ({', '.join(_EC_SPELLINGS)}). It is refused, not computed to "
-                     "the US code. Give the Eurocode in one of those forms, or name the US code."}
+#: The codes this module is worked to.
+_CODES = HeldCodes("ACI 318", (2,))
 
 
 # ACI 318-19 Table 25.4.2.5. ψg holds for fy up to the stated limit.
@@ -58,7 +34,7 @@ def _grade_factor(fy_mpa: float) -> float:
         'width_mm': Param('mm', 50, 10000, label='section width'),
         'eff_depth_mm': Param('mm', 20, 10000, label='effective depth'),
         'fc_mpa': Param('MPa', 5, 150, label='concrete compressive strength', grade='concrete'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
     },
     outputs={'moment_capacity_kn_m': 'kN.m'},
 )
@@ -76,9 +52,9 @@ def rc_beam_moment_capacity(
     EN 1992-1-1: fcd=fc/1.5, fyd=fy/1.15; x = As*fyd/(0.8*b*fcd); z = d - 0.4x;
     MRd = As*fyd*z.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     As, b, d = float(steel_area_mm2), float(width_mm), float(eff_depth_mm)
     if cc == _EC:
         fcd, fyd = fc_mpa / 1.5, fy_mpa / 1.15
@@ -111,7 +87,7 @@ def rc_beam_moment_capacity(
         'width_mm': Param('mm', 50, 10000, label='section width'),
         'eff_depth_mm': Param('mm', 20, 10000, label='effective depth'),
         'fc_mpa': Param('MPa', 5, 150, label='concrete compressive strength', grade='concrete'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'rho_l': Param('fraction', 0, 0.1, label='longitudinal reinforcement ratio'),
     },
     outputs={'shear_capacity_kn': 'kN'},
@@ -132,30 +108,41 @@ def rc_beam_shear_capacity(
     EN 1992-1-1 §6.2.2: VRd,c = CRd,c*k*(100*rho_l*fck)^(1/3)*bw*d,
     CRd,c=0.12, k=1+sqrt(200/d)<=2.0, rho_l<=0.02.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     bw, d = float(width_mm), float(eff_depth_mm)
     if cc == _EC:
         k = min(1.0 + math.sqrt(200.0 / d), 2.0)
         rho = min(rho_l, 0.02)
         vrd_n = 0.12 * k * (100.0 * rho * fc_mpa) ** (1.0 / 3.0) * bw * d
+        expr = "0.12*k*(100*rho*fck)^(1/3)*bw*d"
         vmin = 0.035 * (k ** 1.5) * (fc_mpa ** 0.5)  # EN 1992-1-1 Eq. 6.3N
-        vrd_n = max(vrd_n, vmin * bw * d)
+        if vmin * bw * d > vrd_n:
+            vrd_n = vmin * bw * d
+            expr = "0.035*k^1.5*sqrt(fck)*bw*d (the minimum, Eq. 6.3N, governs)"
         std = "EN 1992-1-1 §6.2.2 (CRd,c=0.12)"
-        note = (f"k=1+sqrt(200/d)={k:.3f}; VRd,c=0.12*k*(100*rho*fck)^(1/3)*bw*d "
-                f"= {vrd_n/1000.0:.2f} kN")
+        k_free = 1.0 + math.sqrt(200.0 / d)
+        held = f", k held at 2.0 (1+sqrt(200/d)={k_free:.3f})" if k_free > k else ""
+        note = f"k=1+sqrt(200/d)={k:.3f}" if not held else "k=2.000"
+        if "rho" in expr and rho < rho_l:
+            held += f", rho held at 0.02 ({written_in_full(rho_l)} given)"
+        note += f"; VRd,c={expr} = {vrd_n/1000.0:.2f} kN{held}"
         cap = vrd_n / 1000.0
     else:
         sqrt_fc = min(math.sqrt(fc_mpa), 8.3)
         lam_s = min(1.0, math.sqrt(2.0 / (1.0 + 0.004 * d)))
         rho = max(float(rho_l), 0.0)
         vc = 0.66 * lam_s * (rho ** (1.0 / 3.0)) * sqrt_fc
-        vc = min(vc, 0.42 * sqrt_fc)
+        expr = f"0.75*0.66*lambda_s*(rho)^(1/3)*sqrt(fc)*bw*d (lambda_s={lam_s:.3f})"
+        if vc > 0.42 * sqrt_fc:
+            vc = 0.42 * sqrt_fc
+            expr = "0.75*0.42*sqrt(fc)*bw*d (the upper limit on Vc governs)"
+        if math.sqrt(fc_mpa) > 8.3:
+            expr += ", sqrt(fc) held at 8.3 MPa"
         vc_n = 0.75 * vc * bw * d
         std = "ACI 318-19 Table 22.5.5.1 (Av < Av,min, phi=0.75)"
-        note = (f"phi.Vc=0.75*0.66*lambda_s*(rho)^(1/3)*sqrt(fc)*bw*d "
-                f"(lambda_s={lam_s:.3f}) = {vc_n/1000.0:.2f} kN")
+        note = f"phi.Vc={expr} = {vc_n/1000.0:.2f} kN"
         cap = vc_n / 1000.0
     return {
         "code": cc,
@@ -177,8 +164,8 @@ _EC_RATIOS = {"simply_supported": 20.0, "one_end_continuous": 26.0,
     description='Minimum one-way slab thickness for deflection control, from span and support condition.',
     inputs={
         'span_mm': Param('mm', 100, 200000, label='span'),
-        'support_condition': Param('-', label='support condition'),
-        'code': Param('-', label='design code'),
+        'support_condition': support_param(tuple(_ACI_RATIOS)),
+        'code': _CODES.param,
         'fy_mpa': Param('MPa', 100, 1500, label='reinforcement yield strength', grade='rebar'),
         'cover_mm': Param('mm', 0, 200, label='nominal cover'),
         'bar_diameter_mm': Param('mm', 0, 60, label='bar diameter'),
@@ -187,7 +174,7 @@ _EC_RATIOS = {"simply_supported": 20.0, "one_end_continuous": 26.0,
 )
 def slab_thickness_min(
     span_mm: float,
-    support_condition: str = "simply_supported",
+    support_condition: str = None,
     code: str = _ACI,
     fy_mpa: float = 420.0,
     cover_mm: float = 25.0,
@@ -203,13 +190,15 @@ def slab_thickness_min(
     plus half the bar diameter. Cover defaults to §4.4.1 XC1 class S4:
     cmin,dur 15 mm + Δcdev 10 mm.
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     L = float(span_mm)
-    sc = (support_condition or "simply_supported").strip().lower()
+    sc, refused = read_support(support_condition, tuple(_ACI_RATIOS), "support_condition")
+    if refused:
+        return refused
     if cc == _EC:
-        ratio = _EC_RATIOS.get(sc, 20.0)
+        ratio = _EC_RATIOS[sc]
         depth = L / ratio
         t = depth + float(cover_mm) + float(bar_diameter_mm) / 2.0
         std = "EN 1992-1-1 §7.4.2 (basic span/depth) + §4.4.1 cover"
@@ -217,7 +206,7 @@ def slab_thickness_min(
                 f"= {depth:.1f}+{float(cover_mm):.1f}+{float(bar_diameter_mm)/2:.1f} "
                 f"= {t:.1f} mm")
     else:
-        ratio = _ACI_RATIOS.get(sc, 20.0)
+        ratio = _ACI_RATIOS[sc]
         fy_mod = 0.4 + fy_mpa / 700.0
         t = (L / ratio) * fy_mod
         std = "ACI 318-19 Table 7.3.1.1"
@@ -229,6 +218,7 @@ def slab_thickness_min(
         "support_condition": sc,
         "standard": std,
         "note": note,
+        "not_read": ["fy_mpa"] if cc == _EC else ["cover_mm", "bar_diameter_mm"],
     }
 
 # Plain-engineer ACI slab asks ("minimum thickness of a one-way solid slab
@@ -414,13 +404,17 @@ def answer_states_slab_thickness_result(ask: str, answer: str) -> bool:
 @formula(
     owner='design',
     display_name='Reinforcement lap length',
-    description='Tension lap-splice length of a deformed reinforcing bar.',
+    description='Tension lap-splice length of a deformed reinforcing bar, with the factors for a top bar, an epoxy-coated bar and lightweight concrete (ACI) or for poor bond (Eurocode); each is 1 when not given.',
     inputs={
         'bar_diameter_mm': Param('mm', 4, 60, label='bar diameter'),
         'fy_mpa': Param('MPa', 100, 1500, label='reinforcement yield strength', grade='rebar'),
         'fc_mpa': Param('MPa', 5, 150, label='concrete compressive strength', grade='concrete'),
-        'code': Param('-', label='design code'),
+        'code': _CODES.param,
         'confinement_ratio': Param('ratio', 1, 2.5, label='confinement term'),
+        'casting_position_factor': Param('ratio', 1, 1.3, label='top-bar factor (ACI)'),
+        'coating_factor': Param('ratio', 1, 1.5, label='bar coating factor (ACI)'),
+        'lightweight_factor': Param('ratio', 0.75, 1, label='lightweight-concrete factor (ACI)'),
+        'bond_condition_factor': Param('ratio', 0.7, 1, label='bond condition factor (Eurocode)'),
     },
     outputs={'lap_length_mm': 'mm'},
 )
@@ -430,49 +424,70 @@ def rebar_lap_length(
     fc_mpa: float,
     code: str = _ACI,
     confinement_ratio: float = 1.5,
+    casting_position_factor: float = None,
+    coating_factor: float = None,
+    lightweight_factor: float = None,
+    bond_condition_factor: float = None,
 ) -> dict:
     """Tension lap-splice length for a deformed bar.
 
     ACI 318-19 §25.4.2: ld = (fy*ψt*ψe*ψs*ψg/(1.1*λ*sqrt(fc)*((cb+Ktr)/db)))*db;
     ψs = 0.8 for No. 19 and smaller, else 1.0. Table 25.4.2.5: ψg = 1.0 for
     fy ≤ 420 MPa, 1.15 above that up to 550 MPa, and 1.3 above 550 MPa.
-    Other ψ and λ stay 1 when the ask does not state top-bar, coating, or
-    lightweight concrete.
+    Same table: ψt (``casting_position_factor``) = 1.3 with more than 300 mm of
+    fresh concrete below the bar; ψe (``coating_factor``) = 1.2 or 1.5 for an
+    epoxy-coated bar, ψt*ψe not above 1.7; λ (``lightweight_factor``) = 0.75 in
+    lightweight concrete. Each is 1 when not given, and reported as assumed.
     Class B lap = 1.3*ld. ``confinement_ratio`` = (cb+Ktr)/db, capped 2.5.
     EN 1992-1-1 §8.4/8.7: lb,rqd = (db/4)*(fyd/fbd), fbd=2.25*η1*η2*fctd,
-    η1 = 1 (good bond unless stated otherwise), η2 = 1 for db ≤ 32 mm and
+    η1 = ``bond_condition_factor`` (1 good bond, 0.7 otherwise), η2 = 1 for db ≤ 32 mm and
     (132-db)/100 above that, fctd=0.7*0.3*fck^(2/3)/1.5;
     lap l0 = 1.5*lb,rqd (>50% lapped).
     """
-    cc = _norm_code(code)
-    if cc is None:
-        return _code_refusal(code)
+    cc, refused = read_design_code(code, _CODES)
+    if refused:
+        return refused
     db = float(bar_diameter_mm)
+    aci_only = {"casting_position_factor": casting_position_factor, "coating_factor": coating_factor,
+                "lightweight_factor": lightweight_factor}
+    ec_only = {"bond_condition_factor": bond_condition_factor}
+    own_factors, foreign = (ec_only, aci_only) if cc == _EC else (aci_only, ec_only)
+    given = [k for k, v in foreign.items() if v is not None and float(v) != 1.0]
+    if given:
+        return {"error": f"{', '.join(given)} is not a factor of the code this lap is worked to; "
+                         f"that code takes {', '.join(own_factors)}."}
+    factor = {k: 1.0 if v is None else float(v) for k, v in own_factors.items()}
     if cc == _EC:
         fyd = fy_mpa / 1.15
         fctm = 0.3 * fc_mpa ** (2.0 / 3.0)
         fctd = 0.7 * fctm / 1.5
         eta2 = 1.0 if db <= 32.0 else (132.0 - db) / 100.0
-        fbd = 2.25 * eta2 * fctd
+        eta1 = factor["bond_condition_factor"]
+        fbd = 2.25 * eta1 * eta2 * fctd
         lb_rqd = (db / 4.0) * (fyd / fbd)
         lap = 1.5 * lb_rqd
         std = "EN 1992-1-1 §8.4/8.7"
-        note = (f"fbd=2.25*eta2*fctd={fbd:.3f} MPa (eta2={eta2:.3f}); "
+        note = (f"fbd=2.25*eta1*eta2*fctd={fbd:.3f} MPa (eta1={eta1}, eta2={eta2:.3f}); "
                 f"lb,rqd=(db/4)*(fyd/fbd)={lb_rqd:.1f} mm; l0=1.5*lb,rqd={lap:.1f} mm")
     else:
         conf = min(confinement_ratio, 2.5)
         psi_s = 0.8 if db <= 19.0 else 1.0
         psi_g = _grade_factor(fy_mpa)
-        ld = (fy_mpa * psi_s * psi_g / (1.1 * math.sqrt(fc_mpa) * conf)) * db
+        psi_free = factor["casting_position_factor"] * factor["coating_factor"]
+        psi_te = min(psi_free, 1.7)
+        held = f" held at 1.7, not {written_in_full(round(psi_free, 4))}" if psi_free > 1.7 else ""
+        lam = factor["lightweight_factor"]
+        ld = (fy_mpa * psi_te * psi_s * psi_g / (1.1 * lam * math.sqrt(fc_mpa) * conf)) * db
         lap = 1.3 * ld
         std = "ACI 318-19 §25.4.2 (Class B lap)"
-        note = (f"ld=(fy*ψs*ψg/(1.1*sqrt(fc)*{conf}))*db={ld:.1f} mm "
-                f"(ψs={psi_s}, ψg={psi_g}); lap=1.3*ld={lap:.1f} mm")
+        note = (f"ld=(fy*ψt*ψe*ψs*ψg/(1.1*λ*sqrt(fc)*{conf}))*db={ld:.1f} mm "
+                f"(ψt*ψe={written_in_full(psi_te)}{held}, λ={written_in_full(lam)}, ψs={psi_s}, ψg={psi_g}); lap=1.3*ld={lap:.1f} mm")
     return {
         "code": cc,
         "lap_length_mm": round(lap, 1),
         "standard": std,
         "note": note,
+        "assumed_inputs": {k: factor[k] for k, v in own_factors.items() if v is None},
     }
 
 ADDITIONAL_CALCULATORS = {

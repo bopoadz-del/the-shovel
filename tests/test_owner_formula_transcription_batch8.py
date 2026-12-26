@@ -191,24 +191,25 @@ def test_composite_column_squash_resistance(load, rec, a_safe, b_safe):
     out = composite_column_design(load, 600, 40, True, 0.0, 10_000, 355, 4_000, 500)
     assert out["option_a"]["capacity_kn"] == 11_381
     assert out["option_b"]["capacity_kn"] == 8_057
-    assert (out["option_a"]["is_safe"], out["option_b"]["is_safe"]) == (a_safe, b_safe)
-    assert out["recommended"] == rec
+    assert (out["option_a"]["section_carries_load"], out["option_b"]["section_carries_load"]) == (a_safe, b_safe)
+    assert out["sections_carrying_the_load"] == rec
 
 
 @pytest.mark.parametrize("load,dia,fck,rebar,cap,rec", [
     # D 400, C30: gross 125,663.7; Ac 123,663.7 x 0.85 x 20 = 2,102.3 kN; + 2,000 x 434.78 = 869.6
     (2_500, 400, 30, 2_000, 2_972, "B"),
     # D 500, C40: gross 196,349.5; Ac 193,349.5 x 0.85 x 26.667 = 4,382.6 kN; + 3,000 x 434.78 = 1,304.3
-    (6_000, 500, 40, 3_000, 5_687, "A was not worked (needs steel_area_mm2); B is not safe"),
+    (6_000, 500, 40, 3_000, 5_687, "A was not worked (use_i_beam is false); the section of B does not carry the load"),
 ])
 def test_reinforced_column_without_a_steel_section(load, dia, fck, rebar, cap, rec):
     # use_i_beam false drops the steel area: no steel section, so the composite
     # column (option A) is not worked; the reinforced concrete column (option B)
     # carries the rebar result
     out = composite_column_design(load, dia, fck, False, 3.0, 9_000, 355, rebar, 500)
-    assert out["option_a"]["not_worked"]
+    assert out["option_a"]["not_worked"] == "use_i_beam is false"
+    assert "9000 mm2 of structural steel given is not counted" in out["note"]
     assert out["option_b"]["capacity_kn"] == cap
-    assert out["recommended"] == rec
+    assert out["sections_carrying_the_load"] == rec
 
 
 @pytest.mark.parametrize("kw", [

@@ -115,8 +115,11 @@ def _input_line(key: str, p: Any) -> str:
                     else f"{p.lo:g} to {p.hi:g}")
     if getattr(p, "basis", ""):
         bits.append(BASIS_WORDS[p.basis])
+    choices = getattr(p, "choices", ())
+    if choices:
+        bits.append("one of " + ", ".join(f"{value}: {meaning}" for value, meaning in choices))
     if not p.required:
-        bits.append("optional")
+        bits.append(f"optional, {p.default} when not given" if choices else "optional")
     label = p.label or key.replace("_", " ")
     return f"{key} = {label}" + (f" ({', '.join(bits)})" if bits else "")
 

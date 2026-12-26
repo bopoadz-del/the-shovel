@@ -38,7 +38,8 @@ def test_the_same_span_in_millimetres_is_unchanged():
 
 
 def test_both_spellings_agree():
-    assert _thickness({"span_m": 6.0}) == _thickness({"span_mm": 6000})
+    support = {"support_condition": "simply_supported"}
+    assert _thickness({"span_m": 6.0, **support}) == _thickness({"span_mm": 6000, **support}) == pytest.approx(300.0)
 
 
 # ── the binder's contract ──────────────────────────────────────────────────

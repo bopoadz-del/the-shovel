@@ -109,12 +109,13 @@ def test_progress_quantity_actual_only_gives_no_variance():
     assert "progress_variance_percent" not in out
 
 
-# ASCE: L = L0 (0.25 + 4.57/sqrt(KLL AT)), floor min_factor L0, no reduction
+# ASCE: L = L0 (0.25 + 4.57/sqrt(KLL AT)), not less than 0.5 L0 (one floor) or 0.4 L0 (more), no reduction
 # when KLL AT < 37.2. EN: alphaA = (5/7) psi0 + 10/A <= 1.0.
 @pytest.mark.parametrize("kw,factor,load", [
     (dict(base_live_load_kn_m2=4.79, tributary_area_m2=50), 0.573, 2.745),
     (dict(base_live_load_kn_m2=2.4, tributary_area_m2=20, kll=2.0), 0.973, 2.334),
-    (dict(base_live_load_kn_m2=4.0, tributary_area_m2=1000), 0.5, 2.0),
+    (dict(base_live_load_kn_m2=4.0, tributary_area_m2=1000, floors_supported=1), 0.5, 2.0),
+    (dict(base_live_load_kn_m2=4.0, tributary_area_m2=1000, floors_supported=2), 0.4, 1.6),
     (dict(base_live_load_kn_m2=3.0, tributary_area_m2=9), 1.0, 3.0),
     # boundary: KLL AT = 36.8 is below 37.2 (no reduction); 37.2 reduces.
     (dict(base_live_load_kn_m2=10.0, tributary_area_m2=9.2), 1.0, 10.0),
@@ -183,11 +184,11 @@ def test_rebar_lap_length_is_the_stated_lap(kw, lap):
 
 # ACI: h = L/ratio x (0.4 + fy/700); EN: h = L/ratio + cover + bar/2.
 @pytest.mark.parametrize("kw,h", [
-    (dict(span_mm=4800), 240.0),
+    (dict(span_mm=4800, support_condition="simply_supported"), 240.0),
     (dict(span_mm=6000, support_condition="both_ends_continuous", fy_mpa=500), 238.8),
     (dict(span_mm=2000, support_condition="cantilever"), 200.0),
     (dict(span_mm=4200, support_condition="one_end_continuous", fy_mpa=280), 140.0),
-    (dict(span_mm=5000, code="eurocode"), 275.0),
+    (dict(span_mm=5000, support_condition="simply_supported", code="eurocode"), 275.0),
     (dict(span_mm=6000, support_condition="both_ends_continuous", code="EC",
           cover_mm=30, bar_diameter_mm=12), 236.0),
 ])
@@ -223,7 +224,7 @@ def test_fall_arrest_force_is_the_energy_balance(kw, kn, within):
     ("wind_pressure", {"wind_speed_m_s": 40}, "velocity_pressure_pa", 980.8),
     ("seismic_base_shear", {"seismic_weight_kn": 8000, "sds": 0.6, "ie": 1.25, "r": 5.0},
      "base_shear_kn", 1200.0),
-    ("slab_thickness_min", {"span_mm": 4800}, "min_thickness_mm", 240.0),
+    ("slab_thickness_min", {"span_mm": 4800, "support_condition": "simply_supported"}, "min_thickness_mm", 240.0),
     ("progress_quantity", {"total_qty": 800, "planned_qty": 200, "actual_qty": 260},
      "progress_variance_percent", 7.5),
     # fy 420 / 421 at the top of the declared confinement range.

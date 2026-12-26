@@ -440,6 +440,18 @@ def stated_value_unit(result: Dict[str, Any], output: str, declared: str = "") -
     return unit
 
 
+def result_unit(result: Dict[str, Any], output: str, declared: str = "") -> str:
+    """The unit of one output of a result, by the one rule every reader of a
+    figure takes it from: the unit the result states for it (its own
+    ``<output>_unit``, or ``unit`` for ``value``), else the declared one. A
+    formula whose unit follows an input declares only one of them. A stated
+    unit the unit table cannot read ("/hr") does not replace a declared one."""
+    own = str(result.get(f"{output}_unit") or "").strip()
+    if own and (declared in ("", "-") or _reads_back(own)):
+        return own
+    return stated_value_unit(result, output, declared) or declared
+
+
 def _same_unit(a: str, b: str) -> bool:
     """True when the unit table reads ``a`` and ``b`` as one unit."""
     from app.agents.base.formulas.construction_formulas_planning import parse_unit
@@ -871,8 +883,7 @@ def _held_output(spec: Any, result: Dict[str, Any], output: str) -> Optional[Dic
     kind = formula_registry.result_kind(result[output])
     if kind == "number":
         declared = spec.outputs.get(output) or "-"
-        unit = str(result.get(f"{output}_unit") or stated_value_unit(result, output, declared)
-                   or declared).strip() or "-"
+        unit = result_unit(result, output, declared).strip() or "-"
         return {"name": output, "value": _number(result[output]), "unit": unit}
     if kind == formula_registry.DATE_KIND:
         return {"name": output, "kind": kind, "value": _date(result[output]), "unit": DATE_UNIT}
@@ -1029,7 +1040,8 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
             refused=[{"input": r.get("parameter"), "reason": r.get("reason")} for r in rejected])
     absent = [p for k, p in params.items() if p.required and k not in supplied]
     if absent:
-        return _end(status="waiting_input", needs=[p.label or p.name for p in absent])
+        return _end(status="waiting_input", needs=[(p.label or p.name) + (
+            f" ({p.name}: one of {', '.join(value for value, _ in p.choices)})" if p.choices else "") for p in absent])
     try:
         result = spec.fn(**supplied)
     except Exception as exc:  # noqa: BLE001 -- the formula's failure is the step's, in its words
@@ -1071,6 +1083,11 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
     taken = defaults_taken(spec, name, supplied, result)
     if taken:
         done["defaults_used"] = taken
+    # A value the plan gave and this run never read (its other design code's)
+    # is named, as the calculator path names it.
+    unread = [k for k in result.get("not_read") or () if supplied.get(k) not in (None, "")]
+    if unread:
+        done["not_applied"] = unread
     # A given it reads that is the model's own assumption is recorded as a
     # default is: the step runs, and the answer says what was assumed.
     own_refs = {ref for value in (plan.get("inputs") or {}).values() for ref in _refs(value)}
@@ -1095,9 +1112,9 @@ def defaults_taken(spec: Any, name: str, supplied: Dict[str, Any], result: Any =
 
     returned = result if isinstance(result, dict) else {}
     rows = render.assumed_defaults(name, [
-        r for r in _defaults_taken(spec.fn, supplied, name)
+        r for r in _defaults_taken(spec.fn, supplied, name, result)
         if returned.get(r["parameter"], r["value"]) == r["value"]])
-    return [{k: r[k] for k in ("parameter", "value", "label")} for r in rows]
+    return [{k: r[k] for k in ("parameter", "value", "label", "said") if k in r} for r in rows]
 
 
 def _upstream(sheet: Dict[str, Any], step_id: str) -> List[str]:

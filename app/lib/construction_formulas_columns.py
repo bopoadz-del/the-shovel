@@ -9,6 +9,5 @@ from app.agents.hats.design.formulas.construction_formulas_columns import (  # n
     ADDITIONAL_CALCULATORS,
     _ACI,
     _EC,
-    _norm_code,
     column_axial_capacity,
 )
