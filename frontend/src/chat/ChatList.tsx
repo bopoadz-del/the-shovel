@@ -99,8 +99,8 @@ export default function ChatList({
   // breaks the moment this list is memoised or rendered out of order.
   //
   // Numbering is unchanged: EVERY assistant turn advances the index, including
-  // streaming/error/empty ones, except an answer that broke off and was never
-  // stored: it stays on the page, so it must not push the later ones on. The store counts only stored answers, so this
+  // streaming/error/empty ones, except an answer that broke off or was
+  // stopped and was never stored: it stays on the page, so it must not push the later ones on. The store counts only stored answers, so this
   // index is a fallback: an answer whose stored id is known is named by it.
   // (10 Dec: a stalled turn before the pressed answer shifted the index and
   // the Word and Excel downloads gave no file.)

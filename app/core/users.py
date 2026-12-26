@@ -57,6 +57,7 @@ def _as_dict(user: User) -> Dict[str, Any]:
         "created_at": user.created_at,
         "email_verified": bool(user.email_verified),
         "driver_mode": bool(getattr(user, "driver_mode", False)),
+        "pw_version": int(user.pw_version or 0),
     }
 
 
@@ -100,6 +101,9 @@ def _add_missing_sqlite_columns(url: str) -> None:
         cols = {row[1] for row in conn.execute(sqla_text("PRAGMA table_info(users)"))}
         if "driver_mode" not in cols:  # 0029
             conn.execute(sqla_text("ALTER TABLE users ADD COLUMN driver_mode BOOLEAN NOT NULL DEFAULT 0"))
+            conn.commit()
+        if "pw_version" not in cols:  # 0045
+            conn.execute(sqla_text("ALTER TABLE users ADD COLUMN pw_version INTEGER NOT NULL DEFAULT 0"))
             conn.commit()
 
 
@@ -234,7 +238,7 @@ def verify_password(password: str, password_hash: str, salt: str) -> bool:
 
 def _public(row: Dict[str, Any]) -> Dict[str, Any]:
     """Strip secret columns from a user row before returning to callers."""
-    return {k: v for k, v in row.items() if k not in ("password_hash", "salt")}
+    return {k: v for k, v in row.items() if k not in ("password_hash", "salt", "pw_version")}
 
 
 def create_user(
@@ -291,7 +295,8 @@ def password_fingerprint(user: Dict[str, Any]) -> str:
 
 
 def set_password(user_id: str, new_password: str) -> bool:
-    """Replace a user's password (new salt). True if the user exists."""
+    """Replace a user's password (new salt) and end every session issued
+    before it. True if the user exists."""
     _ensure_db()
     creds = hash_password(new_password)
     with _lock:
@@ -302,10 +307,24 @@ def set_password(user_id: str, new_password: str) -> bool:
                 return False
             user.password_hash = creds["hash"]
             user.salt = creds["salt"]
+            user.pw_version = User.pw_version + 1
             session.commit()
             return True
         finally:
             session.close()
+
+
+def end_sessions(user_id: str) -> bool:
+    """End every session of this user, on every device: the tokens issued so
+    far are refused from now on. True if the user exists."""
+    _ensure_db()
+    with _lock, SessionLocal() as session:
+        user = session.get(User, user_id)
+        if user is None:
+            return False
+        user.pw_version = User.pw_version + 1
+        session.commit()
+        return True
 
 
 def mark_email_verified(user_id: str) -> bool:

@@ -136,8 +136,15 @@ def test_every_lane_calculator_names_the_defaults_it_applied(spec):
     given = _synthetic_required(spec)
     env = run_calculation(spec.name, given)
     if env["status"] != "success":
-        given = {**given, **_unusable_optional(spec)}
-        env = run_calculation(spec.name, given)
+        optional = _unusable_optional(spec)
+        # One optional input can be the product of others (an area and its two
+        # sides): figures drawn apart then disagree, so one of them is left out.
+        for left_out in (None, *optional):
+            tried = {**given, **{k: v for k, v in optional.items() if k != left_out}}
+            env = run_calculation(spec.name, tried)
+            if env["status"] == "success":
+                break
+        given = tried
     assert env["status"] == "success", (
         f"{spec.name} refused synthetic inputs {given}: {env}"
     )

@@ -3,8 +3,13 @@ name: mutation-gate
 # CI-M (ORDERS_29OCT_1710Z-B): a gate, not a report. Every function this PR
 # changes under app/ gets the standard mutants (constant return, drop a rule,
 # swallow an exception, bypass a dispatcher); any survivor, or a changed
-# function no test references, is red. New value tests must carry >= 2
-# distinct inputs. No allowlists.
+# function no test references, is red. No allowlists. The two-input lint of
+# new value tests is the other half of the same script and runs in fast.yml.
+#
+# A push that leaves the pull request's own diff as it was (main merged in, a
+# change outside app/ and tests/, the draft marked ready, a re-run) does not
+# run the same mutants again: the green result of that diff is kept under a key
+# made from it. A red result is never kept.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -45,13 +50,8 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Install Python deps
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest pytest-asyncio pytest-timeout
-
-      - name: Mutants on changed functions + two-input test lint
+      - name: The key of this pull request's own diff
+        id: diff
         run: |
           # Diff against the CURRENT base branch tip, not the stale
           # ``pull_request.base.sha``: a PR opened before another PR merged
@@ -60,16 +60,54 @@ jobs:
           # PR neither touches nor should have to kill.
           git fetch --no-tags origin "${{ github.event.pull_request.base.ref }}"
           BASE="$(git rev-parse FETCH_HEAD)"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          key=$(python3 scripts/mutation_gate.py --base "$BASE" --src app --tests tests --print-key)
+          test -n "$key"
+          echo "key=mutation-gate-$key" >> "$GITHUB_OUTPUT"
+
+      - name: The green result of this diff, when there is one
+        id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/mutation-result
+          key: ${{ steps.diff.outputs.key }}
+
+      - name: Nothing to run again
+        if: steps.kept.outputs.cache-hit == 'true'
+        run: |
+          grep -q "red: 0" "$RUNNER_TEMP/mutation-result/cim.md"
+          { echo "This diff passed before; its result:"; cat "$RUNNER_TEMP/mutation-result/cim.md"; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Python deps
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-timeout pytest-xdist
+
+      - name: Mutants on changed functions
+        if: steps.kept.outputs.cache-hit != 'true'
+        # The pull request's own tests first, then the rest on every core: a
+        # mutant is killed by the first test that notices it.
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation-result"
           python3 scripts/mutation_gate.py --base "$BASE" \
-            --src app --tests tests --workdir . \
+            --src app --tests tests --workdir . --mutants-only --workers auto \
             --pytest-arg=--timeout=120 --pytest-arg=--ignore=tests/browser \
-            --summary "$RUNNER_TEMP/cim.md"
+            --summary "$RUNNER_TEMP/mutation-result/cim.md"
+
+      - name: Keep the green result of this diff
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mutation-result
+          key: ${{ steps.diff.outputs.key }}
 
       - name: Post CI-M results on the PR
-        if: always()
+        if: always() && steps.kept.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -f "$RUNNER_TEMP/cim.md" || exit 0
-          cat "$RUNNER_TEMP/cim.md" >> "$GITHUB_STEP_SUMMARY"
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file "$RUNNER_TEMP/cim.md" || echo "comment not posted"
+          test -f "$RUNNER_TEMP/mutation-result/cim.md" || exit 0
+          cat "$RUNNER_TEMP/mutation-result/cim.md" >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file "$RUNNER_TEMP/mutation-result/cim.md" || echo "comment not posted"

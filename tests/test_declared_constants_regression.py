@@ -135,9 +135,9 @@ def test_rebar_by_area_computes(args, key, expected):
 @pytest.mark.parametrize(
     ("args", "key", "expected"),
     [
-        (dict(wind_velocity_m_s=20, formwork_area_m2=50, formwork_height_m=4, formwork_width_m=6, shape_factor=1.3),
+        (dict(wind_velocity_m_s=20, formwork_area_m2=50, formwork_height_m=4, formwork_width_m=12.5, shape_factor=1.3),
          "wind_force_kn", 15.938),
-        (dict(wind_velocity_m_s=10, formwork_area_m2=20, formwork_height_m=3, formwork_width_m=5, shape_factor=1.0),
+        (dict(wind_velocity_m_s=10, formwork_area_m2=20, formwork_height_m=4, formwork_width_m=5, shape_factor=1.0),
          "wind_force_kn", 1.226),
     ],
 )

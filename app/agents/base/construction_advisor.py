@@ -60,7 +60,7 @@ def _values(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 @tool(NAME, stores=False, owner="base", display_name="Construction knowledge base", schema=SCHEMA, params={
-    "query": Param(label="what to look for", kind="text", required=True),
+    "query": Param(label="what to look for", kind="text", required=True, for_reader=True),
     "rule_id": Param(label="formula id to evaluate", kind="text", required=False),
     "values": Param(label="stated formula values", kind="object", required=False),
     "domain": Param(label="knowledge domain", kind="text", required=False),

@@ -25,8 +25,12 @@ class _TextBlock:
         return {"result": {"text": self.text}}
 
 
-def _drain(response) -> list[dict]:
+def _frames_of(request, auth) -> list[dict]:
+    """The turn asked and read in one event loop, as the server does it: the
+    turn's work starts when the stream is made, not at its first read, so a
+    stream made in one loop cannot be read in another."""
     async def run():
+        response = await chat_mod.chat_stream(request, auth=auth)
         frames = []
         async for chunk in response.body_iterator:
             text = chunk.decode() if isinstance(chunk, bytes) else chunk
@@ -61,8 +65,7 @@ def test_the_chat_blocks_own_answer_streams(monkeypatch, message, answer):
     monkeypatch.setattr(chat_mod.asyncio, "sleep", _no_sleep)
     request = chat_mod.ChatRequest(message=message)
 
-    response = asyncio.run(chat_mod.chat_stream(request, auth={"user_id": "u-probe", "role": "user"}))
-    frames = _drain(response)
+    frames = _frames_of(request, {"user_id": "u-probe", "role": "user"})
 
     assert block.asked == [message]
     streamed = "".join(f.get("content", "") for f in frames if f.get("type") == "token")
@@ -99,8 +102,7 @@ def test_event_stream_builds_the_chat_block_when_none_is_cached(monkeypatch, mes
     monkeypatch.setattr(chat_mod.asyncio, "sleep", _no_sleep)
     request = chat_mod.ChatRequest(message=message)
 
-    response = asyncio.run(chat_mod.chat_stream(request, auth={"user_id": "u-probe", "role": "user"}))
-    frames = _drain(response)
+    frames = _frames_of(request, {"user_id": "u-probe", "role": "user"})
 
     assert len(factory.built) == 1
     assert chat_mod.block_instances["chat"] is factory.built[0]
@@ -125,7 +127,7 @@ def test_event_stream_reuses_a_cached_chat_block(monkeypatch, message, answer):
     monkeypatch.setattr(chat_mod.asyncio, "sleep", _no_sleep)
     request = chat_mod.ChatRequest(message=message)
 
-    frames = _drain(asyncio.run(chat_mod.chat_stream(request, auth={"user_id": "u-probe", "role": "user"})))
+    frames = _frames_of(request, {"user_id": "u-probe", "role": "user"})
 
     assert factory.built == []
     assert cached.asked == [message]

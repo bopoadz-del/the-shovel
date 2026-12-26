@@ -21,6 +21,10 @@ Safety, in order:
      read the value back again and search the new tasks' CloudWatch stream
      for the startup line that proves the flag took, when the key has one.
 
+An OFF_ONLY switch may be written `false` and nothing else, so this script can
+turn it off and never on. The value `read` reports it as on or off and writes
+nothing.
+
 Map mode (P-H1c, `--map true`) is for an allowlisted key that the live task
 definition does not map at all.
   - It copies the LIVE task definition: the revision the service runs, not
@@ -71,6 +75,13 @@ ALLOWLIST: dict[str, str] = {
 
 _BOOL_VALUES = {"true", "false"}
 
+# Yes/no switches this script may turn off on live and never on. The value
+# "read" tells whether one is on and writes nothing.
+OFF_ONLY = frozenset({"ALLOW_OPEN_REGISTRATION"})
+READ = "read"
+# What the app takes as on (_registration_allowed); anything else is off.
+_ON_VALUES = {"1", "true", "yes"}
+
 
 class Refused(Exception):
     """The request is not allowed; nothing was read or written."""
@@ -79,9 +90,13 @@ class Refused(Exception):
 def validate_request(key: str, value: str) -> str:
     """Return the normalised value, or raise Refused. No AWS access."""
     key = (key or "").strip()
+    raw = (value or "").strip()
+    if key in OFF_ONLY:
+        if raw.lower() != "false":
+            raise Refused(f"{key} can only be turned off here, got {raw!r}")
+        return "false"
     if key not in ALLOWLIST:
         raise Refused(f"key {key!r} is not on the allowlist {sorted(ALLOWLIST)}")
-    raw = (value or "").strip()
     kind = ALLOWLIST[key]
     if kind == "bool":
         norm = raw.lower()
@@ -314,10 +329,29 @@ def _find_proof(clients: Clients, group: str, streams: list[str], pattern: str,
     return ""
 
 
+def read_switch(key: str, clients: Clients, cluster: str, service: str, out=print) -> int:
+    """Say whether an :data:`OFF_ONLY` switch is on in the live task: on or
+    off, never the stored text. Nothing is written."""
+    td = _live_task_definition(clients, cluster, service)
+    mapping = find_mapping(td, key)
+    held = ""
+    if mapping.where == "secret":
+        held = read_value(_secret_string(clients, mapping.secret_id), mapping.json_key)
+    elif mapping.where == "environment":
+        held = next(env.get("value") or "" for c in td["containerDefinitions"]
+                    if c.get("name", "") == mapping.container
+                    for env in c.get("environment") or [] if env.get("name") == key)
+    out(f"mapped_in_task_definition={mapping.where}")
+    out(f"{key} is {'on' if held.strip().lower() in _ON_VALUES else 'off'} on live; nothing written")
+    return 0
+
+
 def run(key: str, value: str, execute: bool, clients_factory: Callable[[], Clients],
         cluster: str, service: str, out=print, sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.time, log_attempts: int = 20,
         map_key: bool = False) -> int:
+    if key in OFF_ONLY and value == READ:
+        return read_switch(key, clients_factory(), cluster, service, out)
     try:
         value = validate_request(key, value)
     except Refused as exc:
