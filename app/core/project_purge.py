@@ -151,7 +151,7 @@ def remove_project_files(project_id: str, docs: List[Dict[str, Any]],
         [str(conversation_wbs.staged_wbs_path(c)) for c in conversation_ids]
         + training_files(project_id)
         + [doc_index.legacy_index_file(project_id),
-           str(new_domain_candidates.log_path(project_id))],
+           str(new_domain_candidates._log_path(project_id))],
         report, [d["id"] for d in docs])
     for kind in ("projects", "dataset"):  # memory ledger, answer dataset
         remove_folder(os.path.join(jsonl_events.data_dir(), kind), project_id, report)

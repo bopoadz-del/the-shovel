@@ -33,7 +33,7 @@ def _tenant_slug(tenant_id: Optional[str]) -> str:
     return (slug or "unknown")[:120]
 
 
-def log_path(tenant_id: Optional[str]) -> Path:
+def _log_path(tenant_id: Optional[str]) -> Path:
     root = Path(os.getenv("DATA_DIR", "./data")) / "new_domain_candidates"
     return root / f"{_tenant_slug(tenant_id)}.jsonl"
 
@@ -53,7 +53,7 @@ def log_new_domain_candidate(
         "agent": agent or None,
         "sources": list(sources or []),
     }
-    path = log_path(tenant_id)
+    path = _log_path(tenant_id)
     line = json.dumps(row, default=str, ensure_ascii=False) + "\n"
     try:
         with _lock:
@@ -69,7 +69,7 @@ def log_new_domain_candidate(
 
 def read_new_domain_candidates(tenant_id: Optional[str]) -> List[Dict[str, Any]]:
     """Every candidate row for ``tenant_id`` (the Store's read path)."""
-    path = log_path(tenant_id)
+    path = _log_path(tenant_id)
     if not path.exists():
         return []
     rows: List[Dict[str, Any]] = []

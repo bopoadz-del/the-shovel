@@ -51,9 +51,9 @@ def _own_storage(tmp_path, monkeypatch):
     LearningEngineBlock.reset_shared_instance_cache()
 
 
-def _headers(role):
-    uid = f"purge-{role}"
-    users.ensure_user_exists(uid, role=role, email=f"{uid}@local")
+def _headers(who):
+    uid = f"purge-{who}"
+    users.ensure_user_exists(uid, role="admin" if who == "admin" else "user", email=f"{uid}@local")
     return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
 
 
@@ -533,9 +533,24 @@ def test_a_re_edited_knowledge_note_leaves_no_old_copy(client, monkeypatch, tmp_
     monkeypatch.setenv("RAG_GENERAL_KNOWLEDGE_PROJECTS", library)
     monkeypatch.setattr(knowledge_seed, "KNOWLEDGE_DIR", str(tmp_path / "notes"))
     monkeypatch.setattr(doc_index, "index_document", lambda *a, **k: {"indexed": 1})
+    libraries = lambda: [p for p in projects.list_projects() if p["name"] == "General Knowledge"]
+    before = len(libraries())
     for words in ("first wording of the note", "second wording of the note"):
         _write(str(tmp_path / "notes" / "units.md"), words)
         knowledge_seed.seed_knowledge()
+    assert len(libraries()) - before in (0, stored)
     kept = os.listdir(os.environ["DATA_DIR"])
     assert len([n for n in kept if n.endswith("units.md")]) == stored
     assert _holding(os.environ["DATA_DIR"], "first wording") == []
+
+
+@pytest.mark.parametrize("who, there, code", [("user", False, 404), ("stranger", True, 404)])
+def test_a_document_that_is_not_the_callers_is_neither_deleted_nor_replaced(client, who, there, code):
+    pid = _project()
+    doc = _document(pid, "note.txt", "words")
+    url = f"/v1/projects/{pid}/documents/{doc['id'] if there else 'nope-1'}"
+    assert client.delete(url, headers=_headers(who)).status_code == code
+    assert client.post(f"{url}/bytes", headers=_headers(who),
+                       files={"file": ("note.txt", b"x", "text/plain")}).status_code == code
+    with open(doc["file_path"], encoding="utf-8") as f:
+        assert f.read() == "words"
