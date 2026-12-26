@@ -2018,6 +2018,9 @@ def test_the_monthly_values_chain_is_on_and_totals_delay_damages_with_no_cap(
     assert not [key for key in damages["result"] if "cap" in key]
 
 
+# The CDE post is a workflow of the construction kit: without the kit there is no such
+# workflow to run, so its words are proved where it exists.
+@pytest.mark.skipif(not os.environ.get("CEREBRUM_DOMAIN_KITS"), reason="requires CEREBRUM_DOMAIN_KITS=construction")
 @pytest.mark.parametrize("params,says,phrase", [
     ({}, "cde_project_id is required", "without the project id it asks for it"),
     ({"cde_project_id": "P-100"}, "no question/body to post", "a draft with no question or body is refused"),
@@ -2028,6 +2031,7 @@ def test_the_monthly_values_chain_is_on_and_totals_delay_damages_with_no_cap(
 ])
 def test_the_cde_post_line_is_on_and_says_what_the_workflow_does(monkeypatch, params, says, phrase):
     import asyncio
+    from pathlib import Path
 
     from app.agents.driver import routes
 
