@@ -138,6 +138,19 @@ def exit_check(answer: str, msgs: List[Dict[str, Any]], shared: bool = False,
     return out, trail, report
 
 
+def _with_pages(msgs: List[Dict[str, Any]], pages: List[tuple]) -> List[Dict[str, Any]]:
+    """``msgs`` as sent to the model: with each page a tool showed put in after
+    the tool replies of its round. With no page shown it is ``msgs`` itself."""
+    if not pages:
+        return msgs
+    out: List[Dict[str, Any]] = []
+    last = 0
+    for at, shown in pages:
+        out += msgs[last:at] + shown
+        last = at
+    return out + msgs[last:]
+
+
 def _counts(shown: str, trail: List[Dict[str, Any]], msgs: List[Dict[str, Any]]) -> Dict[str, Any]:
     """What the end event and the log count of the words shown. Nothing is
     removed on it."""
@@ -538,6 +551,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     # the count of the turn that asked for it, and must not tell it as its own.
     cp._REMOVED_IN_PIECE.set((False, 0))
 
+    #: The pages shown to the model this turn: (where in ``msgs``, the image messages).
+    pages_shown: List[tuple] = []
+
     def _trail() -> List[Dict[str, Any]]:
         whole = iter(evidence)  # same order as the tool messages in msgs
         return [next(whole) if m.get("role") == "tool" else m for m in msgs]
@@ -669,7 +685,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         buffer, held, result, scan = "", None, None, []
         _drop_opening()
         written[0] = streamed[0] = 0
-        async for kind, value in _in_time(llm.stream(agent, msgs, offered, model=driver.model()), ends_at):
+        async for kind, value in _in_time(llm.stream(agent, _with_pages(msgs, pages_shown), offered, model=driver.model()), ends_at):
             if kind == "done":
                 result = value
                 break
@@ -755,6 +771,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                      "tool_calls": [_sent_on(call, unreadable) for call, (_a, unreadable) in zip(calls, read)],
                      "reasoning_content": message.get("reasoning_content") or ""})
         wrote_sheet = False
+        round_pages: List[Dict[str, Any]] = []  # pages this round's tools show the model
         for nth, (call, (args, unreadable)) in enumerate(zip(calls, read), 1):
             name = (call.get("function") or {}).get("name") or ""
             started, sent_args = time.monotonic(), _bounded(args, 2)
@@ -875,6 +892,16 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     # Each numeric input the record does not carry is reported
                     # to the model as a fact; nothing is refused or rewritten.
                     input_facts = await off_loop(lambda: _unmatched_input_facts(args, _given_check(_trail())))
+            # A page a tool shows the model as an image is taken off its reply
+            # here, before anything of the reply is written down: the tool's
+            # text holds the document and the page, never the picture.
+            from app.agents.base import page_view
+            from app.core import bill_page_read
+
+            page_shown = result_of_call.pop(page_view.SHOWN, None)
+            if isinstance(page_shown, dict) and page_shown.get("png"):
+                round_pages += bill_page_read.page_read_messages(
+                    page_view.caption(result_of_call.get("result") or {}), page_shown["png"])
             ok = bool(result_of_call.get("ok", True))
             # The platform's shared exit check replaces a tool's internal error
             # text copied into the answer, for the errors this turn recorded.
@@ -957,6 +984,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if work is not None and name in (tools.SHEET_UPDATE, tools.RUN_STEP):
                 sheet_held = evidence[-1]
             answer_exit.note_tool_message(call, evidence[-1])
+        if round_pages:
+            # Shown after the round's tool replies, for the rounds left in this
+            # turn: sent with the messages, never added to them, so no record
+            # of the turn and no stored conversation holds a picture.
+            pages_shown.append((len(msgs), round_pages))
         if work is not None:
             trace[-1]["sheet"] = json.loads(sheet.render(work))
         if wrote_sheet:
@@ -982,7 +1014,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             finish = computed_answer.NORMAL_FINISH
             typed_call = False  # the reply turned into a tool call written as text
             shown_before = len(sent)
-            async for kind, value in _in_time(llm.stream(agent, msgs, [], model=driver.model()), ends_at):
+            async for kind, value in _in_time(llm.stream(agent, _with_pages(msgs, pages_shown), [], model=driver.model()), ends_at):
                 if kind == "done":
                     finished = bool(value and value.get("status") == "success")
                     finish = str((value or {}).get("finish_reason") or finish)

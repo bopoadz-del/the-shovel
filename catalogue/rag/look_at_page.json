@@ -1,0 +1,58 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "tool:look_at_page",
+  "kind": "rag",
+  "facts": {
+    "name": "Page view",
+    "described_as": "Look at one page of a project document as an image: a drawing, a scanned page, a table the text does not carry. You read it yourself. The reply names the document, the page and how many pages it has; the page itself follows as an image.",
+    "inputs": [
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": "",
+        "described_as": "The document: one the project holds or one the user attached to this message, by the id given for it (a search, the document list or the attached-documents note) or its file name."
+      },
+      {
+        "name": "page",
+        "label": "page of the document",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Which page of the document, from 1."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "unit": "",
+        "kind": "search"
+      }
+    ],
+    "call": {
+      "tool": "look_at_page",
+      "arguments": {}
+    },
+    "cites": {
+      "result": "search",
+      "passages_are_sources": true,
+      "reason_codes": []
+    },
+    "source": {
+      "registry": "tool",
+      "owner": "base",
+      "file": "app/agents/base/page_view.py"
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "question_kinds": []
+  }
+}
