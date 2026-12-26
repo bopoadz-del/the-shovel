@@ -3,12 +3,14 @@
 # `github.event.pull_request.draft == false`). While a PR is a draft, only
 # these cheap gates run so the author can iterate without paying the 20-45
 # minute full suite on every push. Target: <=5 minutes of runner time.
+# Once it is ready, test.yml runs every test the change can reach, so
+# targeted-tests stops: it would run the same tests a second time. The
+# two-input lint has no other home and runs in both states.
 #
 # Mechanism, not special cases: this file carries no branch names or PR
 # numbers. The targeted test selection is the same `tests_for` mapping the
-# ready-state mutation gate uses (scripts/mutation_gate.py), so a test that
-# runs here is the same test CI-M would use to kill a mutant on the changed
-# function.
+# mutation gate uses (scripts/mutation_gate.py), so a test that runs here is
+# the same test CI-M would use to kill a mutant on the changed function.
 name: fast
 
 on:
@@ -24,7 +26,7 @@ concurrency:
 
 jobs:
   two-input-lint:
-    # Gate 2 from the mutation gate, alone. Pure AST over the diff -- no app
+    # Gate 2 of scripts/mutation_gate.py. Pure AST over the diff -- no app
     # dependencies, no model download, so this stays under a minute.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -49,6 +51,7 @@ jobs:
     # else. Needs the app installed (these tests import app.*), so this job
     # pays the pip-install cost once; it does not install OCR system deps or
     # stand up Postgres, so it stays well short of the full suite.
+    if: github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

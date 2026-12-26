@@ -306,6 +306,11 @@ class User(Base):
     driver_mode: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa_text("FALSE"),
     )
+    # Raised by a password change, a reset and a sign-out. A session token
+    # carries the value it was issued under and is refused once it differs.
+    pw_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa_text("0"),
+    )
 
 
 class Project(Base):

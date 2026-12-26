@@ -15,18 +15,66 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# Newer push to the same ref supersedes the running build (the newest
-# image is the one that matters for a given branch/PR anyway).
+# A newer push to a pull request supersedes its running build. On main a run
+# under way is left to finish: a build that is always cancelled by the next
+# merge publishes nothing and proves nothing. Of the runs that wait, GitHub
+# keeps the newest, which contains the others.
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  inputs:
+    # Did this pull request touch what decides whether the image builds and
+    # starts? The code of the app is tested by test.yml; a build and a boot of
+    # the stack say something new when the files below changed: how the image is
+    # made, what is installed or compiled in it (the UI is), how the stack is
+    # wired, and what runs and refuses at start. A push to main asks nothing:
+    # there the image is always built and booted.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        # --no-renames: a file moved away is named by its old path too.
+        # A comparison that fails answers "changed".
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+          INPUTS: >-
+            ^(Dockerfile|\.dockerignore|docker-compose[^/]*\.yml|requirements[^/]*\.txt|entrypoint\.sh|alembic\.ini
+            |alembic/.*|frontend/.*|app/main\.py|app/worker/.*|app/core/(deployment_profile|byte_store)\.py
+            |scripts/(uvicorn_worker_count\.sh|fetch_model\.py|prefetch_embedder\.py)
+            |data/models/manifest\.json|\.github/workflows/docker-publish\.yml)$
+        run: |
+          pattern=$(printf '%s' "$INPUTS" | tr -d ' \n')
+          changed=true
+          if files=$(git diff --no-renames --name-only "origin/$BASE_BRANCH...HEAD"); then
+            hits=$(printf '%s\n' "$files" | grep -E "$pattern" || true)
+            if [ -z "$hits" ]; then changed=false; fi
+            echo "inputs of the image that changed: ${hits:-none}"
+          else
+            echo "nothing to compare with: the image is built"
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
   build:
     # A draft PR does not build the image (it runs only the fast checks). The
     # image build is part of the full run that happens once the PR is marked
-    # ready. Pushes to main and tags always build.
-    if: github.event_name != 'pull_request' || ! github.event.pull_request.draft
+    # ready. A ready PR builds it when one of the image's inputs changed. Pushes
+    # to main and tags always build: they publish the image, and the app's code
+    # is in it. When `inputs` itself failed the build runs: a skipped required
+    # check would read as passed.
+    needs: inputs
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || ! github.event.pull_request.draft) &&
+      (github.event_name != 'pull_request' || needs.inputs.outputs.changed != 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -123,8 +171,12 @@ jobs:
     # Wait for `build` so the GHA layer cache (including prefetch_embedder)
     # is populated. A parallel cold `compose --build` re-hits huggingface.co
     # and 429s the required check (PR #451 job 99261131077).
+    #
+    # On a pull request only when an input of the image changed (`inputs`); on
+    # main after every build.
     name: compose up (fresh clone) + health
-    needs: build
+    needs: [inputs, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.inputs.outputs.changed != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -181,3 +181,14 @@ def test_striking_check_names_defaults_for_unstated_minima():
         "concrete strength at striking"
     )
     assert "7-hour" not in (result.get("verdict") or "").lower()
+
+
+@pytest.mark.parametrize("given, minimum", [
+    ({"concrete_strength_7h": 11.0}, "12.0"),
+    ({"concrete_strength_7h": 2.0, "bs8110_minimum_hours": 16}, "16"),
+])
+def test_striking_time_names_no_element_it_was_not_given(given, minimum):
+    result = run_calculation("formwork_striking_time", given)["result"]
+    said = " ".join([*result["notes"], result["verdict"]]).lower()
+    assert f"at least {minimum} hours" in said
+    assert not [word for word in ("wall", "column", "slab", "beam", "soffit") if word in said]

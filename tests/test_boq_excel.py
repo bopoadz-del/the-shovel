@@ -7,6 +7,8 @@ Construction is cost — a BOQ without live Rate x Qty = Amount is just a list.
 """
 from __future__ import annotations
 
+import pytest
+
 
 SAMPLE_META = {
     "title": "Test Villa — Bill of Quantities",
@@ -74,3 +76,25 @@ def test_cost_boq_formulas_compute_correct_totals():
     total = evaluate_workbook_total(buf)
     # 120000 + 15000*15 + 120*8500 + 680*1200 = 120000+225000+1020000+816000
     assert total == 2181000, f"computed construction total wrong: {total}"
+
+
+@pytest.mark.parametrize("formula, a, b, total", [
+    ("=IFERROR(A1*B1,0)", 12, 5, 60), ("=IFERROR(A1*B1,0)", "words", 5, 0), ("=A1*B1", 7, 3, 21)])
+def test_a_guarded_formula_gives_its_value_or_nought(formula, a, b, total):
+    import io
+
+    import openpyxl
+
+    from app.lib.boq_excel import evaluate_workbook_total
+    from app.lib.xlsx_cell_text import write_formula
+
+    wb = openpyxl.Workbook()
+    sheet = wb.active
+    sheet.title = "BOQ_Summary"
+    sheet["A1"], sheet["B1"] = a, b
+    sheet["A2"] = "Construction Cost Subtotal"
+    write_formula(sheet["D2"], formula)
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    assert evaluate_workbook_total(buf) == total

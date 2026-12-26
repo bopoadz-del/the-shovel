@@ -48,9 +48,9 @@ def _label_without_unit(key: str, unit: str) -> str:
     return " ".join(words)
 
 
-def headline(envelope: Dict[str, Any]) -> str:
-    """The one sentence a calculation's answer leads with: its primary figure,
-    labelled, with its unit. Empty when the result names no primary figure."""
+def primary_figure(envelope: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The figure a calculation's answer leads with, as ``value``, ``unit``
+    and ``label``; None when the result names none."""
     result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
     spec0 = _spec(str(envelope.get("calculation") or ""))
     main = getattr(spec0, "main_output", "") if spec0 else ""
@@ -73,20 +73,31 @@ def headline(envelope: Dict[str, Any]) -> str:
         # not what the formula found.
         key = next((k for k in figures if k not in inputs), figures[0] if figures else None)
         if key is None:
-            return ""
+            return None
         unit = _output_unit(key, declared[key], result)
         primary = {"value": result[key], "unit": unit, "label": _label_without_unit(key, unit)}
+    return primary
+
+
+def shown_number(value: Any) -> str:
+    """A figure as it is printed: thousands apart, no digits that say nothing."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f"{value:,.2f}".rstrip("0").rstrip(".") if abs(value) >= 1000 else f"{value:g}"
+    return str(value)
+
+
+def headline(envelope: Dict[str, Any]) -> str:
+    """The one sentence a calculation's answer leads with: its primary figure,
+    labelled, with its unit. Empty when the result names no primary figure."""
+    primary = primary_figure(envelope)
+    if primary is None:
+        return ""
     label = str(primary.get("label") or "").strip() or "result"
     unit = str(primary.get("unit") or "").strip()
     # A unit is a compact token (m3, degC, N/mm2); a declared "unit" that is a
     # description ("same unit as specified") is not printed.
     unit = "" if unit in ("-", "") or re.search(r"\s", unit) else " " + unit
-    value = primary["value"]
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        shown = f"{value:,.2f}".rstrip("0").rstrip(".") if abs(value) >= 1000 else f"{value:g}"
-    else:
-        shown = str(value)
-    return f"Headline: {label[:1].upper() + label[1:]} is {shown}{unit}."
+    return f"Headline: {label[:1].upper() + label[1:]} is {shown_number(primary['value'])}{unit}."
 
 
 def _spec(calculation: str):

@@ -110,6 +110,10 @@ class Param:
     #: An input that means something only beside such a choice (where the
     #: supports of an overhang are): the call's to give in the same way.
     from_call: bool = False
+    #: A tool parameter whose value says, in words a user reads, what the call
+    #: is after (what is searched for, a file's name): it is shown while the
+    #: tool runs. One that holds an id, code or a position is not.
+    for_reader: bool = False
 
     def __post_init__(self) -> None:
         if self.basis and self.basis not in BASES:

@@ -23,6 +23,8 @@ after other lines move.
 * ``loaded``     Python file outside ``app`` -> a number in ``sets``
 * ``started``    test file -> the repository files its child processes name
 * ``seconds`` / ``marks``  per test file
+* ``lines``      test file -> a digest of the lines of the app it ran: two maps
+                 of one commit with another digest ran it another way
 * ``sets``       lists of places in ``tests``
 
 A record or coverage file that is missing means a map that knows less than it
@@ -32,6 +34,7 @@ fewer than N folders of records, or a folder without coverage, are found.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -84,6 +87,11 @@ def kept_in(stacks: Iterable[Iterable[str]], modules: dict[str, Module]) -> set[
     return found
 
 
+def digest(pages: dict[str, int]) -> str:
+    said = "\n".join(f"{path} {bits:x}" for path, bits in sorted(pages.items()))
+    return hashlib.sha256(said.encode()).hexdigest()[:16]
+
+
 class Builder:
     def __init__(self, root: Path, files: set[str]) -> None:
         self.root, self.files, self.folders = root, files, folders_of(files)
@@ -95,6 +103,7 @@ class Builder:
         self.started: dict[str, set[str]] = {}
         self.marks: dict[str, set[str]] = {}
         self.faults: dict[str, int] = {}
+        self.lines: dict[str, dict[str, int]] = {}  # test file -> file -> one bit per line
 
     def module(self, path: str) -> Module | None:
         if path not in self.modules and path in self.files and path.endswith(".py"):
@@ -140,8 +149,13 @@ class Builder:
                 continue
             seen += 1
             book = self.functions.setdefault(path, {})
-            for name, labels in functions_of(module, data.contexts_by_lineno(measured)).items():
+            contexts = data.contexts_by_lineno(measured)
+            for name, labels in functions_of(module, contexts).items():
                 book.setdefault(name, set()).update(labels)
+            for line, labels in contexts.items():
+                for label in labels:
+                    page = self.lines.setdefault(label, {})
+                    page[path] = page.get(path, 0) | 1 << line
         data.close()
         return seen
 
@@ -172,6 +186,7 @@ class Builder:
             "started": {t: sorted(n) for t, n in sorted(self.started.items())},
             "seconds": {t: round(s, 2) for t, s in sorted(seconds.items())},
             "marks": {t: sorted(m) for t, m in sorted(self.marks.items())},
+            "lines": {t: digest(self.lines[t]) for t in tests[2:] if t in self.lines},
             "faults": self.faults,
             "sets": [list(k) for k in sets],
         }

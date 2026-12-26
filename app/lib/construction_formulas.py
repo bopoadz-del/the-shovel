@@ -3530,6 +3530,17 @@ def _lead_output_named(name: str, result: Dict[str, Any]) -> Dict[str, Any]:
     return {**result, lead: result["value"]}
 
 
+def run_example(name: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
+    """Run a written example's own inputs, outside any turn.
+
+    ``run_calculation`` reads its figures against the question being
+    answered, and an example answers no question: read against one, its
+    figures are taken as not stated and dropped. What an example gives is
+    kept for every user, so it runs in an empty context, where no turn's
+    words, facts or user are in sight."""
+    return contextvars.Context().run(run_calculation, name, inputs)
+
+
 def run_calculation(name: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Run one whitelisted deterministic calculator by name with keyword params.
 

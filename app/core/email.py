@@ -104,6 +104,18 @@ def password_reset_html(reset_url: str) -> str:
     )
 
 
+def invitation_html(link: str) -> str:
+    """The message to a person an admin added: one link, shown raw as well."""
+    return (
+        "<p>An administrator has created an account for you.</p>"
+        f'<p><a href="{link}">Choose your password</a></p>'
+        "<p>If the link does not work, paste this into your browser:<br>"
+        f"{link}</p>"
+        "<p>This link expires in 24 hours and works once. After that, use "
+        '"Forgot password" on the sign-in page to get a new one.</p>'
+    )
+
+
 def verification_html(verify_url: str) -> str:
     """The body of the address-confirmation message.
 

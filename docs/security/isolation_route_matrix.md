@@ -372,6 +372,7 @@ it is in `PRIVILEGED_BLOCKS` or the reviewed allowlist in
 | `GET` | `/v1/users/verify-email` | `none` | no | purpose JWT user_id | public | UNPROVEN | Token is the gate |
 | `POST` | `/v1/users/resend-verification` | `none` | no | email lookup; always 202 | public | UNPROVEN | Anti-oracle |
 | `POST` | `/v1/users/login` | `none` | no | n/a | public | UNPROVEN | Constant-time dummy hash |
+| `POST` | `/v1/users/logout` | `require_user` | no | auth.user_id | — | COVERED | Self; ends every session of the caller (test_a_kept_session_ends_with_the_password) |
 | `GET` | `/v1/users/me` | `require_user` | no | auth.user_id | — | UNPROVEN | Self |
 
 ### `workflows.py` (5)

@@ -15,7 +15,7 @@ from app.core import bill_table_geometry as geometry
 from app.lib import boq_excel, pm_excel
 from app.lib.excel_templates import header_row, write_histogram_block
 from app.lib.pm_computations import compute_cpm, write_schedule_excel
-from app.lib.xlsx_cell_text import append_text, as_text
+from app.lib.xlsx_cell_text import append_text, as_text, write_formula
 from app.routers import exports
 from app.schemas.cpm import Activity, CPMInput, Dependency
 
@@ -63,7 +63,7 @@ def test_one_cell_of_text_is_text_and_a_number_is_a_number(text):
     assert as_text(ws["A1"], text) is ws["A1"]
     as_text(ws["A2"], 12.5)
     as_text(ws["A3"], None)
-    ws["A4"] = "=A2*2"  # the platform's own formula, written the stock way
+    write_formula(ws["A4"], "=A2*2")  # the platform's own formula
     cells = _cells(_saved(wb))
     assert cells[("Sheet", "A1")] == (text, "s")
     assert cells[("Sheet", "A2")] == (12.5, "n")
@@ -78,6 +78,8 @@ def test_a_row_of_text_is_text_and_the_row_above_is_left_alone(text, before):
     ws = wb.active
     if before:
         ws.append(before)
+        if before == ["=A1"]:
+            write_formula(ws["A1"], "=A1")
     append_text(ws, [])            # a row that holds nothing
     append_text(ws, (v for v in [text, 7, None, "plain"]))
     at = ws.max_row

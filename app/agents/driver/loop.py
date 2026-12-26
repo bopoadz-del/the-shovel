@@ -16,8 +16,10 @@ from app.agents.core import computed_answer
 from app.agents.core.computed_answer import has_words, turn_complete
 from app.agents.core import tool_registry
 from app.agents.core.tool_registry import is_notes
-from app.agents.driver import catalogue, context, llm, render, routes, sheet, sources, tools, trace_record, trace_store
-from app.core import earlier_chats, turn_progress
+from app.agents.driver import (
+    catalogue, context, llm, render, routes, sheet, sources, step_lines, tools, trace_record, trace_store,
+)
+from app.core import earlier_chats, turn_gate, turn_progress
 from app.core.llm_memory import nested_deeper_than
 from app.core.offload import off_loop
 
@@ -443,6 +445,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     ``safety_max_seconds``) ends only one that never would."""
     t0 = time.monotonic()
     turn_id = uuid.uuid4().hex
+    # What a Stop reads of this turn; None for a turn no one can stop.
+    door = turn_gate.at_door(turn_gate.turn_key(user_id, conversation_id))
     # 6b: anchor llm_first_token to the generation-turn start (the model-call
     # wait), not to turn_timing's `last` stage marker, which intervening
     # retrieval / pre-dispatch / hat stages reset to ~the first token (the live
@@ -474,7 +478,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
 
         await off_loop(agent_memory.get_or_create_conversation, conversation_id,
                        getattr(agent, "name", "") or "driver", project_id, owner_id=user_id)
-        await off_loop(agent_memory.append_message, conversation_id, "user", user_message)
+        await off_loop(turn_gate.store_question, door, agent_memory.append_message,
+                       conversation_id, "user", user_message)
     if sheet_mode:
         # Carried only for this user, project and stored conversation, through
         # the conversation's own access check.
@@ -489,7 +494,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                            getattr(agent, "name", "") or "driver", project_id, owner_id=user_id)
             # The question is stored up front, as the default path does, so
             # it is kept even when the turn fails part way.
-            await off_loop(agent_memory.append_message, conversation_id, "user", user_message)
+            await off_loop(turn_gate.store_question, door, agent_memory.append_message,
+                           conversation_id, "user", user_message)
         work = sheet.new_sheet(f"{conversation_id or ''}@{int(time.time() * 1000)}", user_message, previous)
         sheet_msg["content"] = _sheet_note(work)
         msgs.insert(len(msgs) - 1, sheet_msg)
@@ -537,6 +543,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         return [next(whole) if m.get("role") == "tool" else m for m in msgs]
 
     sent: List[str] = []
+    if door is not None:
+        door.words = sent  # the list itself: a Stop keeps the words as they stand
     # The opening of the model's current reply, held until it is known to be
     # the answer: SHORT_REPLY_CHARS written, or the reply ended
     # (computed_answer.not_the_answer).
@@ -746,15 +754,20 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         msgs.append({"role": "assistant", "content": message.get("content") or "",
                      "tool_calls": [_sent_on(call, unreadable) for call, (_a, unreadable) in zip(calls, read)],
                      "reasoning_content": message.get("reasoning_content") or ""})
-        for call, (args, unreadable) in zip(calls, read):
+        wrote_sheet = False
+        for nth, (call, (args, unreadable)) in enumerate(zip(calls, read), 1):
             name = (call.get("function") or {}).get("name") or ""
             started, sent_args = time.monotonic(), _bounded(args, 2)
             # The model's own call, with its real arguments, for the full turn
             # (trace_record.full_turn) -- the masked form keeps sent_args.
             turn_calls.append({"tool": name, "args": copy.deepcopy(args)})
             input_facts: List[str] = []
+            # The row this call is on the page, told again with its result.
+            row = {"call": f"{step + 1}.{nth}", "round": step + 1}
+            setting_out = "" if unreadable else await off_loop(step_lines.what, name, args, work)
             yield turn_progress.tool_call({"type": "tool_call", "tool": name, "name": name,
-                                            "args_preview": json.dumps(args)[:200]})
+                                            "args_preview": json.dumps(args)[:200],
+                                            **row, "what": setting_out})
             not_offered = tool_registry.driver_refusal(name)
             unsupported = (tools.unsupported_calculation(args.get("calculation"))
                            if name == "construction_calc" else None)
@@ -795,6 +808,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 # A given is checked when it is written: against the user's
                 # messages, the passages and the calculator results so far.
                 work = await off_loop(_with_givens_marked, work, _trail())
+                wrote_sheet = wrote_sheet or not problems
                 result_of_call = {"ok": not problems, "problems": problems}
                 if problems:
                     result_of_call["error"] = "; ".join(problems)
@@ -805,6 +819,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 # the given was written counts too.
                 work = await off_loop(_with_givens_marked, work, _trail())
                 work = await off_loop(sheet.run_step, work, step_id, call.get("id") or "")
+                wrote_sheet = True
                 entry = next((s for s in work["steps"] if s.get("id") == step_id), {})
                 result_of_call = {"ok": entry.get("status") == "done", "step": entry}
                 if entry.get("status") == "waiting_input":
@@ -905,7 +920,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                     error = str(result_of_call.get("error") or result_of_call.get("missing") or "").strip()
                     if error:
                         failed.append((shown_name, error))
-            yield {"type": "tool_result", "tool": name, "name": name, "ok": ok}
+            yield {"type": "tool_result", "tool": name, "name": name, "ok": ok, **row,
+                   "needs": _asks_for_input(result_of_call),
+                   "found": await off_loop(step_lines.found, name, result_of_call)}
             full = json.dumps(result_of_call, default=str)
             if work is not None and name in (tools.SHEET_UPDATE, tools.RUN_STEP):
                 # The model is given the sheet before every reply; the check
@@ -942,6 +959,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             answer_exit.note_tool_message(call, evidence[-1])
         if work is not None:
             trace[-1]["sheet"] = json.loads(sheet.render(work))
+        if wrote_sheet:
+            yield {"type": "sheet", "round": step + 1, "sheet": await off_loop(sheet.for_panel, work)}
         # No code ends a turn with a calculator's question, on the sheet or
         # off it: the needs-input result went back to the model as the tool
         # result (render.render_calculation) and the round continues. The
@@ -1131,6 +1150,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if credit and credit not in "".join(sent):
         notes = "\n\n" + credit + notes
     if notes.strip():
+        if door is not None:
+            door.words = [*sent, notes]
         yield {"type": "token", "content": notes}
     # Which source each figure came from, and the counts for the record: once,
     # when every word is on the screen, never between two lines of the answer.
@@ -1206,7 +1227,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
 
         # Stored with where each figure came from, the record the end event
         # carries: a reopened chat shows "Why this answer" as the live one did.
-        await off_loop(agent_memory.append_message, conversation_id, "assistant",
+        # Through the door: a Stop that came first has stored what was shown.
+        await off_loop(turn_gate.store_answer, door, agent_memory.append_message, conversation_id, "assistant",
                        "".join(sent) + (notes if notes.strip() else ""), provenance)
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,

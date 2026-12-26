@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 SELECT_HAT = "select_hat"
+#: What a user reads while the model picks a hat.
+SELECT_HAT_NAME = "Point of view"
 
 
 def select_hat_schema(disciplines: List[str]) -> Dict[str, Any]:
@@ -244,6 +246,9 @@ def unsupported_calculation(calculation: Any) -> Optional[Dict[str, Any]]:
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).
 SHEET_UPDATE = "sheet_update"
 RUN_STEP = "run_step"
+#: What a user reads while the model writes the sheet. A step is read by the
+#: name of the calculation it runs.
+SHEET_NAME = "Working sheet"
 
 
 def own() -> List[str]:

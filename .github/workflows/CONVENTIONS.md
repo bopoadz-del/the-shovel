@@ -87,6 +87,10 @@ This produces `latest` only on `main` (or whatever the repo's default branch is)
 - `affected-tests-map.yml` turns that into one map after every green run on `main` and keeps it in the Actions cache of `main`.
 - `scripts/affected_tests_pick.py` picks from the map. It answers ALL when it cannot know: no map, a map far behind, or a change to what every test stands on (`EVERY_TEST` in that script: conftest, requirements, pytest settings, `alembic/`, `test.yml`, these scripts).
 
+A picked test runs once, in the production-like profile. The map also says, per test file, whether the kit can change its result and whether it uses the database. Only then does it run in the virgin profile, or on PostgreSQL, as well. A test file the pull request adds or edits always runs in the virgin profile too, and on PostgreSQL unless nothing it imports or names can open the database.
+
+What does not depend on the tests follows the same rule: the image is built and booted on a pull request when an input of it changed (`docker-publish.yml`, job `inputs`), the audit runs when the requirements changed, and the mutation gate keeps the green result of a pull request's own diff. A change to documents skips the suites only when no test and no code reads them.
+
 When you add something every test stands on, add its path to `EVERY_TEST`. Do not add a feature's name to the scripts: they hold general rules only. If the number of shards on `main` changes, change `SHARDS` in `affected-tests-map.yml` with it.
 
 ---

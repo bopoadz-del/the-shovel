@@ -6,7 +6,12 @@
 # (affected-tests-map.yml builds it after every green main run and keeps it in
 # the Actions cache). It prints why each group of files was chosen, and answers
 # ALL when it cannot know: no map, a map far behind, a change to what every
-# test stands on. The coverage floor, the dead-function audit and the timing
+# test stands on.
+#
+# A chosen file runs once: in the production-like profile. It runs in the
+# virgin profile as well only when the kit can change it or the pull request
+# adds or edits it, and on PostgreSQL only when it uses the database. The map
+# holds both facts per test file. The coverage floor, the dead-function audit and the timing
 # tests belong to the whole suite, so they are held on main (and on a pull
 # request that runs everything); what a pull request's choice misses, that run
 # finds before deploy-aws starts.
@@ -36,21 +41,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
-  # Docs-only changes (Markdown, docs/, FLEET_OPS-style report files) do not
-  # run the suites. The suite jobs are skipped by condition, which a required
-  # check counts as passed, so a docs-only PR still merges.
+  # A change to documents only (Markdown, docs/, FLEET_OPS/) does not run the
+  # suites -- when no test and no code reads what changed. A Markdown file that
+  # one of them reads is data like any other. The suite jobs are skipped by
+  # condition, which a required check counts as passed, so such a PR merges.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
       is_draft: ${{ steps.diff.outputs.is_draft }}
-      # all, chosen or none; how many shards each suite needs for that; and
-      # whether a timing test is among them.
+      # all, chosen or none, for the production-like suite and for the other
+      # two; how many shards each suite needs for that; and whether a timing
+      # test is among PostgreSQL's.
       mode: ${{ steps.pick.outputs.mode }}
+      virgin_mode: ${{ steps.pick.outputs.virgin_mode }}
+      postgres_mode: ${{ steps.pick.outputs.postgres_mode }}
       timing: ${{ steps.pick.outputs.timing }}
       sqlite_shards: ${{ steps.pick.outputs.sqlite_shards }}
-      sqlite_count: ${{ steps.pick.outputs.sqlite_count }}
       postgres_shards: ${{ steps.pick.outputs.postgres_shards }}
       postgres_count: ${{ steps.pick.outputs.postgres_count }}
     steps:
@@ -62,19 +70,25 @@ jobs:
         # The app and the tests read CEREBRUM_DEV_KEY; no value is in the
         # source, and none repeats between runs.
         run: echo "CEREBRUM_DEV_KEY=dev-$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+      - name: The newest map of what each test file reaches
+        # Kept by affected-tests-map.yml on main. A pull request can read
+        # main's cache and cannot write to it. No map found is not a fault
+        # here: the next steps then answer ALL and say so.
+        uses: actions/cache/restore@v4
+        with:
+          path: test-map
+          key: test-map-${{ github.sha }}
+          restore-keys: test-map-
+
       - id: diff
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          BASE_BRANCH: ${{ github.base_ref }}
         run: |
-          files=$(git diff --name-only "$BASE" "$HEAD" 2>/dev/null || true)
-          if [ -n "$files" ] \
-             && ! echo "$files" | grep -qE '^docs/knowledge/' \
-             && ! echo "$files" | grep -qvE '(^docs/|^FLEET_OPS/|\.md$)'; then
-            echo "docs_only=true" >> "$GITHUB_OUTPUT"; echo "docs-only change: suites skipped"
-          else
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          fi
+          # Compared with the branch a pull request goes to. A push to main is
+          # compared with the commit the map was built on: the last one whose
+          # whole suite passed, so a push whose run this one replaced counts.
+          docs_only=$(python3 -m scripts.affected_tests_pick docs --base "${BASE_BRANCH:+origin/$BASE_BRANCH}" --map test-map/map.json)
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           # CI runs the full suite once per PR, on the READY state. A draft
           # PR runs only the fast checks (fast.yml); the heavy jobs below are
           # skipped while the PR is a draft and run once it is marked ready.
@@ -88,17 +102,6 @@ jobs:
         if: steps.diff.outputs.docs_only != 'true' && steps.diff.outputs.is_draft != 'true'
         with:
           python-version: "3.11"
-
-      - name: The newest map of what each test file reaches
-        # Kept by affected-tests-map.yml on main. A pull request can read
-        # main's cache and cannot write to it. No map found is not a fault
-        # here: the next step then answers ALL and says so.
-        if: steps.diff.outputs.docs_only != 'true' && steps.diff.outputs.is_draft != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: test-map
-          key: test-map-${{ github.sha }}
-          restore-keys: test-map-
 
       - name: The test files this change can reach
         id: pick
@@ -146,22 +149,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [virgin, production-like]
-        shard: ${{ fromJSON(needs.changes.outputs.sqlite_shards || '[1]') }}
-        include:
-          - profile: virgin
-            cerebrum_virgin: "true"
-            cerebrum_domain_kits: ""
-          - profile: production-like
-            cerebrum_virgin: "false"
-            cerebrum_domain_kits: "construction"
-    name: test (${{ matrix.profile }}, shard ${{ matrix.shard }}/${{ needs.changes.outputs.sqlite_count || 1 }})
+        # One entry per shard, with its profile and what the profile sets. The
+        # fallback is a draft or a docs-only change: two names, no work.
+        include: >-
+          ${{ fromJSON(needs.changes.outputs.sqlite_shards ||
+          '[{"profile":"virgin","shard":1,"count":1},{"profile":"production-like","shard":1,"count":1}]') }}
+    name: test (${{ matrix.profile }}, shard ${{ matrix.shard }}/${{ matrix.count }})
     env:
       # scripts/affected_tests_record.py writes what each test file opened and
-      # which files were run; when the whole suite runs it also labels coverage
-      # with the test file, which is what pull requests pick from.
+      # which files were run; on main it also labels coverage with the test
+      # file, which is what pull requests pick from. The label costs time, and
+      # a map is built from main's runs alone.
       AFFECTED_TESTS_DIR: test-records/${{ matrix.profile }}-shard${{ matrix.shard }}
-      AFFECTED_TESTS_LINES: ${{ needs.changes.outputs.mode == 'all' && '1' || '' }}
+      AFFECTED_TESTS_LINES: ${{ github.event_name == 'push' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
@@ -213,21 +213,23 @@ jobs:
         run: python scripts/security_scan.py
 
       - name: Run the timing tests (shard 1, first, no coverage instrumentation)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1 && needs.changes.outputs.timing == 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.shard == 1 && matrix.timing == 'true'
         # Same assertions, same limits; only the coverage tracer is off, so
         # the measurement is the event loop's, not the tracer's lock. Run
         # before the suite: after it, the runner's state from the whole
         # suite was part of the measurement (#979).
         # No recorder either, for the same reason; the next step collects the
-        # same files under it.
-        run: pytest @test-plan/args.txt -v --tb=short --timeout=120 -m timing --no-cov
+        # same files under it. Only the files with a timing test are opened:
+        # collecting the whole suite for them took four minutes. The
+        # `test (<profile>)` job fails when a file with one was not on the list.
+        run: pytest @test-plan/args-${{ matrix.profile }}-timing.txt -v --tb=short --timeout=120 -m timing --no-cov
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data-timing
           CEREBRUM_VIRGIN: ${{ matrix.cerebrum_virgin }}
           CEREBRUM_DOMAIN_KITS: ${{ matrix.cerebrum_domain_kits }}
 
-      - name: Run tests (shard ${{ matrix.shard }}/${{ needs.changes.outputs.sqlite_count }})
+      - name: Run tests (shard ${{ matrix.shard }}/${{ matrix.count }})
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
         # --timeout turns a hung test into a FAILURE with a stack dump
         # instead of a silent 6-hour job. The 2026-07-05 zombie runs all
@@ -247,16 +249,16 @@ jobs:
         # --cov-append: without it each process first erases the coverage files
         # it finds, and the recorder writes to them during the run. The folder is
         # new on every runner, so nothing old is added.
-        # test-plan/args.txt is `tests/ --ignore=tests/browser`, or the chosen
-        # files. Exit 5 is "nothing selected": it passes only for a chosen list
+        # test-plan/args-<profile>.txt is `tests/ --ignore=tests/browser`, or
+        # this profile's share of the chosen files. Exit 5 is "nothing selected": it passes only for a chosen list
         # (all of it may be serial tests, which the next step runs), and the
         # `test (<profile>)` job then checks that every chosen file was run.
         run: |
           if [ -f .test_durations ]; then cp .test_durations durations-${{ matrix.shard }}.json; else echo '{}' > durations-${{ matrix.shard }}.json; fi
           rc=0
-          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
+          python -m pytest -p scripts.affected_tests_record @test-plan/args-${{ matrix.profile }}.txt -v --tb=short --timeout=120 \
             -n auto --dist loadfile -m "not serial" \
-            --splits ${{ needs.changes.outputs.sqlite_count }} --group ${{ matrix.shard }} \
+            --splits ${{ matrix.count }} --group ${{ matrix.shard }} \
             --durations-path durations-${{ matrix.shard }}.json \
             --cov=app --cov-append --cov-report= || rc=$?
           [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; }
@@ -281,9 +283,12 @@ jobs:
         # them. Coverage appends to this shard's file.
         # Exit 5 is "nothing selected": in a profile where every serial test
         # is a timing test, they all run in the timing step instead.
+        # Only the files with a serial test are opened (see the timing step).
         run: |
+          files=test-plan/args-${{ matrix.profile }}-serial.txt
+          if [ ! -s "$files" ]; then echo "no serial test among the files of this run"; exit 0; fi
           rc=0
-          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
+          python -m pytest -p scripts.affected_tests_record "@$files" -v --tb=short --timeout=120 \
             -m "serial and not timing" \
             --cov=app --cov-append --cov-report= || rc=$?
           [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]
@@ -322,6 +327,7 @@ jobs:
           retention-days: 3
 
   test:
+    # MODE below is this profile's own answer: all, chosen or none.
     # The required checks `test (virgin)` and `test (production-like)` (branch
     # protection names them). Passes only when `changes` and every shard of
     # both profiles passed; then this profile's three shard coverage files are
@@ -343,6 +349,8 @@ jobs:
           - profile: production-like
             cerebrum_virgin: "false"
     name: test (${{ matrix.profile }})
+    env:
+      MODE: ${{ matrix.profile == 'virgin' && needs.changes.outputs.virgin_mode || needs.changes.outputs.mode }}
     steps:
       - name: Every shard passed
         # Gated like every other step: on a draft or a docs-only change the
@@ -382,18 +390,18 @@ jobs:
           name: test-plan
           path: test-plan
 
-      - name: This change reaches no test (say so, and scan it all the same)
+      - name: This profile has no test to run (say so, and scan the change all the same)
         # The checks that need no suite run on every pull request: the
-        # two-input lint and the referenced tests (fast.yml), lint.yml, the
-        # mutation gate; and here the scan shard 1 would have run.
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode == 'none'
+        # two-input lint (fast.yml), lint.yml, the mutation gate; and here the
+        # scan shard 1 would have run.
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE == 'none'
         run: |
           cat test-plan/why.md
-          echo "::notice::No test file is reached by this change, so none was run. The whole suite runs on main."
+          echo "::notice::No test file of this change has to run in the ${{ matrix.profile }} profile, so none was. The whole suite runs on main."
           python scripts/security_scan.py
 
       - name: Install coverage and diff-cover (the versions requirements.txt pins)
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE != 'none'
         run: |
           cov=$(grep -E '^coverage\[toml\]==' requirements.txt)
           dcov=$(grep -E '^diff-cover==' requirements.txt)
@@ -402,19 +410,19 @@ jobs:
           pip install "$cov" "$dcov"
 
       - uses: actions/download-artifact@v4
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE != 'none'
         with:
           pattern: test-${{ matrix.profile }}-shard-*
           path: test-records
           merge-multiple: true
 
       - name: Every chosen test file was run
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
-        run: python -m scripts.affected_tests_pick check --plan test-plan --records test-records
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE != 'none'
+        run: python -m scripts.affected_tests_pick check --plan test-plan --records test-records --profile ${{ matrix.profile }}
 
       - name: Coverage across all shards (the floor, for the whole suite)
         id: cover
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE != 'none'
         # --cov-fail-under is a regression FLOOR (current coverage ~57%);
         # the global gate fails the job if coverage drops below it or if no
         # tests collect. The diff-cover step below catches the orthogonal
@@ -430,10 +438,13 @@ jobs:
           files=$(find test-records -name '.coverage.${{ matrix.profile }}.shard*' | sort)
           n=$(printf '%s' "$files" | grep -c . || true)
           echo "shard coverage files: $n"
-          if [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; then
+          if [ "$MODE" = "chosen" ]; then
             if [ "$n" -eq 0 ]; then
               echo "the chosen tests are timing tests, which run without coverage"
-              test -z "$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- app)"
+              # The production-like profile answers for the change to the app.
+              if [ "${{ matrix.profile }}" = "production-like" ]; then
+                test -z "$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- app)"
+              fi
               exit 0
             fi
             coverage combine $files
@@ -441,7 +452,7 @@ jobs:
             echo "measured=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          test "$n" -eq "${{ needs.changes.outputs.sqlite_count }}"
+          test "$n" -eq 3
           coverage combine $files
           coverage xml -o coverage.xml
           echo "measured=true" >> "$GITHUB_OUTPUT"
@@ -465,7 +476,7 @@ jobs:
         #
         # The whole suite only: a function the chosen tests do not run is not
         # dead. The mutation gate still fails a changed function no test names.
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode == 'all' && matrix.cerebrum_virgin == 'false'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE == 'all' && matrix.cerebrum_virgin == 'false'
         run: python scripts/audit_dead_functions.py coverage.json
 
       - name: Diff coverage (per-PR gate on lines changed)
@@ -477,7 +488,11 @@ jobs:
         #
         # Blocking: a PR whose newly-changed lines are <50% covered fails,
         # keeping new code from ratcheting coverage down during the pilot.
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none' && github.event_name == 'pull_request' && steps.cover.outputs.measured == 'true'
+        #
+        # Of chosen tests, the production-like profile holds the gate: every
+        # one of them runs there. The virgin profile then runs a part of them,
+        # and lines the other part covers would read as uncovered.
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE != 'none' && github.event_name == 'pull_request' && steps.cover.outputs.measured == 'true' && (env.MODE == 'all' || matrix.profile == 'production-like')
         continue-on-error: false
         run: |
           # The summary must print even when the gate FAILS -- that is the
@@ -497,7 +512,7 @@ jobs:
           exit "$status"
 
       - name: Upload diff-cover report
-        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.mode != 'none' && github.event_name == 'pull_request' && steps.cover.outputs.measured == 'true' && always()
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && env.MODE != 'none' && github.event_name == 'pull_request' && steps.cover.outputs.measured == 'true' && (env.MODE == 'all' || matrix.profile == 'production-like') && always()
         uses: actions/upload-artifact@v4
         with:
           name: diff-cover-report-${{ matrix.profile }}
@@ -512,7 +527,7 @@ jobs:
     # core. Every worker gets its own migrated database (tests/conftest.py),
     # because the suite TRUNCATEs between tests. Same tests as the single job
     # this replaces -- none skipped, none optional.
-    # On a pull request: the chosen files, in as many of the four as their
+    # On a pull request: the chosen files that use the database, in as many of the four as their
     # seconds need. All four jobs always report, because the merge rules of main
     # require these four names; one with no work (`run` is false) ends at once.
     name: test-postgres (shard ${{ matrix.shard }}/4)
@@ -548,7 +563,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://thefork:thefork@localhost:5432/thefork
       PYTEST_USE_POSTGRES: "1"
       AFFECTED_TESTS_DIR: test-records/postgres-shard${{ matrix.shard }}
-      AFFECTED_TESTS_LINES: ${{ needs.changes.outputs.mode == 'all' && '1' || '' }}
+      AFFECTED_TESTS_LINES: ${{ github.event_name == 'push' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
@@ -591,6 +606,22 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-asyncio pytest-cov pytest-timeout pytest-xdist pytest-split
 
+      - name: A database of one run does not wait for the disk
+        # The suite empties its tables between tests, and each of those commits
+        # waited for the disk. Nothing in this database outlives the job, so
+        # none of it has to survive a power cut. What a query answers is the same.
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
+        run: |
+          python - <<'EOF'
+          import os
+          import psycopg
+          url = os.environ["DATABASE_URL"].replace("+psycopg", "")
+          with psycopg.connect(url, autocommit=True) as db:
+              for name in ("fsync", "synchronous_commit", "full_page_writes"):
+                  db.execute(f"ALTER SYSTEM SET {name} = off")
+              db.execute("SELECT pg_reload_conf()")
+          EOF
+
       - name: Apply Alembic schema
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true'
         run: alembic upgrade head
@@ -605,13 +636,13 @@ jobs:
         run: |
           if [ -f .test_durations ]; then cp .test_durations durations-${{ matrix.shard }}.json; else echo '{}' > durations-${{ matrix.shard }}.json; fi
           rc=0
-          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
+          python -m pytest -p scripts.affected_tests_record @test-plan/args-postgres.txt -v --tb=short --timeout=120 \
             -n auto --dist loadfile -m 'not serial' \
             --splits ${{ needs.changes.outputs.postgres_count }} --group ${{ matrix.shard }} \
             --durations-path durations-${{ matrix.shard }}.json --store-durations \
             --cov=app --cov-append --cov-report= || rc=$?
           # 5 = nothing selected: see the same step of test-shard.
-          [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.mode }}" = "chosen" ]; }
+          [ "$rc" -eq 0 ] || { [ "$rc" -eq 5 ] && [ "${{ needs.changes.outputs.postgres_mode }}" = "chosen" ]; }
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data
@@ -623,8 +654,10 @@ jobs:
       - name: Run the serial tests (shard 1, alone)
         if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && matrix.run == 'true' && matrix.shard == 1
         run: |
+          files=test-plan/args-postgres-serial.txt
+          if [ ! -s "$files" ]; then echo "no serial test among the files of this run"; exit 0; fi
           rc=0
-          python -m pytest -p scripts.affected_tests_record @test-plan/args.txt -v --tb=short --timeout=120 \
+          python -m pytest -p scripts.affected_tests_record "@$files" -v --tb=short --timeout=120 \
             -m "serial and not timing" --cov=app --cov-append --cov-report= || rc=$?
           [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]
         env:
@@ -714,7 +747,7 @@ jobs:
         run: alembic upgrade head
 
       - name: Run the timing tests (alone, no coverage instrumentation)
-        run: pytest @test-plan/args.txt -v --tb=short --timeout=120 -m timing --no-cov
+        run: pytest @test-plan/args-postgres-timing.txt -v --tb=short --timeout=120 -m timing --no-cov
         env:
           ENV: testing
           DATA_DIR: ${{ runner.temp }}/data-timing
@@ -736,7 +769,7 @@ jobs:
         run: |
           # A job `changes` said was not needed is skipped; a skip it did not
           # ask for is a fault.
-          echo "changes: ${{ needs.changes.result }}, tests to run: ${{ needs.changes.outputs.mode }}"
+          echo "changes: ${{ needs.changes.result }}, tests to run: ${{ needs.changes.outputs.postgres_mode }}"
           test "${{ needs.changes.result }}" = "success"
           echo "shards: ${{ needs.test-postgres-shard.result }}"
           test "${{ needs.test-postgres-shard.result }}" = "success"
@@ -765,30 +798,30 @@ jobs:
           python-version: "3.11"
 
       - uses: actions/download-artifact@v4
-        if: needs.changes.outputs.mode != 'none'
+        if: needs.changes.outputs.postgres_mode != 'none'
         with:
           pattern: test-postgres-shard-*
           merge-multiple: true
 
       - name: Every chosen test file was run
-        if: needs.changes.outputs.mode != 'none'
-        run: python -m scripts.affected_tests_pick check --plan test-plan --records test-records
+        if: needs.changes.outputs.postgres_mode != 'none'
+        run: python -m scripts.affected_tests_pick check --plan test-plan --records test-records --profile postgres
 
       - name: Coverage floor across all shards (whole suite)
-        if: needs.changes.outputs.mode == 'all'
+        if: needs.changes.outputs.postgres_mode == 'all'
         run: |
           pip install -q coverage
           coverage combine test-records/postgres-shard*/.coverage.shard*
           coverage report --fail-under=25 | tail -3
 
       - name: Measured test durations (affected-tests-map.yml keeps main's)
-        if: needs.changes.outputs.mode == 'all'
+        if: needs.changes.outputs.postgres_mode == 'all'
         run: |
           if [ -f test-plan/test_durations.json ]; then cp test-plan/test_durations.json .test_durations; fi
           python scripts/merge_test_durations.py durations-*.json > test_durations.json
 
       - uses: actions/upload-artifact@v4
-        if: needs.changes.outputs.mode == 'all'
+        if: needs.changes.outputs.postgres_mode == 'all'
         with:
           name: test-durations
           path: test_durations.json

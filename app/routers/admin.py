@@ -15,12 +15,13 @@ import json
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional
+import secrets
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.dependencies import require_api_key
 from app.core import file_crypto
@@ -570,6 +571,52 @@ def admin_list_users(
         if extra:
             raise HTTPException(status_code=500, detail="user list returned an unexpected field")
     return {"users": users, "total": total, "limit": limit, "offset": offset}
+
+
+#: One address: something, an @, a domain with a dot, and no spaces.
+_EMAIL_SHAPE = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
+
+
+class AddUserRequest(BaseModel):
+    email: str = Field(max_length=320)
+    display_name: Optional[str] = Field(default=None, max_length=200)
+    role: Literal["user", "admin"] = "user"
+
+
+@router.post("/v1/admin/users", status_code=201)
+async def admin_add_user(body: AddUserRequest, auth: dict = Depends(require_api_key)):
+    """Add an account, whether or not open registration is allowed. The
+    person gets an email with a link to choose a password; no password is
+    typed, returned or logged here. Refused before anything is created when
+    that email cannot be sent, because the account could not be used."""
+    _require_admin(auth)
+    from app.core import audit
+    from app.core import users as _users
+    from app.core.offload import off_loop
+    from app.routers import users as _accounts
+
+    email = body.email.strip().lower()
+    if not _EMAIL_SHAPE.fullmatch(email):
+        raise HTTPException(422, "Enter one full email address.")
+    if not _accounts.can_invite():
+        raise HTTPException(503, "Email delivery is not configured, so the person could not "
+                                 "be sent a link to choose a password. No account was created.")
+    if await off_loop(_users.get_user_by_email, email) is not None:
+        raise HTTPException(409, "This email address already has an account.")
+    try:
+        # The link reaches only this mailbox and the password it replaces is
+        # known to nobody, so whoever signs in has proven the address.
+        user = await off_loop(
+            _users.create_user, email, secrets.token_urlsafe(32),
+            display_name=(body.display_name or "").strip() or None,
+            role=body.role, email_verified=True)
+    except ValueError:  # added by someone else since the read above
+        raise HTTPException(409, "This email address already has an account.")
+    audit.record("user.added", user_id=user["id"], role=user["role"],
+                 actor=str(auth.get("user_id") or auth.get("user") or ""))
+    invited = await _accounts.send_invitation(user["id"])
+    return {"user": {field: user[field] for field in ("id", "email", "display_name", "role")},
+            "invitation_sent": invited}
 
 
 @router.post("/v1/admin/users/{user_id}/role")
