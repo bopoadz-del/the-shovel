@@ -413,6 +413,7 @@ def test_a_system_message_another_projects_record_uses_is_kept(shared):
 
 @pytest.mark.parametrize("name", ["a", "a_b"])
 def test_a_projects_older_chats_are_its_own_and_not_a_longer_named_neighbours(client, name):
+    users.ensure_user_exists("purge-user", role="user", email="purge-user@local")
     pid = f"{name}{uuid.uuid4().hex[:6]}"
     for project in (pid, f"{pid}-2"):
         projects.create_project(f"P {project}", user_id="purge-user", project_id=project)
