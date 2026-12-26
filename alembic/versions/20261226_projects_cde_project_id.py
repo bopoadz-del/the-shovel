@@ -7,7 +7,7 @@ Idempotent and Postgres-only, like 0031: SQLite dev/test databases get the
 column from the ORM or from projects.init_db's column patch.
 
 Revision ID: 20261226_cde_project_id
-Revises: 0044
+Revises: 0045
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20261226_cde_project_id"
-down_revision = "0044"
+down_revision = "0045"
 branch_labels = None
 depends_on = None
 
