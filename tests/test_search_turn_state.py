@@ -200,7 +200,8 @@ def _batch_then_answer(n_calls: int, answer: str, seen: list):
 
 
 def _counting_search(monkeypatch, ran: list, turns: list):
-    async def fake(project_id, query, top_k=5, *, trace_path=None, turn=None, conversation_id=None):
+    async def fake(project_id, query, top_k=5, *, trace_path=None, turn=None, conversation_id=None,
+                   subject_passes=True):
         ran.append(query)
         turns.append(turn)
         return [{"document_id": f"doc_{len(ran)}", "filename": f"Row{len(ran)}.pdf",
@@ -351,9 +352,12 @@ async def test_run_tool_call_hands_the_turn_to_the_search_tool(monkeypatch, name
     from app.agents.core.tools import _run_tool_call
 
     seen: list = []
+    plain: list = []
 
-    async def fake(project_id, query, top_k=5, *, trace_path=None, turn=None, conversation_id=None):
+    async def fake(project_id, query, top_k=5, *, trace_path=None, turn=None, conversation_id=None,
+                   subject_passes=True):
         seen.append((query, turn))
+        plain.append(subject_passes)
         return [{"document_id": "dq", "filename": "Q.pdf", "snippet": query, "score": 0.5}]
 
     monkeypatch.setattr("app.core.doc_index.search_project_documents", fake)
@@ -363,6 +367,8 @@ async def test_run_tool_call_hands_the_turn_to_the_search_tool(monkeypatch, name
     assert out["name"] == "search_project_documents" and out["ok"] is True
     assert out["result"]["results"][0]["snippet"] == "qzq5"
     assert seen == [("qzq5", turn)]
+    # the model's own words are searched as they are: no subject recogniser runs
+    assert plain == [False]
 
 
 @pytest.mark.parametrize("handed,skipped", [(["a"], 0), (["a", "b", ""], 2)])

@@ -754,8 +754,8 @@ def test_mutation_probe_arrival_order_election_brings_the_failure_back(
     # duration — so restoring arrival-order lock is part of the probe.
     real_init = ret._ContractScope.__init__
 
-    def _naive_lock(self, query, ranked_docs=None):
-        real_init(self, query, ranked_docs)
+    def _naive_lock(self, query, ranked_docs=None, **kwargs):
+        real_init(self, query, ranked_docs, **kwargs)
         self.winning = None
         self._particulars = False
         # A5/A9 post-#501 and A2/A3 asked-particular fences also elect
