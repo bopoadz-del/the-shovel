@@ -322,6 +322,94 @@ def test_a_chat_tool_call_runs_on_the_turns_project(client, reached, action, nes
 
 
 @needs_construction
+@pytest.mark.parametrize("action", ["cde_post_rfi", "cde_poll_events"])
+@pytest.mark.parametrize("theirs, ours", [("input", "params"), ("params", "input")])
+def test_a_harmless_action_beside_it_does_not_hide_the_aconex_one(client, reached, action, theirs, ours):
+    """The model names two actions. Whichever of them runs, none reaches the
+    Aconex project of another of the user's projects."""
+    from app.agents.base.blocks import adapt_construction
+    from app.agents.core.tool_registry import ToolCall
+    from app.dependencies import get_block_instance
+
+    headers, user_id = _user(client, "two")
+    here, elsewhere = _project(client, headers, "here"), _project(client, headers, "else")
+    store.set_cde_project(here, "here-1")
+    store.set_cde_project(elsewhere, "elsewhere-2")
+    args = {theirs: {"action": action, "project_id": elsewhere, **RFI}, ours: {"action": "status"}}
+
+    async def go():
+        call = ToolCall(agent=None, name="construction", args=args, project_id=here)
+        return await get_block_instance("construction").execute(
+            *await adapt_construction(call, args["input"], args["params"]))
+
+    _as(user_id, go)
+    assert set(reached) == ({"here-1"} if theirs == "input" else set())
+
+
+@pytest.mark.parametrize("turn_project, lands_in", [("here", "here-1"), (None, "elsewhere-2")])
+def test_the_aconex_block_in_a_turn_works_in_the_turns_project(client, reached, turn_project, lands_in):
+    from app.agents.base.blocks import adapt_aconex
+    from app.agents.core.tool_registry import ToolCall, get_block_args
+
+    headers, user_id = _user(client, "blk")
+    here, elsewhere = _project(client, headers, "here"), _project(client, headers, "else")
+    store.set_cde_project(here, "here-1")
+    store.set_cde_project(elsewhere, "elsewhere-2")
+    assert get_block_args("aconex").adapt is adapt_aconex
+
+    async def go():
+        call = ToolCall(agent=None, name="aconex", args={}, project_id=here if turn_project else None)
+        return await AconexBlock().process(*await adapt_aconex(
+            call, None, {"operation": "list_mail", "project_id": elsewhere}))
+
+    assert _as(user_id, go)["status"] == "success"
+    assert reached == [lands_in]
+
+
+@pytest.mark.parametrize("operation", ["list_mail", "post_rfi", "sync"])
+def test_a_shared_projects_aconex_is_an_admins(client, reached, operation):
+    """Everyone may open it; only an admin reads and sends its mail or brings
+    its documents in."""
+    from app.core.db import SessionLocal
+    from app.core.models import Project
+
+    owner, _ = _user(client, "sh-owner")
+    other, _ = _user(client, "sh-other")
+    admin = _admin(client, "sh-admin")
+    pid = _project(client, owner, "shared")
+    store.set_cde_project(pid, "shared-3")
+    with SessionLocal() as db:
+        row = db.get(Project, pid)
+        row.origin, row.is_approved = "admin_drive_approved", True
+        db.commit()
+    assert client.get(f"/v1/projects/{pid}", headers=other).status_code == 200
+    body = {"block": "aconex", "input": {}, "params": {"operation": operation, "project_id": pid, **RFI}}
+    before = len(store.list_documents(pid))
+    for headers in (owner, other):
+        assert NOT_CONNECTED in client.post("/v1/execute", headers=headers, json=body).text
+    assert (reached, len(store.list_documents(pid))) == ([], before)
+    client.post("/v1/execute", headers=admin, json=body)
+    assert set(reached) == {"shared-3"}
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_the_connector_card_agrees_with_what_the_admin_connected(client, flag):
+    headers, _ = _user(client, "card")
+    pid = _project(client, headers, "card")
+    store.set_aconex(pid, flag)
+
+    def card():
+        return client.get(_at(client, connectors.list_connectors, pid), headers=headers).json()["connectors"][0]
+
+    before = card()
+    assert (before["connected"], NOT_CONNECTED[:-1] in before["note"]) == (flag, True)
+    store.set_cde_project(pid, "card-4")
+    after = card()
+    assert (after["connected"], after["cde_project_id"], NOT_CONNECTED[:-1] in after["note"]) == (True, "card-4", False)
+    assert after["mode"] != "not_configured"
+
+
+@needs_construction
 @pytest.mark.parametrize("turn_project", ["here", None])
 def test_a_workflow_runs_on_its_own_project(client, reached, turn_project):
     from app.core.predefined_reasoning import _run_container_action, run_workflow

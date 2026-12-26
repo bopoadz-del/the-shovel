@@ -61,6 +61,20 @@ def _declare_calculator_aliases() -> None:
 declare_results_when_read(_declare_calculator_aliases)
 
 
+def _on_the_turns_project(block_params: Any, project_id: str) -> dict:
+    """The params of a call that reaches Aconex: the turn's own project, never
+    one the model names. A block reads its params before its input."""
+    return {**(block_params if isinstance(block_params, dict) else {}), "project_id": project_id}
+
+
+@block_args("aconex", owner="base")
+async def adapt_aconex(call: ToolCall, block_input: Any, block_params: Any):
+    """The Aconex block, in a turn that has a project, works in that project."""
+    if call.project_id:
+        block_params = _on_the_turns_project(block_params, call.project_id)
+    return block_input, block_params
+
+
 @block_args("construction", owner="base")
 async def adapt_construction(call: ToolCall, block_input: Any, block_params: Any):
     """The generic ``construction`` block: fold top-level action and figures
@@ -112,11 +126,11 @@ async def adapt_construction(call: ToolCall, block_input: Any, block_params: Any
     if project_id:
         from app.core.cde import CDE_ACTIONS
 
-        named = next((source.get("action") for source in (block_params, block_input)
-                      if isinstance(source, dict) and source.get("action")), "")
-        if named in CDE_ACTIONS:
-            # The turn's own project, never one the model names.
-            block_params = {**(block_params or {}), "project_id": project_id}
+        # Named in either place: the container and this adapter need not agree
+        # on which of the two they read first.
+        if any(isinstance(source, dict) and source.get("action") in tuple(CDE_ACTIONS)
+               for source in (block_params, block_input)):
+            block_params = _on_the_turns_project(block_params, project_id)
     if user_message:
         # The model may rewrite the scope of these document actions, so the
         # refuse path would miss the operator's original request. Pass the

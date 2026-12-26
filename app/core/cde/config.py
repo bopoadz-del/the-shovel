@@ -94,7 +94,17 @@ def connector_mode(aconex_connected: bool) -> str:
     return "flag"
 
 
-def connector_note(mode: str) -> str:
+def connector_note(mode: str, *, project_connected: bool) -> str:
+    """What the mode means, and what is missing while no admin has connected
+    an Aconex project (``app.core.cde.binding``)."""
+    note = _mode_note(mode)
+    if not project_connected:
+        note += (" No Aconex project is connected to this project: an admin "
+                 "connects one before mail is read or sent.")
+    return note
+
+
+def _mode_note(mode: str) -> str:
     if mode == "oauth":
         return (
             "Oracle Aconex OAuth client is enabled. Aconex is the system of "

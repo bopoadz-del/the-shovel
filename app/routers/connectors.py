@@ -67,15 +67,16 @@ def _cde_http_error(exc: Exception) -> HTTPException:
 
 
 def connector_payload(project_id: str, proj: Dict[str, Any]) -> Dict[str, Any]:
-    connected = bool(proj.get("aconex_connected"))
+    bound = proj.get("cde_project_id")
+    connected = bool(proj.get("aconex_connected") or bound)
     mode = connector_mode(connected)
     return {
         "name": "aconex",
         "connected": connected,
         "mode": mode,
         "vendor": "aconex",
-        "cde_project_id": proj.get("cde_project_id"),
-        "note": connector_note(mode),
+        "cde_project_id": bound,
+        "note": connector_note(mode, project_connected=bool(bound)),
     }
 
 

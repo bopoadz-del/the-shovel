@@ -9,12 +9,12 @@ model or a server setting.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Optional
 
 from app.core import projects as store
 from app.core.cde.errors import CdeNotBoundError, CdePayloadError
 from app.core.offload import off_loop
-from app.core.privileges import caller_user
+from app.core.privileges import caller_role, caller_user
 
 # The construction actions that reach the CDE. In a chat turn they run on the
 # turn's own project.
@@ -34,15 +34,22 @@ def cde_id(value: Any) -> str:
     return text
 
 
+def _bound_for(project_id: str, user_id: Optional[str], role: Optional[str]) -> Optional[str]:
+    if not user_id or not store.may_change_documents(project_id, user_id, role):
+        return None
+    return (store.get_project(store.storage_project_id(project_id)) or {}).get("cde_project_id")
+
+
 async def bound_cde_project_id(project_id: Any) -> str:
     """The CDE project an admin connected to ``project_id``.
 
-    ``CdeNotBoundError`` when none is connected, when the signed-in caller may
-    not open the project, and when there is no caller or no project.
+    ``CdeNotBoundError`` when none is connected, when there is no caller or no
+    project, and when the caller may not change the project's documents
+    (``may_change_documents``): the mail of a project shared with every account
+    is an admin's to read and send, not every account's.
     """
     pid = str(project_id or "").strip()
-    project = await off_loop(store.get_project_accessible, pid, caller_user()) if pid else None
-    bound = (project or {}).get("cde_project_id")
+    bound = await off_loop(_bound_for, pid, caller_user(), caller_role()) if pid else None
     if not bound:
         raise CdeNotBoundError()
     return bound
