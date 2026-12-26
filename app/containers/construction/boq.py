@@ -9,7 +9,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from app.lib.boq_units import canon_unit, in_one_unit, is_unit, plain_name, split_unit_suffix
-from app.lib.written_number import THE_CALL, lone_point_reading, point_use, read_number, scale_reading, scaled, unit_written
+from app.lib.formula_registry import written_in_full
+from app.lib.written_number import THE_CALL, lone_point_reading, point_use, point_use_in_a_sentence, read_number, reads_two_ways, scale_reading, scaled, unit_written
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import (_parse_money_str, _safe_float, _quantity_points, _safe_iso_date, _stated_quantity, as_rows,
@@ -31,7 +32,7 @@ _FIG_NUM = r"([0-9][0-9,.]*[0-9]|[0-9])"
 # Bounded label→number gap (currency code, "of", "total", spaces) — keeps a
 # label from grabbing a figure that belongs to a later clause.
 _FIG_GAP = r"[^0-9%]{0,30}?"
-_FIG_PCT = r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)"
+_FIG_PCT = r"([0-9]+(?:[.,][0-9]+)?)\s*(?:%|percent)"
 # A word placing an amount before the current period ("previous",
 # "previously", "prior", "earlier", "already").
 _BEFORE_WORD = r"(?:previous(?:ly)?|prior|earlier|already)"
@@ -307,14 +308,55 @@ def _follow_on_rfi_from_text(text: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _cashflow_figures_from_message(text: str) -> Dict[str, float]:
+#: What a message calls each amount it states.
+_MESSAGE_AMOUNTS = {
+    "contract_value": "contract value", "gross_valuation": "gross valuation", "measured_works": "measured works",
+    "materials_on_site": "materials on site", "advance_payment": "advance payment",
+    "previous_certified": "amount certified before",
+}
+
+
+def _two_ways_asked(unread: List[Tuple[str, str]]) -> Dict[str, Any]:
+    """The amounts a message states whose one mark reads two ways, asked for by
+    name with both readings: one left out would be taken as not given."""
+    return {
+        "status": "error", "needs_input": True, "missing": [name for name, _ in unread],
+        "error": lone_point_reading([(_MESSAGE_AMOUNTS[name], text) for name, text in unread], None)[1],
+        "question": " ".join(
+            f"Is the {_MESSAGE_AMOUNTS[name]} "
+            + " or ".join(written_in_full(read_number(text, point_groups=use)) for use in ("," in text, "," not in text)) + "?"
+            for name, text in unread),
+    }
+
+
+def _still_unread(unread: List[Tuple[str, str]], *given: Any) -> List[Tuple[str, str]]:
+    """The amounts of a message nothing else settles: the call gives no figure of
+    its own under that name, or gives a contract value that is neither reading."""
+    left = []
+    for name, text in unread:
+        names = (name, "advance_paid") if name == "advance_payment" else (name,)
+        own = next((src[n] for src in given if isinstance(src, dict) for n in names if src.get(n) not in _IPC_EMPTY), None)
+        readings = [read_number(text, point_groups=use) for use in (True, False)]
+        if own is None or (name == "contract_value" and _stated_number(own) not in readings):
+            left.append((name, text))
+    return left
+
+
+def _message_reading_note(cells: List[Tuple[str, str]], text: str) -> List[str]:
+    """What to say of the amounts read as the message's other figures show."""
+    note = lone_point_reading([(_MESSAGE_AMOUNTS[name], figure) for name, figure in cells], point_use_in_a_sentence(text))[1]
+    return [note] if note else []
+
+
+def _cashflow_figures_from_message(text: str, unread: Optional[List[Tuple[str, str]]] = None) -> Dict[str, float]:
     """Parse contract value + duration out of a cash-flow request.
 
     Same contract as _payment_figures_from_message: conservative, fills only
     gaps, callers let explicit params win. A currency-prefixed amount
     ("SAR 60M", "USD 24,000,000") counts as the contract value only when the
     message contains exactly ONE such amount — two amounts would be a guess.
-    "18-month" / "18 months" supplies duration_months.
+    "18-month" / "18 months" supplies duration_months. An amount that reads two
+    ways is added to ``unread``.
     """
     out: Dict[str, float] = {}
     if not text:
@@ -324,7 +366,9 @@ def _cashflow_figures_from_message(text: str) -> Dict[str, float]:
         rf"{_CCY}\s*([0-9][0-9,.]*)\s*(million|billion|mn|bn|m|b)?\b", t
     )
     if len(amounts) == 1:
-        base = _parse_money_str(amounts[0][0])
+        base = _parse_money_str(amounts[0][0], point_use_in_a_sentence(str(text)))
+        if base is None and unread is not None and reads_two_ways(amounts[0][0].rstrip(".,")):
+            unread.append(("contract_value", amounts[0][0].rstrip(".,")))
         if base:
             out["contract_value"] = scaled(base, _MONEY_SUFFIX.get(amounts[0][1], 1))
     d = re.search(r"\b([0-9]{1,3})\s*[- ]\s*month", t)
@@ -342,7 +386,8 @@ def _cashflow_figures_from_message(text: str) -> Dict[str, float]:
     return out
 
 
-def _payment_figures_from_message(text: str) -> Dict[str, float]:
+def _payment_figures_from_message(text: str, unread: Optional[List[Tuple[str, str]]] = None,
+                                  cells: Optional[List[Tuple[str, str]]] = None) -> Dict[str, float]:
     """Deterministically parse IPC figures out of a chat message.
 
     The predefined dispatch path sends the raw chat envelope as ``input_data``
@@ -350,68 +395,90 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
     like "gross valuation SAR 10,000,000, retention 10%" arrives with its
     figures only in ``message``. Labels are matched conservatively: a figure is
     used only when its label is explicit, and nothing is guessed. Callers must
-    let explicit params/data override anything returned here.
+    let explicit params/data override anything returned here. An amount whose one
+    mark reads two ways ("900,000" with no other figure to show how the message
+    writes them) is added to ``unread`` with its name; each amount read is added
+    to ``cells`` as written.
     """
     out: Dict[str, float] = {}
     if not text:
         return out
     t = str(text).lower()
+    point_groups = point_use_in_a_sentence(str(text))
 
-    def _amount(pattern: str) -> Optional[float]:
+    def _amount(name: str, *patterns: str) -> Optional[float]:
+        # The first label that states an amount; one that reads two ways is it
+        # too, so no later label puts another figure in its place.
+        nil = None
+        for pattern in patterns:
+            value, figure = _stated(pattern) or (None, "")
+            if value is None and reads_two_ways(figure):
+                if unread is not None and (name, figure) not in unread:
+                    unread.append((name, figure))
+                return None
+            if value is not None and cells is not None and (name, figure) not in cells:
+                cells.append((name, figure))
+            if value:
+                return value
+            nil = value if nil is None else nil
+        return nil
+
+    def _stated(pattern: str) -> Optional[Tuple[Optional[float], str]]:
         # A % right after the number means it is a rate, not an amount: the
         # label's amount is the next figure that is not a rate, if any.
         m = next((hit for hit in re.finditer(pattern, t)
                   if not t[hit.end(1):].lstrip().startswith(("%", "percent"))), None)
         if not m:
             return None
-        base = _parse_money_str(m.group(1))
+        base = _parse_money_str(m.group(1), point_groups)
         if base is None:
-            return None
+            return None, m.group(1)
         # Optional suffix group: "25M" / "25 million" on labelled amounts.
         suffix = ""
         if m.lastindex and m.lastindex >= 2:
             suffix = (m.group(2) or "").lower()
-        return scaled(base, _MONEY_SUFFIX.get(suffix, 1))
+        return scaled(base, _MONEY_SUFFIX.get(suffix, 1)), m.group(1)
 
     def _percent(pattern: str) -> Optional[float]:
+        # One mark in a percent is its decimal mark: "2,5%", "12.375%".
         m = re.search(pattern, t)
-        return float(m.group(1)) if m else None
+        return read_number(m.group(1), point_groups="," in m.group(1)) if m else None
 
     _SFX = r"(million|billion|mn|bn|m|b)?"
 
-    v = (_amount(rf"gross\s+(?:valuation|value|work\s+done(?:\s+to\s+date)?){_FIG_GAP}{_FIG_NUM}")
+    v = (_amount("gross_valuation", rf"gross\s+(?:valuation|value|work\s+done(?:\s+to\s+date)?){_FIG_GAP}{_FIG_NUM}",
          # "gross 750000" — live F5; label without the word valuation.
-         or _amount(rf"gross{_FIG_GAP}{_FIG_NUM}")
+         rf"gross{_FIG_GAP}{_FIG_NUM}",
          # "work valued at 900,000" / "work to the value of 900,000" — the
          # phrasing the live Q12 battery prompt uses (verified failing
          # 2026-08-02: the certificate refused for lack of a valuation).
-         or _amount(rf"work\s+valued\s+at{_FIG_GAP}{_FIG_NUM}")
-         or _amount(rf"value\s+of\s+(?:the\s+)?work(?:\s+done)?{_FIG_GAP}{_FIG_NUM}")
-         or _amount(rf"(?:this\s+period\s+)?certified\s+work{_FIG_GAP}{_FIG_NUM}"))
+         rf"work\s+valued\s+at{_FIG_GAP}{_FIG_NUM}",
+         rf"value\s+of\s+(?:the\s+)?work(?:\s+done)?{_FIG_GAP}{_FIG_NUM}",
+         rf"(?:this\s+period\s+)?certified\s+work{_FIG_GAP}{_FIG_NUM}"))
     if v:
         out["gross_valuation"] = v
     # Live Phase 2 ask2: "measured works SAR 1,200,000" is the QS label
     # for this-period executed work. Not a synonym of "gross valuation".
     v = (
-        _amount(rf"measured\s+works?{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
-        or _amount(rf"value\s+of\s+measured\s+works?{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
+        _amount("measured_works", rf"measured\s+works?{_FIG_GAP}{_FIG_NUM}\s*{_SFX}",
+        rf"value\s+of\s+measured\s+works?{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
     )
     if v:
         out["measured_works"] = v
         out.setdefault("gross_valuation", v)
     v = (
-        _amount(rf"materials?\s+on\s+site{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
-        or _amount(rf"\bmos\b{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
+        _amount("materials_on_site", rf"materials?\s+on\s+site{_FIG_GAP}{_FIG_NUM}\s*{_SFX}",
+        rf"\bmos\b{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
     )
     if v:
         out["materials_on_site"] = v
     v = (
-        _amount(rf"(?:accepted\s+)?contract\s+(?:amount|value|sum|price)(?:\s+of)?{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
-        or _amount(rf"accepted\s+contract\s+amount{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
+        _amount("contract_value", rf"(?:accepted\s+)?contract\s+(?:amount|value|sum|price)(?:\s+of)?{_FIG_GAP}{_FIG_NUM}\s*{_SFX}",
+        rf"accepted\s+contract\s+amount{_FIG_GAP}{_FIG_NUM}\s*{_SFX}",
         # "SAR 25M contract" / "25 million contract" — require currency or a
         # scale word so "Package 1 contract" is not a contract_value.
-        or _amount(rf"{_CCY}\s*{_FIG_NUM}\s*{_SFX}\s+contract")
-        or _amount(rf"{_FIG_NUM}\s*(million|billion|mn|bn|m|b)\s+contract")
+        rf"{_CCY}\s*{_FIG_NUM}\s*{_SFX}\s+contract",
+        rf"{_FIG_NUM}\s*(million|billion|mn|bn|m|b)\s+contract")
     )
     if v:
         out["contract_value"] = v
@@ -433,7 +500,7 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
         out["advance_recovery_percent"] = v
     # The advance amount is read whether or not a recovery rate was stated:
     # an ask giving both must not lose the advance (recovery would be 0).
-    v = _amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}")
+    v = _amount("advance_payment", rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}")
     if v:
         out["advance_payment"] = v
     # The advance's own size, never its recovery rate: a "recover" word
@@ -452,9 +519,9 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
     # "prior certification", "certified previously". Reading only the one
     # spelling "previous certif..." dropped the adverb form, and the
     # certificate then ran with nothing certified before.
-    v = _amount(rf"\b{_BEFORE_WORD}\s+certif\w*(?:\s+total)?{_FIG_GAP}{_FIG_NUM}")
+    v = _amount("previous_certified", rf"\b{_BEFORE_WORD}\s+certif\w*(?:\s+total)?{_FIG_GAP}{_FIG_NUM}")
     if v is None:
-        v = _amount(rf"\bcertif\w*\s+{_BEFORE_WORD}{_FIG_GAP}{_FIG_NUM}")
+        v = _amount("previous_certified", rf"\bcertif\w*\s+{_BEFORE_WORD}{_FIG_GAP}{_FIG_NUM}")
     # A stated nil ("previously certified 0") is a stated amount, not a gap.
     if v is not None:
         out["previous_certified"] = v
@@ -463,11 +530,13 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
     # certificates covered. Read it as the gross, and mark it: the payment
     # for this period then depends on the amount certified before, which
     # the certificate asks for rather than taking as nil.
-    v = (_amount(rf"\b(?:gross\s+)?{_VALUE_NOUN}\s+{_TO_DATE_WORD}{_FIG_GAP}{_FIG_NUM}\s*{_SFX}")
-         or _amount(rf"\b{_TO_DATE_WORD}\s+(?:gross\s+)?{_VALUE_NOUN}{_FIG_GAP}{_FIG_NUM}\s*{_SFX}"))
+    v = (_amount("gross_valuation", rf"\b(?:gross\s+)?{_VALUE_NOUN}\s+{_TO_DATE_WORD}{_FIG_GAP}{_FIG_NUM}\s*{_SFX}",
+         rf"\b{_TO_DATE_WORD}\s+(?:gross\s+)?{_VALUE_NOUN}{_FIG_GAP}{_FIG_NUM}\s*{_SFX}"))
     if v:
         out.setdefault("gross_valuation", v)
         out["gross_to_date"] = True
+    if unread is not None:
+        unread[:] = [row for row in unread if row[0] not in out]
     return out
 
 
@@ -909,7 +978,7 @@ class ConstructionBoqMixin:
         # Figures parsed from the chat message fill ONLY the gaps left by
         # explicit params/data (predefined dispatch sends the envelope with
         # empty params, so the numbers often live in `message` alone).
-        fig = _payment_figures_from_message(
+        ask = (
             " ".join(
                 str(x)
                 for x in (
@@ -924,6 +993,13 @@ class ConstructionBoqMixin:
                 if x
             )
         )
+        unread: List[Tuple[str, str]] = []
+        cells: List[Tuple[str, str]] = []
+        fig = _payment_figures_from_message(ask, unread, cells)
+        unread = _still_unread(unread, p, data)
+        if unread:
+            return {**_two_ways_asked(unread), "action": "payment_certificate"}
+        message_note = _message_reading_note(cells, ask)
 
         # Operator-stated Accepted Contract Amount wins over a stored
         # project fact (a stale remembered value must not beat the
@@ -1102,6 +1178,7 @@ class ConstructionBoqMixin:
         return {
             "status": "success",
             "action": "payment_certificate",
+            **({"reading_notes": message_note} if message_note else {}),
             "defaults_used": defaults_used,
             "certificate": {
                 "period": payment_period,
@@ -1871,7 +1948,6 @@ class ConstructionBoqMixin:
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 # Written in full so the reader gets the same number back — no
                 # digit-dropping :g format.
-                from app.lib.formula_registry import written_in_full
                 return f"{written_in_full(v)} (as {unit})"
             s = str(v).strip()
             if re.fullmatch(r"-?\d+(?:\.\d+)?\s*%", s):
@@ -2420,7 +2496,6 @@ class ConstructionBoqMixin:
         from the activities' dates, with the payment terms given."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        from app.lib.formula_registry import written_in_full
 
         # Predefined dispatch sends the chat envelope with empty params — the
         # figures then live only in `message`. Parsed values fill gaps ONLY.
@@ -2436,12 +2511,15 @@ class ConstructionBoqMixin:
             s = str(x).strip() if x else ""
             if s and s not in seen:
                 seen.append(s)
-        read = _cashflow_figures_from_message(" ".join(seen))
+        unread: List[Tuple[str, str]] = []
+        read = _cashflow_figures_from_message(" ".join(seen), unread)
 
         def _given(*names: str) -> Any:
             return first_given(names, p, data)
 
         value = _stated_number(_given("contract_value")) or read.get("contract_value")
+        if not value and unread and _given("contract_value") in _IPC_EMPTY:
+            return {**_two_ways_asked(unread), "action": "cash_flow_forecast"}
         if not value or value <= 0:
             return {"status": "error", "error": "contract_value required for cash flow forecast"}
         duration = _stated_number(_given("duration_months")) or read.get("duration_months")

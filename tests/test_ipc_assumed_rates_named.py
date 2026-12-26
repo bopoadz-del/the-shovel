@@ -30,15 +30,15 @@ def _named(out: dict) -> dict:
 
 @pytest.mark.parametrize("gross, held", [(640_000, 64_000.0), (37_500, 3_750.0)])
 async def test_retention_not_stated_is_named_as_assumed(gross, held):
-    out = await _cert(f"Certify gross valuation {gross:,} for this month.")
+    out = await _cert(f"Certify gross valuation {gross:,.2f} for this month.")
     assert out["deductions"]["retention_held"] == pytest.approx(held)
     assert _named(out) == {"retention_percent": 10}
     assert "Assumed, not given: retention 10%." in out["certificate_summary"]
 
 
 @pytest.mark.parametrize("ask", [
-    "Certify gross valuation 640,000 with retention 7.5%.",
-    "Certify gross valuation 37,500 at 3% retention.",
+    "Certify gross valuation 640,000.00 with retention 7.5%.",
+    "Certify gross valuation 37,500.00 at 3% retention.",
 ])
 async def test_retention_stated_in_the_ask_is_not_named(ask):
     out = await _cert(ask)
@@ -48,7 +48,7 @@ async def test_retention_stated_in_the_ask_is_not_named(ask):
 
 @pytest.mark.parametrize("rate", [0, 6])
 async def test_retention_given_as_an_arg_is_not_named(rate):
-    out = await _cert("Certify gross valuation 210,000.", {"retention_percent": rate})
+    out = await _cert("Certify gross valuation 210,000.00.", {"retention_percent": rate})
     assert out["deductions"]["retention_percent"] == pytest.approx(rate)
     assert out["defaults_used"] == []
 
@@ -62,7 +62,7 @@ async def test_retention_given_as_an_arg_is_not_named(rate):
 async def test_recovery_rate_not_stated_is_named_when_an_advance_is_recovered(
         gross, advance, recovered):
     out = await _cert(
-        f"Certify gross valuation {gross:,}, retention 5%, advance payment {advance:,}."
+        f"Certify gross valuation {gross:,.2f}, retention 5%, advance payment {advance:,.2f}."
     )
     assert out["deductions"]["advance_recovery"] == pytest.approx(recovered)
     assert _named(out) == {"advance_recovery_percent": 20}
@@ -71,15 +71,15 @@ async def test_recovery_rate_not_stated_is_named_when_an_advance_is_recovered(
 
 @pytest.mark.parametrize("gross", [500_000, 80_000])
 async def test_recovery_rate_is_not_named_when_there_is_no_advance(gross):
-    out = await _cert(f"Certify gross valuation {gross:,}, retention 5%.")
+    out = await _cert(f"Certify gross valuation {gross:,.2f}, retention 5%.")
     assert out["deductions"]["advance_recovery"] == 0
     assert out["defaults_used"] == []
 
 
 @pytest.mark.parametrize("ask, recovered", [
-    ("Certify gross valuation 500,000, retention 5%, advance payment 300,000, "
+    ("Certify gross valuation 500,000.00, retention 5%, advance payment 300,000.00, "
      "advance recovery 15%.", 75_000.0),
-    ("Certify gross valuation 80,000, retention 5%, advance payment 9,000, "
+    ("Certify gross valuation 80,000.00, retention 5%, advance payment 9,000.00, "
      "advance recovery 5%.", 4_000.0),
 ])
 async def test_recovery_rate_stated_in_the_ask_is_not_named(ask, recovered):
@@ -91,7 +91,7 @@ async def test_recovery_rate_stated_in_the_ask_is_not_named(ask, recovered):
 @pytest.mark.parametrize("rate, recovered", [(12, 60_000.0), (0, 0.0)])
 async def test_recovery_rate_given_as_an_arg_is_not_named(rate, recovered):
     out = await _cert(
-        "Certify gross valuation 500,000, retention 5%, advance payment 300,000.",
+        "Certify gross valuation 500,000.00, retention 5%, advance payment 300,000.00.",
         {"advance_recovery_percent": rate},
     )
     assert out["deductions"]["advance_recovery"] == pytest.approx(recovered)
@@ -101,8 +101,8 @@ async def test_recovery_rate_given_as_an_arg_is_not_named(rate, recovered):
 # -- an ask that states the advance AND its recovery rate keeps both ------------
 
 @pytest.mark.parametrize("ask, advance, rate", [
-    ("advance payment 300,000, advance recovery 15%", 300_000.0, 15.0),
-    ("advance recovery 5% of an advance payment of 9,000", 9_000.0, 5.0),
+    ("advance payment 300,000.00, advance recovery 15%", 300_000.0, 15.0),
+    ("advance recovery 5% of an advance payment of 9,000.00", 9_000.0, 5.0),
 ])
 def test_reader_keeps_the_advance_amount_beside_a_recovery_rate(ask, advance, rate):
     fig = _payment_figures_from_message(ask)
@@ -130,14 +130,14 @@ def test_reader_keeps_the_advance_size_apart_from_its_recovery_rate(ask, size):
 
 @pytest.mark.parametrize("contract, gross", [(1_000_000, 200_000), (450_000, 90_000)])
 async def test_a_recovery_rate_alone_invents_no_advance_to_recover(contract, gross):
-    out = await _cert(f"Contract value {contract:,}, gross valuation {gross:,}, "
+    out = await _cert(f"Contract value {contract:,.2f}, gross valuation {gross:,.2f}, "
                       "retention 5%, advance recovery 8%.")
     assert out["deductions"]["advance_recovery"] == 0
 
 
 @pytest.mark.parametrize("ask, gross", [
-    ("gross 4% above last month; gross 760,000", 760_000.0),
-    ("gross 12 percent up, then gross 51,250", 51_250.0),
+    ("gross 4% above last month; gross 760,000.00", 760_000.0),
+    ("gross 12 percent up, then gross 51,250.00", 51_250.0),
 ])
 def test_reader_skips_a_rate_to_the_labels_amount(ask, gross):
     assert _payment_figures_from_message(ask)["gross_valuation"] == pytest.approx(gross)
@@ -150,7 +150,7 @@ def test_reader_skips_a_rate_to_the_labels_amount(ask, gross):
     (80_000, 9_000, 63_000.0),
 ])
 async def test_both_rates_assumed_are_both_named_and_the_net_is_unchanged(gross, advance, net):
-    out = await _cert(f"Certify gross valuation {gross:,}, advance payment {advance:,}.")
+    out = await _cert(f"Certify gross valuation {gross:,.2f}, advance payment {advance:,.2f}.")
     assert out["payment"]["net_due_this_period"] == pytest.approx(net)
     assert _named(out) == {"retention_percent": 10, "advance_recovery_percent": 20}
     assert out["certificate_summary"].endswith(
@@ -177,5 +177,5 @@ class _Text:
     (False, {}),
 ])
 def test_an_absent_message_reads_no_figures(present, expected):
-    message = _Text("advance payment 48,000, advance recovery 8%", present)
+    message = _Text("advance payment 48,000.00, advance recovery 8%", present)
     assert _payment_figures_from_message(message) == expected

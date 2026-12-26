@@ -38,7 +38,7 @@ def _run(ask: str, params: dict | None = None) -> dict:
 
 @pytest.mark.parametrize("ask, gross", [
     ("Valuation to date is 3,450,000 on a 9 M contract, retention 5 %.", 3_450_000.0),
-    ("cumulative value of work done 712,000, retention 10 %", 712_000.0),
+    ("cumulative value of work done 712,000.00, retention 10 %", 712_000.0),
     ("Gross valuation to date SAR 1,980,500. Retention 5%.", 1_980_500.0),
     ("work done to date 2.4 million, retention 10 %", 2_400_000.0),
 ])

@@ -22,7 +22,7 @@ class TestCarbonQuantitiesFromMessage:
 
         from app.containers.construction import ConstructionContainer
         r = asyncio.run(ConstructionContainer().carbon_footprint_calculator(
-            {"quantities": {"concrete": "12,000 m3", "rebar": "900t"}}, {}))
+            {"quantities": {"concrete": "12,000.0 m3", "rebar": "900t"}}, {}))
         q = {b["normalised_as"]: b["quantity"] for b in r["breakdown"]}
         assert q["concrete_m3"] == 12000.0
         assert q["rebar_kg"] == 900_000.0  # 900 tonnes -> kg
@@ -37,7 +37,7 @@ class TestCarbonQuantitiesFromMessage:
         assert r["status"] == "error"
         assert "give the quantity of each material" in r["error"]
         r = await ConstructionContainer().carbon_footprint_calculator(
-            {"quantities": {"concrete_m3": "12,000", "rebar_t": 900}}, {},
+            {"quantities": {"concrete_m3": "12,000.0", "rebar_t": 900}}, {},
         )
         assert r["status"] == "success"
         assert r["total_embodied_carbon_kg"] > 0
@@ -102,7 +102,7 @@ class TestQ12PaymentPhrasing:
     def test_work_valued_at_and_percent_before_retention(self):
         from app.containers.construction.boq import _payment_figures_from_message
         fig = _payment_figures_from_message(
-            "Calculate the interim payment for work valued at 900,000 "
+            "Calculate the interim payment for work valued at 900,000.00 "
             "with 10 percent retention."
         )
         assert fig["gross_valuation"] == 900_000.0
@@ -130,7 +130,7 @@ class TestQ12PaymentPhrasing:
         from app.containers.construction import ConstructionContainer
         r = await ConstructionContainer().payment_certificate(
             {"message": "Calculate the interim payment for work valued at "
-                        "900,000 with 10 percent retention."},
+                        "900,000.00 with 10 percent retention."},
             {},
         )
         assert r["status"] == "success"

@@ -2292,3 +2292,71 @@ def test_a_drawing_reads_three_digits_after_a_comma_as_its_other_figures_show(te
     found = [m for m in _container()._extract_measurements_advanced(text, {}) if m.get("unit") in ("m²", "m³")]
     assert [m["value"] for m in found] == values
     assert [bool(m.get("note")) for m in found] == [v is None for v in values]
+
+
+# -- amounts written in a message -------------------------------------------------
+
+@pytest.mark.parametrize("ask, net, noted", [
+    # 1,200,000 - 10% - 900,000; 640,000 - 2.5% - 100,000
+    ("Certify gross valuation SAR 1,200,000, retention 10%, previously certified 900,000", 180_000.0, ""),
+    ("Certify gross valuation SAR 1.200.000, retention 10%, previously certified 900.000", 180_000.0, "'900.000' is 900000"),
+    ("Certify gross valuation SAR 640,000, retention 2.5%, previously certified 100,000", 524_000.0, ""),
+    ("Certify gross valuation SAR 640.000, retention 2,5%, previously certified 100.000", 524_000.0, "'100.000' is 100000")])
+async def test_an_amount_in_a_message_is_read_as_its_other_figures_show(ask, net, noted):
+    from app.containers.construction import ConstructionContainer
+
+    out = await ConstructionContainer().payment_certificate({"message": ask}, {})
+    assert out["payment"]["net_due_this_period"] == net
+    assert noted in str(out.get("reading_notes", "")) and ("reading_notes" in out) is bool(noted)
+
+
+@pytest.mark.parametrize("ask, missing, question", [
+    ("Certify gross valuation SAR 640000, retention 5%, previously certified 100,000", ["previous_certified"],
+     "Is the amount certified before 100 or 100000?"),
+    ("Certify gross valuation SAR 37,500 at 3% retention", ["gross_valuation"], "Is the gross valuation 37.5 or 37500?"),
+    ("Milestones 3,4 under clause 14.2: gross valuation 80,000, retention 5%, advance payment 9.000, advance recovery 5%",
+     ["gross_valuation", "advance_payment"], "Is the gross valuation 80 or 80000? Is the advance payment 9 or 9000?"),
+    ("Contract value 900,000, 40% complete, retention 5%", ["contract_value"], "Is the contract value 900 or 900000?")])
+async def test_an_amount_in_a_message_nothing_decides_is_asked_for_by_name(ask, missing, question):
+    """Left out without a word it would be taken as not given: a payment made before would be paid again."""
+    from app.containers.construction import ConstructionContainer
+
+    out = await ConstructionContainer().payment_certificate({"message": ask}, {})
+    assert out["status"] == "error" and out["needs_input"] is True and "payment" not in out
+    assert out["missing"] == missing and out["question"] == question
+    assert "not read, because nothing else given shows" in out["error"]
+
+
+@pytest.mark.parametrize("amount, own, stale", [("900,000", 900_000, 500_000), ("75.000", 75_000, 60_000)])
+async def test_a_figure_the_call_gives_settles_the_one_in_the_message(amount, own, stale):
+    from app.containers.construction import ConstructionContainer
+
+    certify = ConstructionContainer().payment_certificate
+    ask = f"Contract value {amount}, 40% complete, retention 5%"
+    out = await certify({"message": ask, "contract_value": own}, {})
+    assert out["valuation"]["gross_valuation"] == own * 0.4
+    kept = await certify({"message": ask}, {"contract_value": stale})
+    assert kept["missing"] == ["contract_value"]
+    before = await certify({"message": f"Certify gross valuation 640000, retention 5%, previously certified {amount}"},
+                           {"previous_certified": 500_000})
+    assert before["payment"]["net_due_this_period"] == 640_000 * 0.95 - 500_000
+
+
+@pytest.mark.parametrize("amount, readings", [("60,000", "60 or 60000"), ("7.500", "7.5 or 7500")])
+async def test_a_cash_flow_asks_for_a_contract_value_that_reads_two_ways(amount, readings):
+    from app.containers.construction import ConstructionContainer
+
+    flow = ConstructionContainer().cash_flow_forecast
+    out = await flow({"message": f"Cash flow for SAR {amount} over 2 months", "monthly_values": [1, 2]}, {})
+    assert out["missing"] == ["contract_value"] and out["question"] == f"Is the contract value {readings}?"
+    given = await flow({"message": f"Cash flow for SAR {amount} over 2 months", "monthly_values": [1, 2], "contract_value": 3}, {})
+    assert given["status"] == "success"
+
+
+@pytest.mark.parametrize("text, use", [
+    ("Items 3,4 and clause 14.2, 900,000", None), ("SAR 1,250,000 and 900,000", False), ("AED 12.50 a metre, 900,000", False),
+    ("1.250.000 and 900.000", True), ("retention 2,5 percent of 900.000", True), ("EUR 12,50 and AED 12.50", None), ("", None)])
+def test_a_sentence_shows_its_marks_in_amounts_and_percents_only(text, use):
+    from app.lib.written_number import point_use_in_a_sentence
+
+    assert point_use_in_a_sentence(text) is use

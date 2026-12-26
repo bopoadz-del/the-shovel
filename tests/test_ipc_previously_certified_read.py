@@ -27,16 +27,16 @@ from app.containers.construction.boq import (
 
 @pytest.mark.parametrize("ask, expected", [
     # adverb before the verb: the form the old reader dropped
-    ("Previously certified 730,000. Retention 5 %.", 730_000.0),
-    ("and previously certified was 410,500", 410_500.0),
+    ("Previously certified 730,000.00. Retention 5 %.", 730_000.0),
+    ("and previously certified was 410,500.00", 410_500.0),
     # the noun form the old reader already knew still reads
     ("previous certificates total 2,250,000", 2_250_000.0),
     # other words for "before this period"
-    ("Prior certification 96,000 to date", 96_000.0),
+    ("Prior certification 96,000.00 to date", 96_000.0),
     ("already certified 1,150,000", 1_150_000.0),
     # the word after the verb
-    ("the amount certified previously 384,000", 384_000.0),
-    ("certified earlier: 52,000", 52_000.0),
+    ("the amount certified previously 384,000.00", 384_000.0),
+    ("certified earlier: 52,000.00", 52_000.0),
 ])
 def test_previous_amount_read_in_every_form(ask, expected):
     assert _payment_figures_from_message(ask).get("previous_certified") == expected
@@ -57,7 +57,7 @@ def test_figure_without_a_previous_certified_label_is_not_read(ask):
 
 
 @pytest.mark.parametrize("figure, expected", [
-    ("270,000", 270_000.0),
+    ("270,000.00", 270_000.0),
     ("1,045,500", 1_045_500.0),
 ])
 def test_previous_amount_word_order_both_ways_same_value(figure, expected):
@@ -84,7 +84,7 @@ class _Message:
     (False, {}),                                 # no message: nothing is read
 ])
 def test_an_absent_message_yields_no_figures(present, expected):
-    message = _Message("previously certified 330,000", present)
+    message = _Message("previously certified 330,000.00", present)
     assert _payment_figures_from_message(message) == expected
 
 

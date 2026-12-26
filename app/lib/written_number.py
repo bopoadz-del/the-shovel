@@ -115,6 +115,19 @@ def point_use(values: Iterable[Any], products: Iterable[tuple[Any, Any, Any]] = 
     return groups if groups != decimal else None
 
 
+#: A figure in a sentence: the currency before it, its digits, the percent after it.
+_OF_A_SENTENCE_RE = re.compile(rf"({_MARK}\s*)?(?<![A-Za-z0-9.,])(\d[\d.,]*\d|\d)(\s*(?:%|per\s?cent\b))?", re.IGNORECASE)
+
+
+def point_use_in_a_sentence(text: str) -> Optional[bool]:
+    """How the figures written in a message use the point (``point_use``), or, when
+    none of them says, how the call's other inputs do. "Items 3,4" and "clause 14.2"
+    show nothing: one mark with one or two digits after it counts only in an amount
+    of money or a percent."""
+    return point_use((m[2] for m in _OF_A_SENTENCE_RE.finditer(text)
+                      if m[1] or m[3] or len(re.findall(r"[.,]", m[2])) > 1), given_in_the_call=True)
+
+
 def _is_the_product(row: "tuple[Any, Any, Any]", point_groups: bool) -> bool:
     """Whether the last figure of ``row`` is the first times the second, to one
     part in a thousand or half a cent, as a printed amount is rounded. A quantity
