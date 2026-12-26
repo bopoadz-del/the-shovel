@@ -71,15 +71,16 @@ def test_words_are_text_in_a_write_only_workbook_and_from_a_data_frame(words):
 
 
 @pytest.mark.parametrize("value, kind", [
-    (-5, "n"), (-1.25, "n"), (True, "b"), (datetime.datetime(2031, 3, 2), "d"),
+    (-5, "n"), (-1.25, "n"), (True, "b"), (datetime.date(2031, 3, 2), "d"),
 ])
 def test_a_value_that_is_not_words_keeps_its_kind(value, kind):
+    """A date is read back as that day at midnight."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws["A1"] = value
     append_text(ws, [value])
-    cells = _kinds(wb)
-    assert cells == {("Sheet", "A1"): (value, kind), ("Sheet", "A2"): (value, kind)}
+    back = {at: (v.date() if kind == "d" else v, k) for at, (v, k) in _kinds(wb).items()}
+    assert back == {("Sheet", "A1"): (value, kind), ("Sheet", "A2"): (value, kind)}
 
 
 @pytest.mark.parametrize("formula", ["=A1*2", "=SUM(A1:A9)", "='L2 Schedule'!D4"])
