@@ -265,6 +265,14 @@ def _system_digest_of(row: Dict[str, Any]) -> str:
     return str((row.get("full") or {}).get("system") or "")
 
 
+def _sort_out(row: Dict[str, Any], project_id: str, gone: set, kept: set) -> bool:
+    """Whether ``row`` is the project's. Its system message is noted in
+    ``gone``, another project's in ``kept``."""
+    mine = row.get("project") == project_id
+    (gone if mine else kept).add(_system_digest_of(row))
+    return mine
+
+
 def forget_project(project_id: str) -> int:
     """Drop the project's records from every day's file, its held sheets, and
     the system messages only its records referenced. Returns the records
@@ -274,15 +282,10 @@ def forget_project(project_id: str) -> int:
     gone: set = set()
     kept: set = set()
 
-    def is_the_projects_row(row: Dict[str, Any]) -> bool:
-        mine = row.get("project") == project_id
-        (gone if mine else kept).add(_system_digest_of(row))
-        return mine
-
     with _LOCK:
         for key in [k for k in _LAST_SHEET if k[2] == project_id]:
             del _LAST_SHEET[key]
-        removed = sum(drop_rows(str(path), is_the_projects_row) for path in sorted(directory().glob("*.jsonl")))
+        removed = sum(drop_rows(str(path), lambda row: _sort_out(row, project_id, gone, kept)) for path in sorted(directory().glob("*.jsonl")))
         for digest in gone - kept:
             if _DIGEST.match(digest):
                 (_system_dir() / f"{digest}.txt").unlink(missing_ok=True)
