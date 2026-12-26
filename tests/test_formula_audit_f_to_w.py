@@ -314,16 +314,19 @@ class TestMobilizationCostEstimate:
 
 
 class TestModulusOfElasticityConcrete:
-    """kg/cm² form Ec = 15_000 √(f'c) with f'c = 10.197×fck (N/mm²→kg/cm²).
+    """kg/cm² form Ec = 15_000 √(f'c) with f'c = 10.197×fck (N/mm²→kg/cm²),
+    asked for by name; with no code the ACI 318-19 SI form 4700 √(f'c) MPa.
     """
 
     def test_c40(self):
         # f'c = 40×10.197 kg/cm²; Ec = 15_000×√(that) = 302_941 kg/cm².
-        r = _ok("modulus_of_elasticity_concrete", fck_n_mm2=40)
+        r = _ok("modulus_of_elasticity_concrete", fck_n_mm2=40, code="metric_technical")
         assert r["value"] == pytest.approx(round(15_000 * math.sqrt(40 * 10.197)), abs=0.5)
+        # 4700×√40 = 29_725 MPa with no code named.
+        assert _ok("modulus_of_elasticity_concrete", fck_n_mm2=40)["value"] == pytest.approx(29725.0, abs=0.5)
 
     def test_c25_and_zero(self):
-        r = _ok("modulus_of_elasticity_concrete", fck_n_mm2=25)
+        r = _ok("modulus_of_elasticity_concrete", fck_n_mm2=25, code="metric_technical")
         assert r["value"] == pytest.approx(round(15_000 * math.sqrt(25 * 10.197)), abs=0.5)
         z = _err("modulus_of_elasticity_concrete", fck_n_mm2=0)
         assert z["needs_input"] is True
@@ -815,7 +818,7 @@ class TestRebarLapLength:
 
     def test_aci_t20(self):
         # ld=(420/(1.1×√30×1.5))×20=929.5 mm; lap=1208.3 mm.
-        r = _ok("rebar_lap_length", bar_diameter_mm=20, fy_mpa=420, fc_mpa=30, code="aci")
+        r = _ok("rebar_lap_length", bar_diameter_mm=20, fy_mpa=420, fc_mpa=30, code="aci", confinement_ratio=1.5)
         assert r["lap_length_mm"] == pytest.approx(1208.3, abs=0.5)
 
     def test_eurocode_t20(self):

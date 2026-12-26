@@ -3,7 +3,7 @@
 Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
-from app.lib.formula_registry import Param, formula, written_in_full
+from app.lib.formula_registry import Constant, Constants, Param, formula, written_in_full
 from app.agents.hats.design.formulas import EUROCODE as _EC, US as _ACI, HeldCodes, read_design_code
 from app.agents.hats.design.formulas.support_condition import read_support, support_param
 import math
@@ -15,6 +15,27 @@ _CODES = HeldCodes("ACI 318", (2,))
 
 # ACI 318-19 Table 25.4.2.5. ψg holds for fy up to the stated limit.
 _GRADE_FACTOR = ((420.0, 1.0), (550.0, 1.15), (float("inf"), 1.3))
+
+
+#: Declared constants of rebar_lap_length: the platform's lap with no code named,
+#: and the two ends of the ACI confinement term shown when none is given.
+_LAP_K = Constants(
+    rule_of_thumb_diameters=Constant(50.0, "count", "tension lap in bar diameters with no design code named",
+                                     source="owner's site rule of thumb, 26 Dec 2026"),
+    confinement_low=Constant(1.5, "ratio", "ACI confinement term (cb + Ktr) / db with the bar's cover to its "
+                             "centre, or half its spacing, at 1.5 bar diameters and no ties counted",
+                             source="ACI 318-19 §25.4.2.4"),
+    confinement_high=Constant(2.5, "ratio", "ACI confinement term (cb + Ktr) / db at the most the code lets it "
+                              "count: cover to the centre and half the spacing of 2.5 bar diameters or more, or "
+                              "ties making up the rest", source="ACI 318-19 §25.4.2.4"),
+)
+
+
+#: The value of rebar_lap_length's code input that names no design code.
+_RULE_OF_THUMB = "rule_of_thumb"
+_LAP_CODE = Param("-", label="design code", choices=(
+    (_RULE_OF_THUMB, "no design code: the platform's site rule of thumb in bar diameters, not a code check"),
+    *_CODES.choices))
 
 
 def _grade_factor(fy_mpa: float) -> float:
@@ -404,26 +425,29 @@ def answer_states_slab_thickness_result(ask: str, answer: str) -> bool:
 @formula(
     owner='design',
     display_name='Reinforcement lap length',
-    description='Tension lap-splice length of a deformed reinforcing bar, with the factors for a top bar, an epoxy-coated bar and lightweight concrete (ACI) or for poor bond (Eurocode); each is 1 when not given.',
+    description=('Tension lap-splice length of a deformed reinforcing bar. With no design code named it is the '
+                 "platform's site rule of thumb in bar diameters, said as such; with a code named it is worked to "
+                 'that code, with the factors for a top bar, an epoxy-coated bar and lightweight concrete (ACI) or '
+                 'for poor bond (Eurocode), each 1 when not given. Every answer is also given in bar diameters.'),
     inputs={
         'bar_diameter_mm': Param('mm', 4, 60, label='bar diameter'),
         'fy_mpa': Param('MPa', 100, 1500, label='reinforcement yield strength', grade='rebar'),
         'fc_mpa': Param('MPa', 5, 150, label='concrete compressive strength', grade='concrete'),
-        'code': _CODES.param,
+        'code': _LAP_CODE,
         'confinement_ratio': Param('ratio', 1, 2.5, label='confinement term'),
         'casting_position_factor': Param('ratio', 1, 1.3, label='top-bar factor (ACI)'),
         'coating_factor': Param('ratio', 1, 1.5, label='bar coating factor (ACI)'),
         'lightweight_factor': Param('ratio', 0.75, 1, label='lightweight-concrete factor (ACI)'),
         'bond_condition_factor': Param('ratio', 0.7, 1, label='bond condition factor (Eurocode)'),
     },
-    outputs={'lap_length_mm': 'mm'},
+    outputs={'lap_length_mm': 'mm', 'lap_in_bar_diameters': 'count'},
 )
 def rebar_lap_length(
     bar_diameter_mm: float,
-    fy_mpa: float,
-    fc_mpa: float,
-    code: str = _ACI,
-    confinement_ratio: float = 1.5,
+    fy_mpa: float = None,
+    fc_mpa: float = None,
+    code: str = _RULE_OF_THUMB,
+    confinement_ratio: float = None,
     casting_position_factor: float = None,
     coating_factor: float = None,
     lightweight_factor: float = None,
@@ -443,11 +467,39 @@ def rebar_lap_length(
     η1 = ``bond_condition_factor`` (1 good bond, 0.7 otherwise), η2 = 1 for db ≤ 32 mm and
     (132-db)/100 above that, fctd=0.7*0.3*fck^(2/3)/1.5;
     lap l0 = 1.5*lb,rqd (>50% lapped).
+
+    With no code named the lap is the platform's rule of thumb in bar
+    diameters (``_LAP_K``), said as a rule of thumb and not a code check.
+    With a code named fy and fc are asked for when missing; to ACI with no
+    confinement term the lap is given at both ends of it, each labelled.
     """
+    db = float(bar_diameter_mm)
+    if code is None or "_".join(str(code).lower().split()) in ("", _RULE_OF_THUMB):
+        n = _LAP_K.rule_of_thumb_diameters
+        unread = sorted(k for k, v in (("fy_mpa", fy_mpa), ("fc_mpa", fc_mpa), ("confinement_ratio", confinement_ratio),
+                                       ("casting_position_factor", casting_position_factor),
+                                       ("coating_factor", coating_factor), ("lightweight_factor", lightweight_factor),
+                                       ("bond_condition_factor", bond_condition_factor)) if v is not None)
+        note = "A site rule of thumb, not a code check. Name a design code for the code figure."
+        if unread:
+            note += f" Given but not applied without a code: {', '.join(unread)}."
+        return {
+            "lap_length_mm": round(n * db, 1),
+            "lap_in_bar_diameters": n,
+            "basis": "platform rule of thumb",
+            "source": _LAP_K.declared()["rule_of_thumb_diameters"].source,
+            "note": note,
+        }
     cc, refused = read_design_code(code, _CODES)
     if refused:
         return refused
-    db = float(bar_diameter_mm)
+    missing = [k for k, v in (("fy_mpa", fy_mpa), ("fc_mpa", fc_mpa)) if v is None]
+    if missing:
+        return {"status": "error",
+                "error": (f"A lap worked to {'EN 1992-1-1' if cc == _EC else 'ACI 318-19'} needs "
+                          f"{' and '.join(missing)}: the strengths are the project's materials and are not assumed."),
+                "needs_input": missing}
+    fy_mpa, fc_mpa = float(fy_mpa), float(fc_mpa)
     aci_only = {"casting_position_factor": casting_position_factor, "coating_factor": coating_factor,
                 "lightweight_factor": lightweight_factor}
     ec_only = {"bond_condition_factor": bond_condition_factor}
@@ -469,22 +521,62 @@ def rebar_lap_length(
         std = "EN 1992-1-1 §8.4/8.7"
         note = (f"fbd=2.25*eta1*eta2*fctd={fbd:.3f} MPa (eta1={eta1}, eta2={eta2:.3f}); "
                 f"lb,rqd=(db/4)*(fyd/fbd)={lb_rqd:.1f} mm; l0=1.5*lb,rqd={lap:.1f} mm")
+        if confinement_ratio is not None:
+            note += "; confinement_ratio is an ACI term and is not read to EN 1992-1-1"
     else:
-        conf = min(confinement_ratio, 2.5)
         psi_s = 0.8 if db <= 19.0 else 1.0
         psi_g = _grade_factor(fy_mpa)
         psi_free = factor["casting_position_factor"] * factor["coating_factor"]
         psi_te = min(psi_free, 1.7)
         held = f" held at 1.7, not {written_in_full(round(psi_free, 4))}" if psi_free > 1.7 else ""
         lam = factor["lightweight_factor"]
-        ld = (fy_mpa * psi_te * psi_s * psi_g / (1.1 * lam * math.sqrt(fc_mpa) * conf)) * db
-        lap = 1.3 * ld
         std = "ACI 318-19 §25.4.2 (Class B lap)"
-        note = (f"ld=(fy*ψt*ψe*ψs*ψg/(1.1*λ*sqrt(fc)*{conf}))*db={ld:.1f} mm "
-                f"(ψt*ψe={written_in_full(psi_te)}{held}, λ={written_in_full(lam)}, ψs={psi_s}, ψg={psi_g}); lap=1.3*ld={lap:.1f} mm")
+        assumed = {k: factor[k] for k, v in own_factors.items() if v is None}
+
+        def aci_lap(conf):
+            ld = (fy_mpa * psi_te * psi_s * psi_g / (1.1 * lam * math.sqrt(fc_mpa) * conf)) * db
+            return ld, 1.3 * ld
+
+        factors = f"ψt*ψe={written_in_full(psi_te)}{held}, λ={written_in_full(lam)}, ψs={psi_s}, ψg={psi_g}"
+        if confinement_ratio is None:
+            ends = []
+            for name in ("confinement_low", "confinement_high"):
+                conf = getattr(_LAP_K, name)
+                ld, lap = aci_lap(conf)
+                ends.append({"confinement_ratio": conf, "lap_length_mm": round(lap, 1),
+                             "lap_in_bar_diameters": round(lap / db, 1),
+                             "when": _LAP_K.declared()[name].meaning})
+            return {
+                "code": cc,
+                "lap_length_mm": None,
+                "lap_in_bar_diameters": None,
+                "laps_by_confinement": ends,
+                "standard": std,
+                "note": (f"The confinement term (cb + Ktr) / db was not given, so none is assumed: at "
+                         f"{written_in_full(ends[0]['confinement_ratio'])} the lap is {ends[0]['lap_length_mm']} mm "
+                         f"({ends[0]['lap_in_bar_diameters']} bar diameters) and at "
+                         f"{written_in_full(ends[1]['confinement_ratio'])} it is {ends[1]['lap_length_mm']} mm "
+                         f"({ends[1]['lap_in_bar_diameters']} bar diameters) ({factors}). Give confinement_ratio "
+                         "from the cover, the bar spacing and the ties (ACI 318-19 §25.4.2.4) for one figure."),
+                "assumed_inputs": assumed,
+            }
+        conf = min(float(confinement_ratio), _LAP_K.confinement_high)
+        ld, lap = aci_lap(conf)
+        note = (f"ld=(fy*ψt*ψe*ψs*ψg/(1.1*λ*sqrt(fc)*{written_in_full(conf)}))*db={ld:.1f} mm "
+                f"({factors}); lap=1.3*ld={lap:.1f} mm; confinement term {written_in_full(conf)} as given")
+        return {
+            "code": cc,
+            "lap_length_mm": round(lap, 1),
+            "lap_in_bar_diameters": round(lap / db, 1),
+            "confinement_ratio": conf,
+            "standard": std,
+            "note": note,
+            "assumed_inputs": assumed,
+        }
     return {
         "code": cc,
         "lap_length_mm": round(lap, 1),
+        "lap_in_bar_diameters": round(lap / db, 1),
         "standard": std,
         "note": note,
         "assumed_inputs": {k: factor[k] for k, v in own_factors.items() if v is None},

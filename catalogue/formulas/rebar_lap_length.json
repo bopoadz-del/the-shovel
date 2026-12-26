@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Reinforcement lap length",
-    "described_as": "Tension lap-splice length of a deformed reinforcing bar, with the factors for a top bar, an epoxy-coated bar and lightweight concrete (ACI) or for poor bond (Eurocode); each is 1 when not given.",
+    "described_as": "Tension lap-splice length of a deformed reinforcing bar. With no design code named it is the platform's site rule of thumb in bar diameters, said as such; with a code named it is worked to that code, with the factors for a top bar, an epoxy-coated bar and lightweight concrete (ACI) or for poor bond (Eurocode), each 1 when not given. Every answer is also given in bar diameters.",
     "inputs": [
       {
         "name": "bar_diameter_mm",
@@ -27,7 +27,7 @@
           100,
           1500
         ],
-        "required": true,
+        "required": false,
         "basis": ""
       },
       {
@@ -39,7 +39,7 @@
           5,
           150
         ],
-        "required": true,
+        "required": false,
         "basis": ""
       },
       {
@@ -51,6 +51,10 @@
         "required": false,
         "basis": "",
         "choices": [
+          {
+            "value": "rule_of_thumb",
+            "means": "no design code: the platform's site rule of thumb in bar diameters, not a code check"
+          },
           {
             "value": "aci",
             "means": "the US code (ACI 318)"
@@ -126,6 +130,11 @@
       {
         "name": "lap_length_mm",
         "unit": "mm",
+        "main": false
+      },
+      {
+        "name": "lap_in_bar_diameters",
+        "unit": "count",
         "main": false
       }
     ],

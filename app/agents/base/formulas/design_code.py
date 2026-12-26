@@ -39,15 +39,18 @@ _METRIC_NAMES = ("metric technical", "metric", "kg cm 2", "kgf cm 2", "kg per cm
 @dataclass(frozen=True)
 class HeldCodes:
     """What one calculator is worked to: a US code, the Eurocode parts (none,
-    when it holds no Eurocode form), and for a concrete modulus the
-    metric-technical form, which is then the one a call with no code gets."""
+    when it holds no Eurocode form), and for a concrete strength figure the
+    metric-technical form, which is the one a call with no code gets unless
+    ``metric_default`` is False (then the US code is, and the metric form
+    only when it is asked for)."""
     us_code: str
     parts: Tuple[int, ...] = ()
     metric_technical: bool = False
+    metric_default: bool = True
 
     @property
     def default(self) -> str:
-        return METRIC_TECHNICAL if self.metric_technical else US
+        return METRIC_TECHNICAL if self.metric_technical and self.metric_default else US
 
     @property
     def choices(self) -> Tuple[Tuple[str, str], ...]:

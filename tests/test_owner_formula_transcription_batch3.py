@@ -88,7 +88,8 @@ def test_point_load_moment_is_pl_over_4_or_pab_over_l(kw, m):
 # AISC: 0.75*Fnv*Ab*n ; EN: alpha_v*fub*A*n/1.25, alpha_v from the class table
 @pytest.mark.parametrize("kw,kn", [
     (dict(bolt_area_mm2=314, shear_strength_mpa=372, n_shear_planes=2), 175.21),
-    (dict(bolt_area_mm2="M20", shear_strength_mpa=469), 86.18),
+    # AISC: a nominal size is its body area, pi x 20^2 / 4 = 314.16 mm2
+    (dict(bolt_area_mm2="M20", shear_strength_mpa=469), 110.51),
     (dict(bolt_area_mm2="M20", shear_strength_mpa=800, code="eurocode"), 94.08),
     (dict(bolt_area_mm2="M24", n_shear_planes=2, code="eurocode", grade="10.9"), 282.4),
 ])
@@ -141,8 +142,9 @@ def test_fillet_weld_is_throat_times_design_stress_times_length(kw, kn):
 
 # metric-technical: Ec = 15000*sqrt(f'c * 10.197) kg/cm2 ; ACI: Ec = 4700*sqrt(f'c) MPa
 @pytest.mark.parametrize("kw,val,unit", [
-    (dict(fck_n_mm2=35), 283375.0, "kg/cm2"),
-    (dict(fck_n_mm2=25), 239496.0, "kg/cm2"),
+    (dict(fck_n_mm2=35, code="metric_technical"), 283375.0, "kg/cm2"),
+    (dict(fck_n_mm2=25, code="metric_technical"), 239496.0, "kg/cm2"),
+    (dict(fck_n_mm2=25), 23500.0, "MPa"),
     (dict(fck_n_mm2=35, code="aci"), 27806.0, "MPa"),
     (dict(fck_n_mm2=28, code="aci"), 24870.0, "MPa"),
 ])

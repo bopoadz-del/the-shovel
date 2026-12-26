@@ -165,7 +165,11 @@ def test_the_rupture_takes_its_code_from_the_one_reader(fck):
     assert modulus_of_rupture(fck, code="American Concrete Institute")["value"] == pytest.approx(0.62 * math.sqrt(fck), abs=1e-3)
     for code in ("GB-14 and ACI 318", "SBC 304", "EC2", "Acidic", "AISC 360"):
         assert repr(code) in modulus_of_rupture(fck, code=code)["error"]
-        assert repr(code) in modulus_of_elasticity_concrete(fck, code=code)["error"]
+        if code == "EC2":
+            # the modulus is worked to EN 1992-1-1 Table 3.1 (owner, 26 Dec 2026); the rupture is not
+            assert modulus_of_elasticity_concrete(fck, code=code)["value"] == round(22000 * ((fck + 8) / 10) ** 0.3)
+        else:
+            assert repr(code) in modulus_of_elasticity_concrete(fck, code=code)["error"]
     # 1 N/mm2 is 1 / 0.0980665 kg/cm2, exactly, both ways
     default = modulus_of_rupture(fck)
     root = math.sqrt(fck / 0.0980665) * 0.0980665
@@ -413,7 +417,7 @@ def test_a_reduction_over_no_area_is_refused(live, code):
 
 @pytest.mark.parametrize("bar,fy,fc", [(16, 420, 30), (25, 500, 40)])
 def test_the_lap_takes_the_top_bar_coating_and_lightweight_factors(bar, fy, fc):
-    given = {"bar_diameter_mm": bar, "fy_mpa": fy, "fc_mpa": fc}
+    given = {"bar_diameter_mm": bar, "fy_mpa": fy, "fc_mpa": fc, "code": "aci", "confinement_ratio": 1.5}
     plain = _ok("rebar_lap_length", **given)
     factors = {"casting_position_factor": 1.3, "coating_factor": 1.2, "lightweight_factor": 0.75}
     for name, times in (("casting_position_factor", 1.3), ("coating_factor", 1.2), ("lightweight_factor", 1 / 0.75)):
@@ -433,7 +437,7 @@ def test_the_eurocode_lap_takes_the_bond_condition_and_no_aci_factor(bar, fy, fc
     assert poor["lap_length_mm"] == pytest.approx(good["lap_length_mm"] / 0.7, abs=0.2)
     assert _assumed(good)["bond_condition_factor"] == 1 and "coating_factor" not in _assumed(good)
     assert "coating_factor" in _refused("rebar_lap_length", **given, coating_factor=1.2)
-    assert "bond_condition_factor" in rebar_lap_length(bar, fy, fc, bond_condition_factor=0.7)["error"]
+    assert "bond_condition_factor" in rebar_lap_length(bar, fy, fc, code="aci", bond_condition_factor=0.7)["error"]
 
 
 # -- slab thickness ----------------------------------------------------------
@@ -555,7 +559,7 @@ def test_a_limit_that_governs_is_said_in_the_other_workings_too(area, psi0):
                   radius_gyration_mm=120, applied_load_kn=area * 50)
     assert "held at 1.0" in _ok("column_axial_capacity", **column, cm=0.6)["note"]
     assert "held" not in _ok("column_axial_capacity", **column)["note"]
-    lap = dict(bar_diameter_mm=area, fy_mpa=420, fc_mpa=30, casting_position_factor=1.3)
+    lap = dict(bar_diameter_mm=area, fy_mpa=420, fc_mpa=30, code="aci", confinement_ratio=1.5, casting_position_factor=1.3)
     assert "held at 1.7, not 1.95" in _ok("rebar_lap_length", **lap, coating_factor=1.5)["note"]
     assert "held" not in _ok("rebar_lap_length", **lap, coating_factor=1.2)["note"]
 
@@ -572,12 +576,13 @@ def test_the_aci_limits_are_shown_when_they_govern(b, d, fc):
 
 # -- bolts -------------------------------------------------------------------
 
-@pytest.mark.parametrize("size,area", [("M20", 245), ("M16", 157)])
-def test_a_eurocode_bolt_with_no_class_or_strength_is_asked_for_one(size, area):
+@pytest.mark.parametrize("size,diameter", [("M20", 20), ("M16", 16)])
+def test_a_eurocode_bolt_with_no_class_or_strength_is_asked_for_one(size, diameter):
     said = _refused("bolt_shear_capacity", bolt_area_mm2=size, code="Eurocode 3")
     assert "grade" in said and "shear_strength_mpa" in said
     us = _ok("bolt_shear_capacity", bolt_area_mm2=size)
-    assert us["capacity_kn"] == pytest.approx(0.75 * 372 * area / 1000, abs=0.01)
+    # to AISC a nominal size is its body area, pi d^2 / 4 (AISC 360-16 J3.6)
+    assert us["capacity_kn"] == pytest.approx(0.75 * 372 * math.pi * diameter ** 2 / 4 / 1000, abs=0.01)
     assert _assumed(us)["shear_strength_mpa"] == 372 and "assumed" in us["note"]
     assert "AISC 360-16" in us["constants_used"][0]["source"]
 

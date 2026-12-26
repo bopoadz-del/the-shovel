@@ -412,8 +412,9 @@ def test_f41_t_eurocode_property_class(A, grade, n, cap):
 
 
 @pytest.mark.parametrize("size, code, extra, cap", [
-    # M20 tensile stress area 245 mm2 (ISO 898-1): 0.75 x 372 x 245 = 68.355 kN
-    ("M20", "aci", {"shear_strength_mpa": 372}, 68.355),
+    # AISC 360-16 §J3.6 takes the nominal body area: M20 is pi x 20^2 / 4 = 314.16 mm2,
+    # 0.75 x 372 x 314.16 = 87.650 kN (owner, 26 Dec 2026)
+    ("M20", "aci", {"shear_strength_mpa": 372}, 87.650),
     # M24 = 353 mm2, class 8.8: 0.6 x 800 x 353 / 1.25 = 135.552 kN
     ("M24", "eurocode", {"grade": "8.8"}, 135.552),
 ])

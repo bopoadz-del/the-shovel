@@ -8,10 +8,10 @@ from app.lib.formula_registry import Param, formula, written_in_full
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from app.agents.base.formulas.design_code import US, HeldCodes, read_design_code
+from app.agents.base.formulas.design_code import EUROCODE, METRIC_TECHNICAL, US, HeldCodes, read_design_code
 
 #: The two forms of the modulus of elasticity.
-_MODULUS_CODES = HeldCodes("ACI 318-19", metric_technical=True)
+_MODULUS_CODES = HeldCodes("ACI 318-19", (2,), metric_technical=True, metric_default=False)
 
 
 #: Declared constants of dewatering_uplift_check: the acceptance factor is the
@@ -284,52 +284,60 @@ def concrete_mix_slip_form(**given: Any) -> Dict[str, Any]:
     owner='design',
     display_name='Concrete modulus of elasticity',
     description=(
-        'Modulus of elasticity of concrete from its compressive strength. Two forms: metric-technical '
-        '(the default, in kg/cm2 with its MPa conversion) and ACI 318-19 (in MPa); the result names its '
-        'unit. A code that is neither, such as the Eurocode or BS 8110, is refused by name.'
+        'Modulus of elasticity of concrete from its compressive strength, in MPa: ACI 318-19 by default '
+        '(named as the assumed code) and EN 1992-1-1 Table 3.1 when the Eurocode is named; the '
+        'metric-technical form, in kg/cm2 with its MPa conversion, only when it is asked for. The result '
+        'names its unit. A code that is none of these, such as BS 8110, is refused by name.'
     ),
     inputs={
         'fck_n_mm2': Param('N/mm2', 5, 150, label='characteristic concrete strength', grade='concrete'),
         'code': _MODULUS_CODES.param,
     },
-    outputs={'value': 'kg/cm2', 'unit': '-', 'value_mpa': 'MPa'},
+    outputs={'value': 'MPa', 'unit': '-', 'value_mpa': 'MPa'},
 )
 def modulus_of_elasticity_concrete(
-    fck_n_mm2: float, code: str = "metric_technical",
+    fck_n_mm2: float, code: str = US,
 ) -> dict:
     """Concrete modulus of elasticity, with its unit stated.
 
-    Two forms, because they are different numbers and a reader cannot tell
-    them apart from a bare float:
+    * ``aci`` (default): ACI 318-19 Eq. 19.2.2.1b SI form, Ec = 4700 sqrt(f'c)
+      in MPa -- for C35, 27,806 MPa.
+    * ``eurocode``: EN 1992-1-1 Table 3.1, Ecm = 22 (fcm / 10)^0.3 GPa with
+      fcm = fck + 8 MPa, given in MPa -- for C30, 32,837 MPa.
+    * ``metric_technical``, only when asked for: Ec = 15000 sqrt(f'c) with
+      f'c in kg/cm2 (1 N/mm2 = 10.197 kg/cm2), in kg/cm2 with its MPa
+      conversion -- for C35, 283,375 kg/cm2.
 
-    * ``metric_technical`` (default): Ec = 15000 sqrt(f'c) with f'c in
-      kg/cm2. 1 N/mm² = 10.197 kg/cm². For C35 that is 283,375 kg/cm2.
-    * ``aci``: ACI 318-19 Eq. 19.2.2.1b SI form, Ec = 4700 sqrt(f'c) in MPa
-      -- for C35, 27,806 MPa.
-
-    Live concrete-modulus ask: this returned the bare float 280624.0. The answer stated the ACI
-    formula and its substitution correctly, then printed "28,062 MPa" -- the
-    kg/cm2 figure divided by 10 instead of converted (x0.0980665 = 27,520),
-    and neither number is the 27,806 the ACI form gives. The value now carries
-    its unit, and the MPa conversion is done here rather than guessed.
+    A live concrete-modulus ask once printed the kg/cm2 figure divided by 10
+    as MPa; the value carries its unit and every conversion is done here.
     """
     form, refused = read_design_code(code, _MODULUS_CODES)
     if refused:
         return refused
     fck = float(fck_n_mm2)
-    if form == US:
-        ec_mpa = round(4700 * math.sqrt(fck), 0)
+    if form == EUROCODE:
+        fcm = fck + 8.0
+        ecm_mpa = round(22000.0 * (fcm / 10.0) ** 0.3, 0)
         return {
-            "value": ec_mpa,
+            "value": ecm_mpa,
             "unit": "MPa",
-            "standard": "ACI 318-19 Eq. 19.2.2.1b (SI): 4700*sqrt(f'c)",
+            "standard": "EN 1992-1-1 Table 3.1: Ecm = 22*(fcm/10)^0.3 GPa, fcm = fck + 8 MPa",
+            "note": f"fcm = {written_in_full(fck)} + 8 = {written_in_full(fcm)} MPa; "
+                    f"Ecm = 22*({written_in_full(fcm)}/10)^0.3 = {ecm_mpa / 1000:.2f} GPa = {written_in_full(ecm_mpa)} MPa.",
         }
-    ec_kg_cm2 = round(15000 * math.sqrt(fck * 10.197), 0)
+    if form == METRIC_TECHNICAL:
+        ec_kg_cm2 = round(15000 * math.sqrt(fck * 10.197), 0)
+        return {
+            "value": ec_kg_cm2,
+            "unit": "kg/cm2",
+            "value_mpa": round(ec_kg_cm2 * 0.0980665, 0),
+            "standard": "15000*sqrt(f'c) with f'c in kg/cm2 (metric-technical form)",
+        }
+    ec_mpa = round(4700 * math.sqrt(fck), 0)
     return {
-        "value": ec_kg_cm2,
-        "unit": "kg/cm2",
-        "value_mpa": round(ec_kg_cm2 * 0.0980665, 0),
-        "standard": "15000*sqrt(f'c) with f'c in kg/cm2 (metric-technical form)",
+        "value": ec_mpa,
+        "unit": "MPa",
+        "standard": "ACI 318-19 Eq. 19.2.2.1b (SI): 4700*sqrt(f'c)",
     }
 
 # A beam's second moment of area is quoted in m4 in a question and consumed in
