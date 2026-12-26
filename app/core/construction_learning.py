@@ -560,38 +560,43 @@ class ConstructionLearningEngine:
         return {}
 
     def _save_state(self) -> None:
-        path = _storage_path()
         try:
-            import json
-            parent = os.path.dirname(path)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with self._state_lock:
-                state = {
-                    "duration": self.duration.to_dict(),
-                    "procurement": self.procurement.to_dict(),
-                    "defects": self.defects.to_dict(),
-                    "templates": self.templates.to_dict(),
-                    "saved_at": datetime.now().isoformat(),
-                }
-                with open(path, "w") as f:
-                    json.dump(state, f, indent=2)
+            self._write_state()
         except Exception:
             logger.warning(
                 "swallowed %s in _save_state() — continuing",
                 "Exception", exc_info=True,
             )
 
+    def _write_state(self) -> None:
+        import json
+
+        path = _storage_path()
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with self._state_lock:
+            state = {
+                "duration": self.duration.to_dict(),
+                "procurement": self.procurement.to_dict(),
+                "defects": self.defects.to_dict(),
+                "templates": self.templates.to_dict(),
+                "saved_at": datetime.now().isoformat(),
+            }
+            with open(path, "w") as f:
+                json.dump(state, f, indent=2)
+
     @classmethod
     def forget_project(cls, project_id: str) -> int:
-        """Drop every observation recorded for the project from the stored
-        state. Returns how many. The held instances reload it."""
-        engine = cls()
-        forgotten = sum(part.forget_project(project_id)
-                        for part in (engine.duration, engine.procurement, engine.defects))
-        if forgotten:
-            engine._save_state()
-            cls.reset_shared_instance_cache()
+        """Drop every observation recorded for the project, in the engine every
+        recorder uses, so what another project records meanwhile is kept.
+        Returns how many. A state that cannot be written raises ``OSError``."""
+        engine = cls.shared_instance()
+        with engine._state_lock:
+            forgotten = sum(part.forget_project(project_id)
+                            for part in (engine.duration, engine.procurement, engine.defects))
+            if forgotten:
+                engine._write_state()
         return forgotten
 
     # ── Public API ──────────────────────────────────────────────────────

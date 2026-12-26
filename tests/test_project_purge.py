@@ -435,7 +435,8 @@ def test_learned_observations_of_the_project_go_and_the_rest_stay(weight, severi
         engine.defects.record_defect("pour", "concrete", severity, project_id=pid)
     engine._save_state()
     assert ConstructionLearningEngine.forget_project("p") == 3
-    stored = ConstructionLearningEngine.shared_instance()
+    assert list(engine.duration.to_dict()) == ["p2:pour"]
+    stored = ConstructionLearningEngine()
     assert list(stored.duration.to_dict()) == ["p2:pour"]
     assert [r["project_id"] for r in stored.procurement.to_dict()["steel"]] == ["p2"]
     entry = stored.defects.to_dict()["pour:concrete"]
@@ -449,8 +450,52 @@ def test_learned_patterns_of_the_project_go(texts):
     engine._state["patterns"] = {"p": {"routing_decisions": texts}, "q": {"routing_decisions": ["kept"]}}
     engine._save_state()
     assert engine.forget_project("p") == len(texts)
+    assert engine._state["patterns"] == {"q": {"routing_decisions": ["kept"]}}
     assert LearningEngineBlock()._state["patterns"] == {"q": {"routing_decisions": ["kept"]}}
     assert engine.forget_project("p") == 0
+
+
+@pytest.mark.parametrize("texts", [["one"], ["one", "two"]])
+def test_patterns_stored_before_learning_was_switched_off_go_too(monkeypatch, texts):
+    engine = LearningEngineBlock.shared_instance()
+    engine._state["patterns"] = {"p": {"routing_decisions": texts}, "q": {"routing_decisions": ["kept"]}}
+    engine._save_state()
+    monkeypatch.setenv("LEARNING_ENGINE_ENABLED", "false")
+    engine._state["patterns"] = {"r": {"routing_decisions": ["held only"]}}
+    assert engine.forget_project("p") == len(texts)
+    assert LearningEngineBlock()._state["patterns"] == {"q": {"routing_decisions": ["kept"]}}
+    assert engine._state["patterns"] == {"r": {"routing_decisions": ["held only"]}}
+
+
+@pytest.mark.parametrize("other", ["p2", "p3"])
+def test_a_purge_works_in_the_engine_every_recorder_uses(other):
+    """A second engine would write back what it read before ``other`` recorded."""
+    engine = ConstructionLearningEngine.shared_instance()
+    engine.record_duration("p", "pour", 5, 6)
+    assert ConstructionLearningEngine.forget_project("p") == 1
+    assert ConstructionLearningEngine.shared_instance() is engine
+    engine.record_duration(other, "pour", 7, 8)
+    assert list(ConstructionLearningEngine().duration.to_dict()) == [f"{other}:pour"]
+
+
+@pytest.mark.parametrize("engine_class", [ConstructionLearningEngine, LearningEngineBlock])
+def test_a_learned_state_that_cannot_be_rewritten_is_told(monkeypatch, engine_class):
+    engine = engine_class.shared_instance()
+    if engine_class is LearningEngineBlock:
+        engine._state["patterns"] = {"p": {"routing_decisions": ["one"]}}
+        engine._save_state()
+    else:
+        engine.record_duration("p", "pour", 5, 6)
+    real = open
+
+    def refuse(path, mode="r", *args, **kwargs):
+        if "w" in mode:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", refuse)
+    with pytest.raises(PermissionError):
+        engine_class.shared_instance().forget_project("p")
 
 
 @pytest.mark.parametrize("name", ["future_kind_a", "future_kind_b"])

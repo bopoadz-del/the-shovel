@@ -50,7 +50,8 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
 - Default: documents are kept **indefinitely**.
 - Set `DATA_RETENTION_DAYS=<n>` to enable a retention window.
 - `POST /v1/governance/purge` deletes documents (record, index entry **and**
-  files) older than that window, one audit entry each. Run it on a schedule (cron) to enforce retention.
+  files) older than that window, one audit entry each. A workbook the platform
+  made out of such a document goes with it, whatever its own age. Run it on a schedule (cron) to enforce retention.
 - `GET /v1/governance` reports the current data directory and retention setting.
 
 ## Deletion on request
@@ -85,6 +86,8 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
   read, so no record is dropped for a file that was not seen.
 - Not removed by any of these: the audit log (it names documents and is the
   record of the deletion), the server's own running logs, originals kept in Google Drive or Aconex,
+  the working session of `POST /v1/project/ask` (it expires by itself, after 4
+  hours unless `SESSION_TTL_SECONDS` says otherwise),
   schedule workbooks a workflow step wrote to the server's temporary folder
   (they go when the server is replaced, at the latest on the next deploy), and storage or database backups, which expire on their own schedule.
 - `DELETE /v1/projects/{id}/memory/{key}` forgets a single stored fact.
