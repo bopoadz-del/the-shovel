@@ -31,7 +31,8 @@ def _ec_lap(db: float, fy: float = 420.0, fc: float = 30.0) -> float:
 
 
 def test_a_small_bar_lap_includes_the_aci_size_factor():
-    r = rebar_lap_length(bar_diameter_mm=16, fy_mpa=420, fc_mpa=30, code="aci")
+    r = rebar_lap_length(bar_diameter_mm=16, fy_mpa=420, fc_mpa=30, code="aci",
+                         confinement_ratio=1.5)
     assert r["lap_length_mm"] == pytest.approx(_aci_lap(16), abs=0.2)
 
 
@@ -51,6 +52,6 @@ def test_fy_above_420_mpa_includes_the_grade_factor():
     db, fc, conf, psi_s = 16.0, 30.0, 1.5, 0.8
     for fy, psi_g in ((420.0, 1.0), (500.0, 1.15), (550.0, 1.15), (690.0, 1.3)):
         ld = (fy * psi_s * psi_g / (1.1 * math.sqrt(fc) * conf)) * db
-        r = rebar_lap_length(bar_diameter_mm=db, fy_mpa=fy, fc_mpa=fc, code="aci")
+        r = rebar_lap_length(bar_diameter_mm=db, fy_mpa=fy, fc_mpa=fc, code="aci", confinement_ratio=conf)
         assert r["lap_length_mm"] == pytest.approx(1.3 * ld, abs=0.2)
         assert f"ψg={psi_g}" in r["note"]

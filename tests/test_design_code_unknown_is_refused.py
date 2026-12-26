@@ -248,7 +248,7 @@ _KERNELS = [
     ("rc_beam_shear_capacity", 2, {"width_mm": 300, "eff_depth_mm": 450, "fc_mpa": 30},
      "shear_capacity_kn", ("EN 1993-1-1", "en1996")),
     ("slab_thickness_min", 2, {"span_mm": 4800, "support_condition": "simply_supported"}, "min_thickness_mm", _CONCRETE_REFUSED),
-    ("rebar_lap_length", 2, {"bar_diameter_mm": 16, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm",
+    ("rebar_lap_length", 2, {"bar_diameter_mm": 16, "fy_mpa": 420, "fc_mpa": 30, "confinement_ratio": 1.5}, "lap_length_mm",
      ("EC 3", "ec6")),
     ("steel_tension_capacity", 3, {"gross_area_mm2": 2000, "net_area_mm2": 1600, "fy_mpa": 275, "fu_mpa": 430}, "capacity_kn",
      _STEEL_REFUSED),
@@ -272,10 +272,12 @@ def test_another_materials_eurocode_and_an_unknown_name_are_refused_in_words(nam
 @pytest.mark.parametrize("name,part,inputs,output,refused", _KERNELS, ids=[k[0] for k in _KERNELS])
 @pytest.mark.parametrize("code", ["ACI 318-19", "American", "u.s."])
 def test_a_us_name_computes_to_the_us_code(name, part, inputs, output, refused, code):
-    plain = cf.run_calculation(name, dict(inputs))
+    # Compared with the US code named as it is declared: a formula whose no-code
+    # answer is not the US code (the lap's rule of thumb) still reads US names as it.
+    plain = cf.run_calculation(name, dict(inputs, code="aci"))
     named = cf.run_calculation(name, dict(inputs, code=code))
     assert plain["status"] == named["status"] == "success", (plain, named)
-    assert named["result"][output] == plain["result"][output]
+    assert named["result"][output] == plain["result"][output] is not None
 
 
 @pytest.mark.parametrize("name,part,inputs,output,refused", _KERNELS, ids=[k[0] for k in _KERNELS])

@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Bolt shear capacity",
-    "described_as": "Design shear capacity of a bolt over its shear planes, to the selected code. A nominal metric size is the tensile stress area.",
+    "described_as": "Design shear capacity of a bolt over its shear planes, to the selected code. A nominal metric size is the nominal body area to AISC, whose shear strength already allows for threads, and the tensile stress area to the Eurocode; an area given as a number is used as given.",
     "inputs": [
       {
         "name": "bolt_area_mm2",

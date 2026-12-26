@@ -162,19 +162,22 @@ def test_seismic_base_shear_is_cs_times_w(kw, cs, v):
     _close(out["base_shear_kn"], v)
 
 
+# No code named: the platform's rule of thumb, 50 x db (owner, 26 Dec 2026).
 # ACI: ld = fy psi_s psi_g / (1.1 sqrt(fc) min(conf, 2.5)) db; lap = 1.3 ld;
 #      psi_s 0.8 for db <= 19; psi_g 1.0 to fy 420, 1.15 to 550.
 # EN:  lb = db/4 fyd/fbd, fbd = 2.25 eta2 fctd, fctd = 0.7 0.3 fck^(2/3)/1.5,
 #      eta2 = (132 - db)/100 above 32 mm; lap = 1.5 lb.
 @pytest.mark.parametrize("kw,lap", [
-    (dict(bar_diameter_mm=16, fy_mpa=420, fc_mpa=28), 800.5),
+    (dict(bar_diameter_mm=16, fy_mpa=420, fc_mpa=28), 800.0),
+    (dict(bar_diameter_mm=25), 1250.0),
+    (dict(bar_diameter_mm=16, fy_mpa=420, fc_mpa=28, code="aci", confinement_ratio=1.5), 800.5),
     # boundary: psi_s 0.8 holds at db = 19 and is 1.0 at db = 20.
-    (dict(bar_diameter_mm=19, fy_mpa=420, fc_mpa=28), 950.5),
-    (dict(bar_diameter_mm=20, fy_mpa=420, fc_mpa=28), 1250.7),
-    (dict(bar_diameter_mm=25, fy_mpa=500, fc_mpa=35, confinement_ratio=2.0), 1435.8),
+    (dict(bar_diameter_mm=19, fy_mpa=420, fc_mpa=28, code="aci", confinement_ratio=1.5), 950.5),
+    (dict(bar_diameter_mm=20, fy_mpa=420, fc_mpa=28, code="aci", confinement_ratio=1.5), 1250.7),
+    (dict(bar_diameter_mm=25, fy_mpa=500, fc_mpa=35, code="aci", confinement_ratio=2.0), 1435.8),
     # direct call only: the cap of 2.5 (see the module note on the public route).
-    (dict(bar_diameter_mm=25, fy_mpa=420, fc_mpa=35, confinement_ratio=3.0), 839.0),
-    (dict(bar_diameter_mm=25, fy_mpa=421, fc_mpa=35, confinement_ratio=3.0), 967.2),
+    (dict(bar_diameter_mm=25, fy_mpa=420, fc_mpa=35, code="aci", confinement_ratio=3.0), 839.0),
+    (dict(bar_diameter_mm=25, fy_mpa=421, fc_mpa=35, code="aci", confinement_ratio=3.0), 967.2),
     (dict(bar_diameter_mm=16, fy_mpa=500, fc_mpa=30, code="eurocode"), 857.8),
     (dict(bar_diameter_mm=40, fy_mpa=500, fc_mpa=30, code="EC"), 2330.9),
 ])
@@ -228,12 +231,13 @@ def test_fall_arrest_force_is_the_energy_balance(kw, kn, within):
     ("progress_quantity", {"total_qty": 800, "planned_qty": 200, "actual_qty": 260},
      "progress_variance_percent", 7.5),
     # fy 420 / 421 at the top of the declared confinement range.
-    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 35,
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 35, "code": "aci",
                           "confinement_ratio": 2.5}, "lap_length_mm", 839.0),
-    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 421, "fc_mpa": 35,
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 421, "fc_mpa": 35, "code": "aci",
                           "confinement_ratio": 2.5}, "lap_length_mm", 967.2),
-    ("rebar_lap_length", {"bar_diameter_mm": 19, "fy_mpa": 420, "fc_mpa": 28},
-     "lap_length_mm", 950.5),
+    ("rebar_lap_length", {"bar_diameter_mm": 19, "fy_mpa": 420, "fc_mpa": 28, "code": "aci",
+                          "confinement_ratio": 1.5}, "lap_length_mm", 950.5),
+    ("rebar_lap_length", {"bar_diameter_mm": 19}, "lap_length_mm", 950.0),
 ])
 def test_public_route_returns_the_hand_value(name, params, key, want):
     from app.lib.construction_formulas import run_calculation

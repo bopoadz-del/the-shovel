@@ -1,0 +1,177 @@
+{
+  "what": "modulus_of_rupture as main b510388 returns it, called directly, for two grades and six codes",
+  "rows": [
+    {
+      "fck_n_mm2": 30,
+      "code": null,
+      "result": {
+        "fck_n_mm2": 30,
+        "value": 4.117,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 4.117,
+        "split_cylinder_aci_n_mm2": 3.053,
+        "tensile_pct_of_compressive": 10.2,
+        "standard": "2.4*sqrt(f'c) with f'c in kg/cm2 (metric-technical form)",
+        "primary_result": {
+          "value": 4.117,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 30,
+      "code": "aci",
+      "result": {
+        "fck_n_mm2": 30,
+        "value": 3.396,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 3.396,
+        "standard": "ACI 318-19 Eq. 19.2.3.1: 0.62*sqrt(f'c) MPa, normal weight",
+        "primary_result": {
+          "value": 3.396,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 30,
+      "code": "ACI 318-19",
+      "result": {
+        "fck_n_mm2": 30,
+        "value": 3.396,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 3.396,
+        "standard": "ACI 318-19 Eq. 19.2.3.1: 0.62*sqrt(f'c) MPa, normal weight",
+        "primary_result": {
+          "value": 3.396,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 30,
+      "code": "metric_technical",
+      "result": {
+        "fck_n_mm2": 30,
+        "value": 4.117,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 4.117,
+        "split_cylinder_aci_n_mm2": 3.053,
+        "tensile_pct_of_compressive": 10.2,
+        "standard": "2.4*sqrt(f'c) with f'c in kg/cm2 (metric-technical form)",
+        "primary_result": {
+          "value": 4.117,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 30,
+      "code": "EC2",
+      "result": {
+        "error": "design code 'EC2' is the Eurocode, which this formula is not worked to. It takes the metric-technical form (f'c in kg/cm2): code metric_technical, or the US code (ACI 318-19): code aci."
+      }
+    },
+    {
+      "fck_n_mm2": 30,
+      "code": "BS 8110",
+      "result": {
+        "error": "design code 'BS 8110' is not a code this formula knows, so nothing is worked to another code in its place. It takes the metric-technical form (f'c in kg/cm2): code metric_technical, or the US code (ACI 318-19): code aci."
+      }
+    },
+    {
+      "fck_n_mm2": 40,
+      "code": null,
+      "result": {
+        "fck_n_mm2": 40,
+        "value": 4.753,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 4.753,
+        "split_cylinder_aci_n_mm2": 3.525,
+        "tensile_pct_of_compressive": 8.8,
+        "standard": "2.4*sqrt(f'c) with f'c in kg/cm2 (metric-technical form)",
+        "primary_result": {
+          "value": 4.753,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 40,
+      "code": "aci",
+      "result": {
+        "fck_n_mm2": 40,
+        "value": 3.921,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 3.921,
+        "standard": "ACI 318-19 Eq. 19.2.3.1: 0.62*sqrt(f'c) MPa, normal weight",
+        "primary_result": {
+          "value": 3.921,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 40,
+      "code": "ACI 318-19",
+      "result": {
+        "fck_n_mm2": 40,
+        "value": 3.921,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 3.921,
+        "standard": "ACI 318-19 Eq. 19.2.3.1: 0.62*sqrt(f'c) MPa, normal weight",
+        "primary_result": {
+          "value": 3.921,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 40,
+      "code": "metric_technical",
+      "result": {
+        "fck_n_mm2": 40,
+        "value": 4.753,
+        "unit": "MPa",
+        "modulus_of_rupture_n_mm2": 4.753,
+        "split_cylinder_aci_n_mm2": 3.525,
+        "tensile_pct_of_compressive": 8.8,
+        "standard": "2.4*sqrt(f'c) with f'c in kg/cm2 (metric-technical form)",
+        "primary_result": {
+          "value": 4.753,
+          "unit": "MPa",
+          "label": "Concrete modulus of rupture"
+        },
+        "label": "Concrete modulus of rupture"
+      }
+    },
+    {
+      "fck_n_mm2": 40,
+      "code": "EC2",
+      "result": {
+        "error": "design code 'EC2' is the Eurocode, which this formula is not worked to. It takes the metric-technical form (f'c in kg/cm2): code metric_technical, or the US code (ACI 318-19): code aci."
+      }
+    },
+    {
+      "fck_n_mm2": 40,
+      "code": "BS 8110",
+      "result": {
+        "error": "design code 'BS 8110' is not a code this formula knows, so nothing is worked to another code in its place. It takes the metric-technical form (f'c in kg/cm2): code metric_technical, or the US code (ACI 318-19): code aci."
+      }
+    }
+  ]
+}

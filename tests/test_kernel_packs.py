@@ -314,6 +314,12 @@ for _kernel, _parts in APPROVED_26_DEC_TRUE_WORDS.items():
     for _part, _ids in _parts.items():
         APPROVED_LINES.setdefault(_kernel, {}).setdefault(_part, set()).update(_ids)
 
+#: Owner, 26 Dec: the three calculators rebuilt (the lap's rule of thumb with no code and both
+#: ACI confinement ends, the AISC bolt body area, the concrete modulus in MPa with EC2) and
+#: their lines written to what they now return.
+for _id in ("formula:rebar_lap_length", "formula:bolt_shear_capacity", "formula:modulus_of_elasticity_concrete"):
+    APPROVED_LINES["kernel:design"]["formulas"].add(_id)
+
 
 _P7 = "Packages are distributed at least 7 calendar days before the workshop."
 
@@ -2951,6 +2957,8 @@ _PT_B = {"span_m": 10, "slab_thickness_m": 0.3, "live_load_kn_m2": 3, "dead_load
 
 # The 23 lines written first, in the same shape: each figure read from the words.
 # An output written "a.b" is the field b of the result's part a.
+_ACI_C15 = {"code": "aci", "confinement_ratio": 1.5}
+
 _DESIGN_EXAMPLES_FIRST = [
     ("beam_deflection_cantilever_point_load", dict(_DEFL, p_kn=10), "value", "mm4 deflects "),
     ("beam_deflection_cantilever_point_load", dict(_DEFL, p_kn=10, span_m=4), "value", "and on 4 m "),
@@ -3131,13 +3139,14 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
     ("steel_tension_capacity", {"gross_area_mm2": 2000}, "capacity_kn", "the net is the gross: 2000 mm2 gives "),
     ("steel_tension_capacity", {"gross_area_mm2": 3000, "net_area_mm2": 2000, "fy_mpa": 355, "fu_mpa": 510,
                                 "code": "Eurocode 3"}, "rupture_capacity_kn", "give 1065.0 and "),
-    ("bolt_shear_capacity", {"bolt_area_mm2": "M20"}, "capacity_kn", "both give "),
-    ("bolt_shear_capacity", {"bolt_area_mm2": 245}, "capacity_kn", "both give "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20"}, "capacity_kn", "314.2 mm2 and gives "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M24"}, "capacity_kn", "and M24 gives "),
+    ("bolt_shear_capacity", {"bolt_area_mm2": 245}, "capacity_kn", "245 giving "),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "n_shear_planes": 2}, "capacity_kn", "kN on one plane and "),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "8.8"}, "capacity_kn", "alpha_v 0.6, "),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "grade": "10.9"}, "capacity_kn", "and 0.5, "),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "shear_strength_mpa": 372}, "capacity_kn",
-     "372 MPa at 0.6 gives "),
+     "372 MPa given at 0.6 gives "),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "shear_strength_mpa": 1000}, "capacity_kn",
      "read as class 10.9, "),
     ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3", "shear_strength_mpa": 400}, "capacity_kn",
@@ -3224,15 +3233,22 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
     ("slab_thickness_min", {"span_mm": 4800, "support_condition": "simply_supported", "code": "ec"}, "min_thickness_mm", "simply supported gives "),
     ("slab_thickness_min", {"span_mm": 4800, "code": "ec", "support_condition": "cantilever",
                             "bar_diameter_mm": 12}, "min_thickness_mm", "12 mm bars "),
-    ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "16 mm gives "),
-    ("rebar_lap_length", {"bar_diameter_mm": 19, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "19 mm "),
-    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "20 mm "),
-    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30}, "lap_length_mm", "and 25 mm "),
-    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 500, "fc_mpa": 30}, "lap_length_mm",
+    ("rebar_lap_length", {"bar_diameter_mm": 16}, "lap_length_mm", "16 mm gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 20}, "lap_length_mm", "800.0 mm and 20 mm "),
+    ("rebar_lap_length", dict(_ACI_C15, bar_diameter_mm=16, fy_mpa=420, fc_mpa=30), "lap_length_mm",
+     "420 MPa bar: 16 mm gives "),
+    ("rebar_lap_length", dict(_ACI_C15, bar_diameter_mm=19, fy_mpa=420, fc_mpa=30), "lap_length_mm", "773.3 mm, 19 mm "),
+    ("rebar_lap_length", dict(_ACI_C15, bar_diameter_mm=20, fy_mpa=420, fc_mpa=30), "lap_length_mm", "918.3 mm, 20 mm "),
+    ("rebar_lap_length", dict(_ACI_C15, bar_diameter_mm=25, fy_mpa=420, fc_mpa=30), "lap_length_mm", "and 25 mm "),
+    ("rebar_lap_length", dict(_ACI_C15, bar_diameter_mm=25, fy_mpa=500, fc_mpa=30), "lap_length_mm",
      "25 mm at 500 MPa gives "),
-    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 600, "fc_mpa": 30}, "lap_length_mm", "at 600 MPa "),
-    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30, "confinement_ratio": 2.5},
+    ("rebar_lap_length", dict(_ACI_C15, bar_diameter_mm=25, fy_mpa=600, fc_mpa=30), "lap_length_mm", "at 600 MPa "),
+    ("rebar_lap_length", {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30, "code": "aci", "confinement_ratio": 2.5},
      "lap_length_mm", "c at 2.5 gives "),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 500, "fc_mpa": 30, "code": "EC2"}, "lap_length_mm",
+     "30 MPa giving "),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 500, "fc_mpa": 30, "code": "EC2"}, "lap_in_bar_diameters",
+     "1072.2 mm, "),
     ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 500, "fc_mpa": 30, "code": "ec"}, "lap_length_mm",
      "500 MPa bar, 16 mm gives "),
     ("rebar_lap_length", {"bar_diameter_mm": 32, "fy_mpa": 500, "fc_mpa": 30, "code": "ec"}, "lap_length_mm",
@@ -3264,12 +3280,17 @@ _DESIGN_EXAMPLES = _DESIGN_EXAMPLES_FIRST + [
     ("masonry_wall_capacity", dict(_WALL, code="ec6"), "phi_reduction", "0.4743, Phi_m "),
     ("masonry_wall_capacity", dict(_WALL, code="en1996"), "capacity_kn", "0.746 and "),
     ("masonry_wall_capacity", dict(_WALL, code="ec", eccentricity_mm=0), "capacity_kn", "552.6 kN, and "),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30}, "value", "30 N/mm2 gives "),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30}, "value_mpa", "262354 kg/cm2 ("),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35}, "value", "and 35 gives "),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35}, "value_mpa", "283375 kg/cm2 ("),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "ACI 318-19"}, "value", "in MPa: 30 gives "),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "ACI"}, "value", "MPa and 35 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30}, "value", "30 N/mm2 giving "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35}, "value", "and 35 giving "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "ACI 318-19"}, "value", "30 N/mm2 giving "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "ACI"}, "value", "and 35 giving "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "EC2"}, "value", "GPa: 30 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "EN 1992-1-1"}, "value", "32837 MPa and 35 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "metric_technical"}, "value",
+     "with its MPa conversion: 30 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "metric_technical"}, "value_mpa", "262354 kg/cm2 ("),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "metric technical"}, "value", "(25728 MPa) and 35 gives "),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "metric technical"}, "value_mpa", "283375 kg/cm2 ("),
 ]
 
 
@@ -3504,22 +3525,43 @@ def test_the_rupture_figures_of_the_new_words_are_what_the_calculator_returns(qa
     assert run_calculation("modulus_of_rupture", {"fck_n_mm2": fck, "code": "ACI 318-19"})["result"]["value"] == aci
 
 
-# The three lines rebuilt with their calculators in their own change: off, with the
-# words that describe the calculator before #1078, until that change lands.
+# The three lines rebuilt with their calculators (owner, 26 Dec: "Cross check all these
+# formulas and delete and build the messed up one"): on, with words that say what each does.
 @pytest.mark.parametrize("formula,inputs,phrase,runs", [
+    ("rebar_lap_length", {"bar_diameter_mm": 20}, "said as a rule of thumb and not a code check", True),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "code": "aci"}, "fy and fc are asked for when missing, not assumed", False),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 500, "fc_mpa": 30, "code": "ACI 318-19"},
+     "With no c given none is assumed: the lap is given at c 1.5 and at c 2.5", True),
     ("rebar_lap_length", {"bar_diameter_mm": 16, "fy_mpa": 500, "fc_mpa": 30, "code": "EC2"},
-     "EC2 is refused in words, not computed to ACI", True),
-    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 420, "fc_mpa": 30, "code": "EC 2"},
-     "EC2 is refused in words, not computed to ACI", True),
-    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3"}, "with no class and the default strength", False),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "EC2"}, "EC2 give the metric-technical", False),
-    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "eurocode"}, "EC2 give the metric-technical", False),
+     "EC2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 420, "fc_mpa": 30, "code": "EN 1992-1-1"},
+     "EC2 and EN 1992-1-1 are computed to EN 1992-1-1", True),
+    ("rebar_lap_length", {"bar_diameter_mm": 20, "fy_mpa": 500, "fc_mpa": 30, "code": "BS 8110"},
+     "Another code is refused by its own name, not computed to ACI", False),
+    ("bolt_shear_capacity", {"bolt_area_mm2": "M20", "code": "EC3"}, "the class or fub is asked for, not assumed", False),
+    ("bolt_shear_capacity", {"bolt_area_mm2": 314.16}, "an area given as a number is used as given", True),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "EC2"},
+     "Any name of Eurocode 2 gives EN 1992-1-1 Table 3.1", True),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 35, "code": "eurocode"},
+     "Any name of Eurocode 2 gives EN 1992-1-1 Table 3.1", True),
+    ("modulus_of_elasticity_concrete", {"fck_n_mm2": 30, "code": "BS 8110"},
+     "Another code, such as BS 8110, is refused by its own name", False),
 ])
-def test_a_line_rebuilt_with_its_calculator_stays_off_until_then(design, formula, inputs, phrase, runs):
+def test_a_rebuilt_calculators_line_says_what_it_does(design, formula, inputs, phrase, runs):
     line = next(x for x in design["formulas"] if x["id"] == f"formula:{formula}")
-    assert phrase in line["purpose"] and line["approved"] is False
+    assert phrase in line["purpose"] and line["approved"] is True
     status, result = _calc(formula, dict(inputs))
     assert (status == "success") is runs, result
+
+
+@pytest.mark.parametrize("db,fy,ends", [(20, 500, (1654.2, 992.5)), (16, 420, (773.3, 464.0))])
+def test_the_lap_at_both_ends_of_the_confinement_term_is_what_the_words_give(design, db, fy, ends):
+    words = _purpose(design, "formula:rebar_lap_length")
+    status, result = _calc("rebar_lap_length", {"bar_diameter_mm": db, "fy_mpa": fy, "fc_mpa": 30, "code": "aci"})
+    assert status == "success", result
+    assert tuple(e["lap_length_mm"] for e in result["laps_by_confinement"]) == ends
+    if db == 20:
+        assert "gives 1654.2 mm (82.7 bar diameters) at 1.5 and 992.5 mm (49.6) at 2.5" in words
 
 
 @pytest.mark.parametrize("formula,inputs", [
