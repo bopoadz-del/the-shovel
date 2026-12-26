@@ -378,7 +378,7 @@ def test_sum_tolerance_is_float_noise_only(weight, refused):
 
 # ------ each weight is named as the user wrote it, not as it was read
 @pytest.mark.parametrize("weights, said", [
-    ({"p": "1,000", "g": 30, "s": 10}, "The weights add to 1,040, not 100: p 1,000, g 30, s 10. "),
+    ({"p": "1,000.0", "g": 30, "s": 10}, "The weights add to 1,040, not 100: p 1,000.0, g 30, s 10. "),
     ({"p": "60.0", "g": " 30", "s": 20}, "The weights add to 110, not 100: p 60.0, g  30, s 20. "),
 ])
 def test_sum_refusal_names_weights_as_written(weights, said):
@@ -386,6 +386,15 @@ def test_sum_refusal_names_weights_as_written(weights, said):
                                     "weights": weights})
     assert env["status"] == "error", env
     assert env["error"] == said + _SUM_TAIL
+
+
+# ------ one mark with three digits after it is not guessed: the weight is named, and nothing is totalled
+@pytest.mark.parametrize("weights, named", [
+    ({"p": "1,000", "g": 30, "s": 10}, "p (1,000)"), ({"p": 60, "g": "30.000", "s": 10}, "g (30.000)")])
+def test_a_weight_that_reads_two_ways_is_named_and_not_used(weights, named):
+    env = run_calculation(_TOTALS, {"bidders": [_bidder("A", {"p": (1, 1), "g": (1, 1), "s": (1, 1)})],
+                                    "weights": weights})
+    assert env["status"] == "error" and env["error"] == f"Each weight must be a number of 0 or more; not {named}."
 
 
 # ------ an empty bidders list is readable: refused in words, no shape sentence
