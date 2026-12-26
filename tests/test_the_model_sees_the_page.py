@@ -287,3 +287,29 @@ def test_a_turn_shows_the_model_the_page_and_keeps_no_picture(project, monkeypat
     picture = images[0]["image_url"]["url"][len("data:image/png;base64,"):]
     assert picture[:60] not in text and "data:image/png" not in text
     assert not any(picture[:60] in record.getMessage() for record in caplog.records)
+
+
+# --- where a named document is looked for --------------------------------------
+
+@pytest.mark.parametrize("document,where", [(PLANKS, "own"), (JOISTS, "own"), (PLANKS, "shared"), (JOISTS, "shared")])
+def test_a_document_is_looked_for_in_the_project_then_in_the_shared_documents(monkeypatch, project, document, where):
+    from app.agents.base.page_view import _document
+    from app.core.rag import retriever
+
+    project_id, add = project
+    name, pages = document
+    shared = f"shared-{project_id}"
+    store.create_project("Shared", user_id="u1", project_id=shared)
+    monkeypatch.setattr(retriever, "_general_knowledge_project_ids", lambda: [shared])
+    doc = add(name, pages)
+    if where == "shared":
+        doc = store.add_document(project_id=shared, original_name="shared-" + name,
+                                 stored_as="shared-" + name, file_path=doc["file_path"])
+    assert _document(project_id, doc["id"])["id"] == doc["id"]                       # by its id
+    assert _document(project_id, doc["original_name"])["id"] == doc["id"]            # by its file name
+    assert _document(project_id, "no-such-document") is None
+    # a project that is neither the caller's nor a shared one is not looked in
+    other = f"p-{uuid.uuid4().hex[:8]}"
+    store.create_project("Another project", user_id="u1", project_id=other)
+    monkeypatch.setattr(retriever, "_general_knowledge_project_ids", lambda: [])
+    assert _document(other, doc["id"]) is None
