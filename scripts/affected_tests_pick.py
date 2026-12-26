@@ -206,7 +206,7 @@ class Picker:
         self._used: set[Target] = set()
         self._file_users: dict[str, set[str]] = {}
         self._processes: dict[tuple[str, ...], set[str]] = {}
-        self._openers: tuple[re.Pattern[str], set[str]] | None = None
+        self._openers: Naming | None = None
 
     # -- the map ---------------------------------------------------------------
     def names(self, number: int | None) -> set[str]:
@@ -504,7 +504,7 @@ class Picker:
             if why:
                 return dict.fromkeys(self.why, why)
         found: dict[str, str] = {}
-        words = _naming(self.root, self.files, READS[profile])
+        words = Naming(self.root, self.code, READS[profile])
         for test in self.why:
             unknown = test in self.unlike_the_map or test not in facts["known"]
             if profile == "postgres" and unknown and test not in facts[profile] and not self.can_open_database(test, facts):
@@ -515,7 +515,7 @@ class Picker:
                 found[test] = "the map does not know it"
             elif test in facts[profile]:
                 found[test] = facts[profile][test]
-            elif words.search(self.text(test)):
+            elif words.said_by(test, self.text(test)):
                 found[test] = "it names what tells the profiles apart"
         return found
 
@@ -526,15 +526,15 @@ class Picker:
         if self._openers is None:
             opens = self.code.importers([r for r in facts["readers"]["postgres"] if r in self.code.modules])
             words = (*READS["postgres"], ENGINE, "import_module", "__import__", "exec_module")
-            self._openers = _naming(self.root, self.files, words, opens, self.code), opens
-        naming, opens = self._openers
-        text = self.text(test)
+            self._openers = Naming(self.root, self.code, words, opens)
+        text = self.text(test).lstrip("\ufeff")
         try:
             module = read_module(test, text)
         except SyntaxError:
             return True
-        return bool(self.code.files_named(module) & opens or naming.search(text)
-                    or any(p in text or dotted_of(p) in text for p in opens))
+        app = {o for o in self._openers.opens if not o.startswith("tests/")}
+        return bool(self.code.files_named(module) & app or self._openers.says(test, text, module)
+                    or any(p in text or dotted_of(p) in text for p in app))
 
 
 def _moves(change: Change, profile: str, readers: set[str]) -> str:
@@ -554,42 +554,79 @@ def _moves(change: Change, profile: str, readers: set[str]) -> str:
     return f"{path} now imports {min(added)}" if added else ""
 
 
-def _naming(root: Path, files: Iterable[str], words: Sequence[str], opens: set[str] | None = None,
-            code: Code | None = None) -> re.Pattern[str]:
-    """``words``, and every name a helper of the tests makes from one of them
-    (a marker, a predicate, a fixture), at any depth. With ``opens``, also the
-    names a helper makes from a module of ``opens`` that it imports."""
-    parts: list[tuple[set[str], str]] = []
-    seeds: set[str] = set()
-    for path in files:
-        if not path.startswith("tests/") or path.startswith(NOT_IN_SUITE) or not path.endswith(".py") or is_test(path):
-            continue
-        source = (root / path).read_text(encoding="utf-8", errors="replace")
+def _any_of(words: Iterable[str]) -> re.Pattern[str]:
+    return re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, words))) + r")\b")
+
+
+class Naming:
+    """Which files say one of ``words``, or ask for something a helper of the
+    tests makes from one of them (a marker, a predicate, a fixture), at any
+    depth. A helper's name counts where that helper is imported; a conftest's
+    name in its folder and below. With ``opens``, a helper that uses a module
+    of ``opens`` counts as well."""
+
+    def __init__(self, root: Path, code: Code, words: Sequence[str], opens: Iterable[str] = ()) -> None:
+        self.code, self.word, self.opens = code, _any_of(words), set(opens)
+        self.hot: dict[str, set[str]] = {}
+        parts: list[tuple[str, set[str], str]] = []
+        for path, module in code.modules.items():
+            if not path.startswith("tests/") or path.startswith(NOT_IN_SUITE):
+                continue
+            source = (root / path).read_text(encoding="utf-8", errors="replace")
+            lines = source.splitlines()
+            for node in ast.parse(source).body:
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    continue
+                binds = {node.name} if hasattr(node, "name") else {
+                    n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+                # One that serves every test says nothing of any one of them.
+                shared = any("autouse" in ast.dump(d) for d in getattr(node, "decorator_list", ()))
+                if binds and not shared:
+                    first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", ()))])
+                    parts.append((path, binds, "\n".join(lines[first - 1:node.end_lineno])))
+        grew = True
+        while grew:
+            grew = False
+            for path, binds, text in parts:
+                if not binds <= self.hot.get(path, set()) and self.says(path, text, code.modules[path]):
+                    self.hot.setdefault(path, set()).update(binds)
+                    grew = True
+            for path, module in code.modules.items():
+                if path.startswith("tests/"):  # a name taken over from another helper
+                    more = {a for a in module.aliases if self._taken(module, a)} - self.hot.get(path, set())
+                    if more:
+                        self.hot.setdefault(path, set()).update(more)
+                        grew = True
+
+    def _taken(self, module: Module, alias: str) -> bool:
+        """Whether ``alias`` of ``module`` is a helper's name that counts."""
+        source, _, name = module.aliases[alias].rpartition(".")
+        return name in self.hot.get(self.code.by_dotted.get(source, ""), ())
+
+    def said_by(self, test: str, text: str) -> bool:
+        """The same of a test file; one Python refuses is not known, so yes."""
         try:
-            tree = ast.parse(source)
+            return self.says(test, text, read_module(test, text.lstrip("\ufeff")))
         except SyntaxError:
-            continue
-        taken: set[str] = set()
-        if opens and code:
-            taken = {name for name, dotted in read_module(path, source).aliases.items()
-                     if {code.by_dotted.get(dotted), code.by_dotted.get(dotted.rpartition(".")[0])} & opens}
-        uses = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, taken))) + r")\b") if taken else None
-        for node in tree.body:
-            binds = {node.name} if hasattr(node, "name") else {
-                n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-            shared = any("autouse" in ast.dump(d) for d in getattr(node, "decorator_list", ()))
-            if binds and not shared:
-                part = ast.get_source_segment(source, node) or ""
-                parts.append((binds, part))
-                if uses and uses.search(part) and not isinstance(node, (ast.Import, ast.ImportFrom)):
-                    seeds |= binds
-    known = {*words, *seeds}
-    while True:
-        word = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, known))) + r")\b")
-        more = set().union(*(b for b, text in parts if not b <= known and word.search(text)), set())
-        if not more - known:
-            return word
-        known |= more
+            return True
+
+    def says(self, path: str, text: str, module: Module) -> bool:
+        if self.word.search(text):
+            return True
+        seen = set(self.hot.get(path, ()))
+        for alias, dotted in module.aliases.items():
+            file = self.code.by_dotted.get(dotted)
+            if {file, self.code.by_dotted.get(dotted.rpartition(".")[0])} & self.opens or self._taken(module, alias):
+                seen.add(alias)
+            seen.update(f"{alias}.{name}" for name in self.hot.get(file or "", ()))
+        for star in module.stars:
+            seen |= self.hot.get(self.code.by_dotted.get(star, ""), set())
+        for file, names in self.hot.items():
+            folder, _, name = file.rpartition("/")
+            if name == "conftest.py" and path.startswith(folder + "/"):
+                seen |= names
+        plain = {name for name in seen if "." not in name}
+        return bool(plain and plain & set(re.findall(r"\w+", text))) or any(n in text for n in seen - plain)
 
 
 def _askers(code: Code, texts: dict[str, list[str]], words: Sequence[str]) -> dict[str, set[str]]:
@@ -839,7 +876,7 @@ def profile_facts(root: Path, maps: dict[str, dict]) -> dict:
             "postgres": _askers(code, texts, (*READS["postgres"], ENGINE))}
     database = {f"{path}::{name}" for path, names in asks["postgres"].items() for name in names}
     found: dict[str, dict[str, str]] = {profile: {} for profile in READS}
-    names = {profile: _naming(root, files, words) for profile, words in READS.items()}
+    names = {profile: Naming(root, code, words) for profile, words in READS.items()}
     started = {t: set().union(*(m["started"].get(t, ()) for m in maps.values())) for t in known}
     for test in sorted(known):
         text = (root / test).read_text(encoding="utf-8", errors="replace")
@@ -852,7 +889,7 @@ def profile_facts(root: Path, maps: dict[str, dict]) -> dict:
         reach = code.imported_by(n for n in started[test] if n != ".")
         for profile in READS:
             if test not in found[profile]:
-                if names[profile].search(text):
+                if names[profile].said_by(test, text):
                     found[profile][test] = "it names what tells the profiles apart"
                 elif reach & set(asks[profile]):
                     found[profile][test] = "it starts a process that asks which profile it is in"

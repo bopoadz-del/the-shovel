@@ -126,10 +126,12 @@ NAMED = {"add", "kit", "marked", "store", "child"}
     # file they name or a helper they ask for can open the database.
     ({"tests/test_far.py": "def test_far():\n    from app.store import stored\n    assert stored\n",
       "tests/test_script.py": "def test_script():\n    assert open('scripts/ask.py')\n",
-      "tests/test_helped.py": "def test_helped(rows_of_db):\n    assert rows_of_db\n",
+      "tests/test_helped.py": "from tests.helpers import rows_of_db as rows\n\n\ndef test_helped(rows):\n    assert rows\n",
+      # The same word, and no import of the helper.
+      "tests/test_word.py": "def test_word():\n    rows_of_db = 1\n    assert rows_of_db\n",
       "tests/test_near.py": "from app.kit import few\n\n\ndef test_near():\n    assert few()\n",
       "tests/helpers.py": "import pytest\n\nfrom app import store\n\n\n@pytest.fixture\ndef rows_of_db():\n    return store.stored()\n"},
-     {"far", "script", "helped", "near"}, {"far", "script", "helped"}),
+     {"far", "script", "helped", "near", "word"}, {"far", "script", "helped"}),
 ])
 def test_a_chosen_test_runs_again_only_where_its_answer_can_differ(three, change, virgin, postgres):
     shares = three.shares(change)
