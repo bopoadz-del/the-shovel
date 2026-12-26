@@ -60,6 +60,7 @@ from pathlib import Path
 from scripts.affected_tests_code import (
     Code,
     Module,
+    Stmt,
     Target,
     dotted_of,
     read_module,
@@ -255,30 +256,11 @@ class Picker:
                     count += self.choose(self.users_of_file(path), reason)
                     continue
                 if isinstance(owner, int):
-                    todo.extend(self._stored_by(path, owner))
+                    todo.extend(self.code.stored_by(path, owner))
                 else:
                     count += self.choose(self.ran(path, owner), reason)
                     todo.extend(self.keepers(path, owner))
         return count
-
-    def _stored_by(self, path: str, place: int) -> set[Target]:
-        """Where an import-time statement puts what it made: the names it binds
-        and the module variables the functions it names write to."""
-        module = self.code.modules[path]
-        stmt = module.stmts[place]
-        return {(path, b) for b in stmt.binds} | self.registers(module, stmt.refs)
-
-    def registers(self, module: Module, refs: Iterable[str]) -> set[Target]:
-        found: set[Target] = set()
-        for ref in refs:
-            for path, name in self.code.resolve(module, ref):
-                owner = self.code.modules.get(path)
-                if owner is None:
-                    continue
-                for inner, d in owner.defs.items():
-                    if inner == name or inner.startswith(f"{name}."):
-                        found |= {(path, v) for v in d.stores}
-        return found
 
     def keepers(self, path: str, function: str) -> set[Target]:
         """The names under which a result of ``function`` outlives the call.
@@ -305,7 +287,7 @@ class Picker:
                 if isinstance(owner, int):
                     stmt = self.code.modules[user_path].stmts[owner]
                     if at_import and stmt.text:  # it did run then; and no def's decorator
-                        found |= self._stored_by(user_path, owner)
+                        found |= self.code.stored_by(user_path, owner)
                     continue
                 theirs = self.ran(user_path, owner) - {IMPORT}
                 if theirs and theirs <= mine:
@@ -325,7 +307,7 @@ class Picker:
         module = self.code.modules.get(path)
         targets = {(path, n) for n in found.at_import}
         if module is not None:
-            targets |= self.registers(module, found.called)
+            targets |= self.code.registers(module, found.called)
         if targets:
             reason = f"uses what changed at import in {path}"
             reached = self.follow(targets, reason)
@@ -494,18 +476,20 @@ class Picker:
                                     f"ran {change.path}::{name}, which changed on main after the map was built")
 
 
-    def also_in(self, profile: str, mine: Sequence[Change]) -> dict[str, str]:
+    def also_in(self, profile: str, mine: Sequence[Change], behind: Sequence[Change] = ()) -> dict[str, str]:
         """Of the chosen tests, those that run in ``profile`` too, and why."""
         facts = self.map.get("profiles")
         if not facts:
             return dict.fromkeys(self.why, "the map does not say which profiles change a test")
-        for change in mine:
-            why = _moves(change, profile, set(facts["readers"][profile]))
-            if why:
-                return dict.fromkeys(self.why, why)
         found: dict[str, str] = {}
+        reach = Reach(self.root, self.code, profile)
+        for change in (*behind, *mine):
+            tests, why = self.moved(change, reach)
+            if tests is None:
+                return dict.fromkeys(self.why, why)
+            found.update(dict.fromkeys(sorted(tests & self.why.keys()), why))
         words = Naming(self.root, self.code, READS[profile])
-        for test in self.why:
+        for test in self.why.keys() - found.keys():
             unknown = test in self.unlike_the_map or test not in facts["known"]
             if profile == "postgres" and unknown and test not in facts[profile] and not self.can_open_database(test, facts):
                 continue
@@ -518,6 +502,44 @@ class Picker:
             elif words.said_by(test, self.text(test)):
                 found[test] = "it names what tells the profiles apart"
         return found
+
+    def moved(self, change: Change, reach: Reach) -> tuple[set[str] | None, str]:
+        """The tests to which ``change`` can give a new dependence on the
+        profile, and why; None when it can be any of the chosen ones. What the
+        map saw says nothing of code that did not run yet: a function that now
+        names something that can end at the kit or the database, at any depth,
+        or that is changed and asks for it itself."""
+        path = change.path
+        if not path.endswith(".py") or is_test(path) or change.new is None or path.startswith(NOT_IN_SUITE):
+            return set(), ""
+        found = edits(change)
+        old, new = read_module(path, change.old or ""), read_module(path, change.new)
+        tests: set[str] = set()
+        why = f"{path} changed where it reaches the {reach.what}"
+        for name in found.bodies | found.at_import:
+            d, was = new.defs.get(name), old.defs.get(name)
+            if d is None:
+                continue
+            refs = d.refs | d.interface_refs
+            before = was.refs | was.interface_refs if was else set()
+            if not ((path, name) in reach.asks or reach.hits(new, refs, reach.near) or reach.hits(new, refs - before, reach.far)):
+                continue
+            if d.cached or d.stores:  # what it keeps reaches tests that never ran it
+                return None, why
+            if not path.startswith("app/"):
+                tests |= self.users_of_file(path)
+            elif name in found.at_import and was:  # its decorator or a default runs at import
+                return None, why
+            else:
+                tests |= self.ran(path, name)
+        before_text = {stmt.text for stmt in old.stmts}
+        for stmt in new.stmts:
+            if stmt.text and not stmt.is_import and stmt.text not in before_text and (
+                    reach.said(change.new, stmt) or reach.hits(new, stmt.refs, reach.far)):
+                return None, why
+        if set(new.stars) - set(old.stars):
+            return None, why
+        return tests, why
 
     def can_open_database(self, test: str, facts: dict) -> bool:
         """Whether a test file of which the map says nothing now can reach the
@@ -535,23 +557,6 @@ class Picker:
         app = {o for o in self._openers.opens if not o.startswith("tests/")}
         return bool(self.code.files_named(module) & app or self._openers.says(test, text, module)
                     or any(p in text or dotted_of(p) in text for p in app))
-
-
-def _moves(change: Change, profile: str, readers: set[str]) -> str:
-    """Why ``change`` can give a test a new dependence on the profile: it is in
-    a file that asks for the kit or the database, or it makes a file ask."""
-    path = change.path
-    if not path.endswith(".py") or is_test(path):
-        return ""
-    if path in readers or any(word in (change.new or "") for word in READS[profile]):
-        return f"{path} changed, which asks for the {'kit' if profile == 'virgin' else 'database'}"
-    dotted = {dotted_of(r) for r in readers}
-    sides = []
-    for text in (change.old, change.new):
-        named = read_module(path, text or "").aliases.values()
-        sides.append({d for d in dotted if any(n == d or n.startswith(d + ".") for n in named)})
-    added = sides[1] - sides[0]
-    return f"{path} now imports {min(added)}" if added else ""
 
 
 def _any_of(words: Iterable[str]) -> re.Pattern[str]:
@@ -629,24 +634,102 @@ class Naming:
         return bool(plain and plain & set(re.findall(r"\w+", text))) or any(n in text for n in seen - plain)
 
 
-def _askers(code: Code, texts: dict[str, list[str]], words: Sequence[str]) -> dict[str, set[str]]:
-    """File -> its functions that name one of ``words``, or call one that does
-    in the same file."""
-    word = re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b")
-    found: dict[str, set[str]] = {}
-    for path, module in code.modules.items():
-        lines = texts.get(path, [])
-        if not path.startswith("app/") or not word.search("\n".join(lines)):
-            continue
-        asks = {n for n, d in module.defs.items() if any(word.search(lines[i - 1]) for i in d.lines if i <= len(lines))}
+def _with_classes(targets: set[Target]) -> set[Target]:
+    """``targets``, and the class of each ``__method__`` among them: Python
+    calls those without their being named, so naming the class is enough."""
+    special = {(path, name.rpartition(".")[0]) for path, name in targets if re.search(r"\.__\w+__$", name)}
+    return targets | special
+
+
+class Reach:
+    """Where the app asks which profile it is in.
+
+    ``asks``  the functions that name one of the profile's words, or call one
+              that does in the same file
+    ``kept``  the names that hold what those made: a registry, an engine
+    ``near``  both, and every function that names one of them
+    ``far``   whatever can end there, at any depth
+    """
+
+    def __init__(self, root: Path, code: Code, profile: str) -> None:
+        self.code, self.what = code, "kit" if profile == "virgin" else "database"
+        self.word = _any_of((*READS[profile], ENGINE) if profile == "postgres" else READS[profile])
+        self.asks: set[Target] = set()
+        self.kept: set[Target] = set()
+        self.files: set[str] = set()
+        for path, module in code.modules.items():
+            source = (root / path).read_text(encoding="utf-8")
+            if path.startswith("app/") and self.word.search(source):
+                self._read(path, module, source)
+        self.asks = _with_classes(self.asks)
+        self._keep()
+        self.near = self.asks | self.kept | self._users(self.asks | self.kept)
+        self.far = set(self.near)
+        todo = set(self.near)
+        while todo:
+            todo = _with_classes(self._users(todo)) - self.far
+            self.far |= todo
+
+    def _read(self, path: str, module: Module, source: str) -> None:
+        self.files.add(path)
+        lines = source.splitlines()
+        asks = {n for n, d in module.defs.items() if any(self.word.search(lines[i - 1]) for i in d.lines if i <= len(lines))}
         while True:
             last = {a.rpartition(".")[2] for a in asks}
             more = {n for n, d in module.defs.items() if n not in asks and d.refs & last}
             if not more:
                 break
             asks |= more
-        found[path] = asks
-    return found
+        self.asks |= {(path, n) for n in asks}
+        self.kept |= {(path, v) for n in asks for v in module.defs[n].stores}
+        self.kept |= {(path, b) for s in module.stmts if s.text and self.said(source, s) for b in s.binds}
+
+    def _keep(self) -> None:
+        """The names an import-time statement gives to what an asking function
+        or a kept name made, and on from those."""
+        todo = self.asks | self.kept
+        while todo:
+            found: set[Target] = set()
+            for target in todo:
+                for path, owner in self.code.users_of(target):
+                    if isinstance(owner, int) and path.startswith("app/") and self._makes(path, owner):
+                        found |= self.code.stored_by(path, owner)
+            todo = found - self.kept
+            self.kept |= todo
+
+    def _makes(self, path: str, place: int) -> bool:
+        stmt = self.code.modules[path].stmts[place]
+        return bool(stmt.text) and not stmt.is_import
+
+    def _users(self, targets: Iterable[Target]) -> set[Target]:
+        found: set[Target] = set()
+        for target in targets:
+            for path, owner in self.code.users_of(target):
+                found |= {(path, owner)} if isinstance(owner, str) else {(path, b) for b in self.code.modules[path].stmts[owner].binds}
+        return found
+
+    def said(self, source: str, stmt: Stmt) -> bool:
+        return bool(self.word.search("\n".join(source.splitlines()[stmt.first - 1:stmt.last])))
+
+    def hits(self, module: Module, refs: set[str], goal: set[Target]) -> bool:
+        """Whether one of ``refs``, as ``module`` means them, is in ``goal``. A
+        module given as text counts when something in it is; one that is
+        imported by a name that is not known, always."""
+        files = {path for path, _ in goal}
+        for ref in refs:
+            if ref.rpartition(".")[2] in ("import_module", "__import__", "exec_module"):
+                return True
+            if any(other.startswith(ref + ".") for other in refs):
+                continue  # `db` of `db.ask`: the longer one says what is used
+            for path, name in self.code.resolve(module, ref):
+                if (path, name) in goal or (not name and path in files):
+                    return True
+                if path == "*":
+                    members = self.code.members.get(name, set())
+                    near = {module.path, *self.code.files_named(module)}
+                    if any(m in goal and (len(members) == 1 or m[0] in near) for m in members):
+                        return True
+        return False
 
 
 def reached(made: dict) -> dict[str, set[str]]:
@@ -722,12 +805,12 @@ def make_plan(root: Path, base: str, map_file: Path | None) -> Plan:
         for change in mine:
             picker.pick(change)
         picker.choose((t for t in picker.test_files if t not in set(made["tests"])), "the map has not seen it")
-        if gap:
-            picker.since_the_map(changes(root, made["commit"], start), mine)
+        behind = changes(root, made["commit"], start) if gap else []
+        picker.since_the_map(behind, mine)
         code_changed = [c.path for c in mine if c.path.startswith("app/") and c.path.endswith(".py") and edits(c)]
         if not picker.why and code_changed:
             raise CannotKnow(f"no test is known to reach {', '.join(code_changed[:3])}")
-        only = {profile: picker.also_in(profile, mine) for profile in READS}
+        only = {profile: picker.also_in(profile, mine, behind) for profile in READS}
     except CannotKnow as exc:
         return Plan("all", str(exc), alone=marked(root))
     seconds = made["seconds"]
@@ -859,8 +942,10 @@ def check(plan: dict, records: Sequence[dict], root: Path, profile: str = PROFIL
 def profile_facts(root: Path, maps: dict[str, dict]) -> dict:
     """What the three suites say of each test file, from one map per suite.
 
-    ``virgin``    the kit can change it: it ran other code or read other files
-                  in the two SQLite profiles, or it names what tells them apart
+    ``virgin``    the kit can change it: it ran other lines or read other files
+                  in the two SQLite profiles, it ran a function that asks for
+                  the kit or for what the kit filled, or it names what tells
+                  the profiles apart
     ``postgres``  it uses the database: it ran a function that opens or
                   addresses it, started a process that can, or names it
     ``readers``   the files of the app that ask for the kit, or the database
@@ -869,31 +954,30 @@ def profile_facts(root: Path, maps: dict[str, dict]) -> dict:
     """
     files = [p for p in git(root, "ls-files", "-z").split("\0") if p]
     code = read_tree(root, [p for p in files if not is_test(p)])
-    texts = {p: (root / p).read_text(encoding="utf-8").splitlines() for p in code.modules}
     known = set.intersection(*(set(m["tests"]) for m in maps.values())) - {EVERY, IMPORT}
     ran = {name: reached(m) for name, m in maps.items()}
-    asks = {"virgin": _askers(code, texts, READS["virgin"]),
-            "postgres": _askers(code, texts, (*READS["postgres"], ENGINE))}
-    database = {f"{path}::{name}" for path, names in asks["postgres"].items() for name in names}
+    reach = {profile: Reach(root, code, profile) for profile in READS}
+    near = {profile: {f"{path}::{name}" for path, name in reach[profile].near} for profile in READS}
     found: dict[str, dict[str, str]] = {profile: {} for profile in READS}
     names = {profile: Naming(root, code, words) for profile, words in READS.items()}
     started = {t: set().union(*(m["started"].get(t, ()) for m in maps.values())) for t in known}
     for test in sorted(known):
         text = (root / test).read_text(encoding="utf-8", errors="replace")
-        apart = ran["virgin"][test] ^ ran["production-like"][test]
-        uses = (ran["virgin"][test] | ran["production-like"][test]) & database
-        if apart:
+        both = ran["virgin"][test] | ran["production-like"][test]
+        apart = (ran["virgin"][test] ^ ran["production-like"][test]
+                 or maps["virgin"]["lines"].get(test) != maps["production-like"]["lines"].get(test))
+        if apart or both & near["virgin"]:
             found["virgin"][test] = "the kit changes what it runs"
-        if uses:
+        if both & near["postgres"]:
             found["postgres"][test] = "it uses the database"
-        reach = code.imported_by(n for n in started[test] if n != ".")
+        started_by = code.imported_by(n for n in started[test] if n != ".")
         for profile in READS:
             if test not in found[profile]:
                 if names[profile].said_by(test, text):
                     found[profile][test] = "it names what tells the profiles apart"
-                elif reach & set(asks[profile]):
+                elif started_by & reach[profile].files:
                     found[profile][test] = "it starts a process that asks which profile it is in"
-    return {**found, "readers": {k: sorted(v) for k, v in asks.items()}, "known": sorted(known)}
+    return {**found, "readers": {k: sorted(v.files) for k, v in reach.items()}, "known": sorted(known)}
 
 
 # -- documents ---------------------------------------------------------------

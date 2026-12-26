@@ -39,6 +39,15 @@ APP = {
     "docs/packs/one.md": "x\n",
     "scripts/pack.py": "from pathlib import Path\n\n# docs/OLD.md is only spoken of here\nprint(open('docs/RULES.md').read())\n"
                        "print(sorted(Path('docs', 'packs').glob('*.md')))\n",
+    # Filled from the kit when it is imported, read by a function in one of two ways.
+    "app/registry.py": "from app.kit import rows\n\nREG = rows()\n",
+    "app/tools.py": "from app import names, registry\n\n\ndef listed():\n    if len(registry.REG) > 1:\n        return names.NAME * 2\n"
+                    "    return names.NAME\n",
+    # A pure function in a file whose other function opens the database.
+    "app/mixed.py": "from app import db\nfrom app.names import NAME\n\n\ndef pure(x):\n    return x if NAME else 0\n\n\n"
+                    "def other():\n    return db.ask()\n",
+    "app/flat.py": "import os\n\nfrom app.names import NAME\n\n\ndef flat(kind=''):\n    if len(kind) > 7:\n        return NAME\n    return NAME * 2\n",
+    "app/lazy.py": "from app import db\n\n\nclass Lazy:\n    def __getattr__(self, name):\n        return db.ask()\n\n\nengine = Lazy()\n",
     "scripts/ask.py": "from app.db import ask\n\nprint(ask())\n",
     "tests/__init__.py": "",
     "tests/conftest.py": "import os\nimport sys\n\nimport pytest\n\nsys.path.insert(0, os.getcwd())\n\n\n"
@@ -48,6 +57,11 @@ APP = {
     "tests/test_kit.py": "from app.kit import rows\nfrom app.names import NAME\n\n\ndef test_rows():\n    assert rows() and NAME\n",
     "tests/test_marked.py": "from app.names import NAME\nfrom tests.conftest import needs_kit\n\n\n"
                             "@needs_kit\ndef test_marked():\n    assert NAME\n",
+    "tests/test_tools.py": "from app.tools import listed\n\n\ndef test_listed():\n    assert listed()\n",
+    "tests/test_mixed.py": "from app.mixed import pure\n\n\ndef test_pure():\n    assert pure(1) == 1\n",
+    # Other lines of one function run with the kit; the test says nothing of it.
+    "tests/test_flat.py": "import os\n\nfrom app.flat import flat\n\n\ndef test_flat():\n"
+                          "    assert flat(next(v for k, v in os.environ.items() if k.endswith('_KITS')))\n",
     "tests/test_store.py": "from app.names import NAME\nfrom app.store import stored\n\n\ndef test_stored():\n    assert stored() and NAME\n",
     "tests/test_child.py": "import subprocess\nimport sys\n\nfrom app.names import NAME\n\n\ndef test_child():\n"
                            "    assert NAME\n    subprocess.run([sys.executable, '-c', 'import app.db'], check=True)\n",
@@ -103,7 +117,7 @@ def three(tmp_path_factory) -> Three:
 
 
 @pytest.mark.parametrize("profile, tests", [
-    ("virgin", {"tests/test_kit.py", "tests/test_marked.py"}),
+    ("virgin", {"tests/test_kit.py", "tests/test_marked.py", "tests/test_tools.py", "tests/test_flat.py"}),
     ("postgres", {"tests/test_store.py", "tests/test_child.py"}),
 ])
 def test_the_map_says_which_tests_a_profile_can_change(three, profile, tests):
@@ -111,17 +125,18 @@ def test_the_map_says_which_tests_a_profile_can_change(three, profile, tests):
     assert set(three.facts[profile]) == tests
 
 
-NAMED = {"add", "kit", "marked", "store", "child"}
+NAMED = {"add", "kit", "marked", "store", "child", "tools", "mixed", "flat"}
+KIT = {"kit", "marked", "tools", "flat"}
 
 
 @pytest.mark.parametrize("change, virgin, postgres", [
-    # A name every one of the five uses changes: each runs once, and a second
+    # A name every one of these uses changes: each runs once, and a second
     # time only where its answer can differ.
-    ({"app/names.py": "NAME = 'm'\n"}, {"kit", "marked"}, {"store", "child"}),
+    ({"app/names.py": "NAME = 'm'\n"}, KIT, {"store", "child"}),
     # The pull request edits one test and adds one: the map's facts are not theirs.
     ({"tests/test_add.py": APP["tests/test_add.py"] + "\n", "app/names.py": "NAME = 'm'\n",
       "tests/test_new.py": "def test_new():\n    assert True\n"},
-     {"kit", "marked", "add", "new"}, {"store", "child"}),
+     KIT | {"add", "new"}, {"store", "child"}),
     # New tests of which nothing is known go to PostgreSQL when an import, a
     # file they name or a helper they ask for can open the database.
     ({"tests/test_far.py": "def test_far():\n    from app.store import stored\n    assert stored\n",
@@ -145,12 +160,52 @@ def test_a_chosen_test_runs_again_only_where_its_answer_can_differ(three, change
      "virgin", {"add"}),
     ({"app/sums.py": "from app.db import ask\n\n\ndef add(a, b):\n    return a + b * ask()\n"}, "postgres", {"add"}),
     ({"app/db.py": APP["app/db.py"].replace("select 1", "select 2")}, "postgres", {"store", "child"}),
-    ({"app/kit.py": APP["app/kit.py"].replace("[1]", "[3]")}, "virgin", {"kit"}),
+    ({"app/kit.py": APP["app/kit.py"].replace("[1]", "[3]")}, "virgin", {"kit", "tools"}),
 ])
 def test_code_that_asks_for_a_profile_takes_its_tests_there(three, change, profile, chosen):
     shares = three.shares(change)
     assert shares["production-like"] == chosen
     assert shares[profile] == chosen
+
+
+ADD = "from app.names import NAME\n\n\ndef add(a, b):\n    assert NAME\n    return a + b"
+
+
+@pytest.mark.parametrize("change, profile, test", [
+    # Through a module between it and the database, or the kit.
+    ({"app/sums.py": "from app.store import stored\n" + ADD + " + stored() * 0\n"}, "postgres", "add"),
+    ({"app/sums.py": "from app import registry\n" + ADD + " + len(registry.REG) * 0\n"}, "virgin", "add"),
+    ({"app/sums.py": "from app.tools import listed\n" + ADD + " + len(listed()) * 0\n"}, "virgin", "add"),
+    # Through a name its file already had.
+    ({"app/mixed.py": APP["app/mixed.py"].replace("return x if", "return x * db.ask() if")}, "postgres", "mixed"),
+    # Through an object that opens it in a method nobody names.
+    ({"app/sums.py": "from app.lazy import engine\n" + ADD + " + engine.one * 0\n"}, "postgres", "add"),
+    # Through a module given as text, or a name that is not known.
+    ({"app/sums.py": "import importlib\n" + ADD + " + importlib.import_module('app.db').ask() * 0\n"}, "postgres", "add"),
+    ({"app/sums.py": "import importlib\n" + ADD + " + len(str(importlib.import_module('app.' + 'db'))) * 0\n"}, "virgin", "add"),
+    # Through a default, a decorator or a value made at import.
+    ({"app/sums.py": "from app.db import ask\nfrom app.names import NAME\n\nONE = ask()\n\n\ndef add(a, b):\n    assert NAME\n    return a + b * ONE\n"},
+     "postgres", "add"),
+])
+@pytest.mark.parametrize("when", ["in the pull request", "on main after the map"])
+def test_code_that_begins_to_reach_a_profile_takes_its_tests_there(three, change, profile, test, when):
+    if when == "in the pull request":
+        assert test in three.shares(change)[profile]
+        return
+    repo.git(three.root, "checkout", "-q", "-B", "main", three.base)
+    repo.commit(three.root, change)
+    repo.git(three.root, "checkout", "-q", "-B", "work", "main")
+    repo.commit(three.root, {"app/names.py": "NAME = 'm'\n"})
+    plan = make_plan(three.root, "main", three.map_file)
+    assert plan.mode == "chosen", plan.reason
+    assert f"tests/test_{test}.py" in plan.tests_in(profile)
+
+
+@pytest.mark.parametrize("change, test", [
+    ({"app/sums.py": ADD + " + 0\n"}, "add"), ({"app/mixed.py": APP["app/mixed.py"].replace("else 0", "else 1")}, "mixed")])
+def test_a_change_that_reaches_no_profile_runs_once(three, change, test):
+    shares = three.shares(change)
+    assert (shares["production-like"], shares["virgin"], shares["postgres"]) == ({test}, set(), set())
 
 
 @pytest.mark.parametrize("profile", ["virgin", "postgres"])

@@ -367,6 +367,26 @@ class Code:
         member = (base[0], f"{base[1]}.{first}")
         return {base, member} if first in self.members and member in self.members[first] else {base, ("*", first)}
 
+    def stored_by(self, path: str, place: int) -> set[Target]:
+        """Where an import-time statement puts what it made: the names it binds
+        and the module variables the functions it names write to."""
+        module = self.modules[path]
+        stmt = module.stmts[place]
+        return {(path, b) for b in stmt.binds} | self.registers(module, stmt.refs)
+
+    def registers(self, module: Module, refs: Iterable[str]) -> set[Target]:
+        """The module variables that the functions named by ``refs`` write to."""
+        found: set[Target] = set()
+        for ref in refs:
+            for path, name in self.resolve(module, ref):
+                owner = self.modules.get(path)
+                if owner is None:
+                    continue
+                for inner, d in owner.defs.items():
+                    if inner == name or inner.startswith(f"{name}."):
+                        found |= {(path, v) for v in d.stores}
+        return found
+
     def uses(self) -> dict[Target, set[tuple[str, str | int]]]:
         """Target -> who names it: a function by name, an import-time statement
         by its place in ``Module.stmts``."""
