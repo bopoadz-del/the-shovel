@@ -91,6 +91,12 @@ function isDocumentCorpus(project: Project): boolean {
   return !!project.is_master_corpus || CORPUS_ORIGINS.includes(project.origin ?? '')
 }
 
+/** What DELETE /v1/projects/{id} does: it archives. Nothing is erased. */
+function archiveQuestion(name: string): string {
+  return `Archive project "${name}"? It leaves your project list, chat and search. ` +
+    'Its files and records are kept on the server until an administrator permanently removes them.'
+}
+
 export default function ProjectCard({ project, onDelete }: ProjectCardProps) {
   const master = project.is_master_corpus
   const incomplete = isIncompleteShell(project)
@@ -98,17 +104,17 @@ export default function ProjectCard({ project, onDelete }: ProjectCardProps) {
   // there (see readinessHint docblock). Keep it for real tracked projects.
   const hint = isDocumentCorpus(project) ? null : readinessHint(project.readiness)
 
-  async function handleDelete(e: React.MouseEvent) {
+  async function handleArchive(e: React.MouseEvent) {
     e.preventDefault()
     e.stopPropagation()
-    if (!window.confirm(`Delete project "${project.name}"? This cannot be undone.`)) {
+    if (!window.confirm(archiveQuestion(project.name))) {
       return
     }
     try {
       await apiDelete(`/v1/projects/${project.id}`)
       onDelete?.(project.id)
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Delete failed'
+      const message = err instanceof Error ? err.message : 'Could not archive the project'
       alert(message)
     }
   }
@@ -157,10 +163,10 @@ export default function ProjectCard({ project, onDelete }: ProjectCardProps) {
         <button
           type="button"
           className="project-card__delete"
-          onClick={handleDelete}
-          aria-label={`Delete project ${project.name}`}
+          onClick={handleArchive}
+          aria-label={`Archive project ${project.name}`}
         >
-          Delete
+          Archive
         </button>
       </div>
     </Link>

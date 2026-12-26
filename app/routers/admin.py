@@ -847,18 +847,24 @@ def admin_restore_archived_project(project_id: str,
 @router.post("/v1/admin/projects/{project_id}/purge")
 def admin_purge_archived_project(project_id: str,
                                  auth: dict = Depends(require_api_key)):
-    """PERMANENTLY purge an ARCHIVED project (its RAG chunks + row).
+    """PERMANENTLY purge an ARCHIVED project: its files on disk, its index and
+    chunks, its chats and its rows. Answers with the counts and with every
+    file that could not be removed.
 
-    Tightly guarded: only works on already-archived projects, and refuses the
-    master corpus / backing / general-knowledge ids — so live RAG can never be
-    destroyed through here (the never-delete-RAG rule still holds).
+    Only an already-archived project can be purged, never the master corpus,
+    its backing project or the general-knowledge library.
     """
     _require_admin(auth)
     from app.core import projects as _projects
-    result = _projects.purge_archived_project(project_id)
+    report: Dict[str, Any] = {}
+    result = _projects.purge_archived_project(project_id, report)
     if result == "purged":
-        return {"status": "purged", "project_id": project_id}
-    code = {"protected": 403, "not_found": 404, "not_archived": 409}.get(result, 400)
+        from app.core import audit
+        audit.record("project.purged", project_id=project_id,
+                     user_id=auth.get("user_id"), **report)
+        return {"status": "purged", "project_id": project_id, **report}
+    code = {"protected": 403, "not_found": 404, "not_archived": 409,
+            "storage_unavailable": 503}.get(result, 400)
     raise HTTPException(code, f"cannot purge '{project_id}': {result}")
 
 
@@ -2113,14 +2119,25 @@ def admin_corpus_delete_docs(
     failed: List[Dict[str, str]] = []
     files_removed = 0
     index_pruned = 0
+    files_not_removed: List[Dict[str, str]] = []
+    derived_deleted: List[str] = []
     for d in in_scope:
+        if d["id"] in derived_deleted:  # went with the document it was made from
+            deleted.append(d["id"])
+            continue
         try:
             # Stored file + row + chunks + index entry (projects.purge_document).
             out = _projects.purge_document(d["id"])
             deleted.append(d["id"])
             files_removed += int(out["file_removed"])
             index_pruned += int(out["index_pruned"])
+            files_not_removed += out.get("files_not_removed", [])
+            derived_deleted += out.get("derived_deleted", [])
         except Exception as exc:  # noqa: BLE001
+            done = getattr(exc, "done", {})
+            files_removed += int(done.get("file_removed", False))
+            files_not_removed += done.get("files_not_removed", [])
+            derived_deleted += done.get("derived_deleted", [])
             failed.append({"id": d["id"], "error": str(exc)})
     return {
         "mode": "delete",
@@ -2128,6 +2145,8 @@ def admin_corpus_delete_docs(
         "requested": len(req.doc_ids),
         "deleted": len(deleted),
         "files_removed": files_removed,
+        "files_not_removed": files_not_removed,
+        "derived_deleted": derived_deleted,
         "index_pruned": index_pruned,
         "failed": failed,
         "not_found": not_found,

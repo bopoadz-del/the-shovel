@@ -13,7 +13,7 @@
  *
  *   3. Approved projects — filtered to origin='admin_drive_approved'
  *      (so personal-account-style user-created rows do NOT appear here). Each
- *      row carries documents + chunks counts plus Re-index and Delete.
+ *      row carries documents + chunks counts plus Re-index and Hide.
  *
  *   4. Header — "Connected as: <email>" up top (not in the LeftPanel).
  *
@@ -29,7 +29,7 @@
  *   POST /v1/admin/projects/approve-from-drive    → approve folder (PR A)
  *   GET  /v1/admin/corpus/collections             → chunk/doc counts
  *   POST /v1/admin/debug/project-reindex          → re-index a project
- *   DELETE /v1/projects/{id}                      → delete a project
+ *   DELETE /v1/projects/{id}                      → archive a project
  *
  * The model's notes (keep / discard) live in ./MemoryNotes.tsx.
  */
@@ -652,7 +652,7 @@ function DetectedFromDriveSection({ onApproved }: { onApproved?: () => void }) {
 // Filtered to origin='admin_drive_approved'. Operator requirement:
 // personal-account-style user-created rows MUST NOT appear here — admin owns
 // the platform-canonical project list. Each row exposes Re-index and
-// Delete actions.
+// Hide (archive) actions.
 
 function ApprovedProjectsSection({
   onPickProject,
@@ -772,7 +772,7 @@ function ApprovedProjectsSection({
       setFlash(`Archived "${p.name}" (hidden; RAG preserved).`)
       await load()
     } catch (err) {
-      setFlash(`Delete failed: ${(err as Error).message}`)
+      setFlash(`Could not archive "${p.name}": ${(err as Error).message}`)
     } finally { setDeletingId(null) }
   }
 
