@@ -57,6 +57,7 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "esg_sustainability_report",
     "carbon_footprint_calculator",
     "safety_compliance_audit",
+    "qa_qc_inspection",
     "wir_form",
     "inspection_request",
     "job_requisition",
