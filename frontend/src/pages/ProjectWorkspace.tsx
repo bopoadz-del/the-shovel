@@ -10,6 +10,7 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
+import { fetchBlocksOn, zoneToSend } from '../chat/blocks'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
@@ -1338,6 +1339,21 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     stopRequestRef.current = request
   }, [])
 
+  // The optional blocks the server lists as on; none until it answers.
+  const [blocksOn, setBlocksOn] = useState<string[]>([])
+  const blocksOnRef = useRef<string[]>([])
+  useEffect(() => {
+    let live = true
+    void fetchBlocksOn(API_BASE, getToken()).then((on) => {
+      if (!live) return
+      blocksOnRef.current = on
+      setBlocksOn(on)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+
   const handleSelectConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
@@ -1540,6 +1556,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           agent: pinnedAgent ?? undefined,
           // S4: real ids for files attached this turn (marker is the fallback).
           document_ids: requestDocumentIds.length ? requestDocumentIds : undefined,
+          // Sent only while a block that says dates in the user's own day is on.
+          time_zone: zoneToSend(blocksOnRef.current),
         }),
         signal: controller.signal,
       }),
@@ -2065,6 +2083,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           onNewConversation={handleNewConversation}
           onRenameConversation={handleRenameConversation}
           onDeleteConversation={handleDeleteConversation}
+          blocksOn={blocksOn}
           onClearConversation={clearConversation}
           sessionDocuments={sessionDocs}
           onRetrySessionDocuments={refreshSessionDocuments}
@@ -2205,6 +2224,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 sources={latestSources}
                 streaming={latestAssistant?.streaming}
                 onOpenSource={openSource}
+                onOpenChat={handleSelectConversation}
               />
             </>
           }

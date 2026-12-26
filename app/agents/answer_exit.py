@@ -103,6 +103,9 @@ class Turn:
     #: the stream dropped): its end says why it stops, so it is not a
     #: finished answer and is read whole (answer contract, rule 5).
     cut: bool = False
+    #: True when whoever runs the turn notes every tool call in
+    #: ``tool_messages``: only then can a list read from them be the whole.
+    every_call_noted: bool = False
 
 
 _TURN: contextvars.ContextVar[Turn | None] = contextvars.ContextVar("answer_exit_turn", default=None)
@@ -117,6 +120,14 @@ def open_turn(question: str = "") -> Turn:
 
 def current_turn() -> Turn | None:
     return _TURN.get()
+
+
+def note_every_call() -> None:
+    """The current turn's engine notes each tool call it makes
+    (see ``Turn.every_call_noted``)."""
+    turn = _TURN.get()
+    if turn is not None:
+        turn.every_call_noted = True
 
 
 def note_cut() -> None:
@@ -395,6 +406,7 @@ _HEX_ID = r"[0-9a-f]{6,}(?:-[0-9a-f]{2,}){0,4}"
 _UUID_RE = re.compile(r"(?<![\w-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\w-])",
                       re.IGNORECASE)
 _EXT_RE = re.compile(r"\.[A-Za-z0-9]{2,5}$")
+_DASH_RE = re.compile("[‐‑‒–—−]")
 #: A hex token at least this long is an id (stored ids carry 32).
 _ID_LENGTH = 24
 
@@ -412,8 +424,7 @@ def _name_key(name: str) -> str:
     low = _display_name(name).lower()
     low = re.sub(r"^(?:…|\.\.\.)\s*", "", low)
     low = re.sub(r"\s*(?:…|\.\.\.)$", "", low)
-    for dash in ("‐", "‑", "‒", "–", "—", "−"):
-        low = low.replace(dash, "-")
+    low = _DASH_RE.sub("-", low)
     low = _EXT_RE.sub("", low)
     return re.sub(r"[\s_]+", " ", low).strip(" .,;:-")
 
@@ -1572,6 +1583,93 @@ def build_index(
     return CitationIndex(places, lookup=lookup)
 
 
+def _strings(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for inner in value.values():
+            yield from _strings(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _strings(inner)
+
+
+def _tool_results(turn: Turn | None) -> Iterable[tuple[str, Any, Any]]:
+    """Each tool call of the turn: (tool name, its arguments, its result)."""
+    calls: dict[str, tuple[str, Any]] = {}
+    for message in (turn.tool_messages if turn else []):
+        for call in message.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            calls[str(call.get("id") or "")] = (str(fn.get("name") or ""), _read_json(fn.get("arguments")))
+        if message.get("role") == "tool":
+            name, asked = calls.get(str(message.get("tool_call_id") or ""), ("", None))
+            yield str(message.get("name") or name), asked, _read_json(message.get("content"))
+
+
+def _read_json(raw: Any) -> Any:
+    try:
+        return json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return raw
+
+
+def _private_notes(turn: Turn | None) -> str:
+    """Every word a private tool handed this turn (the user's own earlier
+    chats), as one text."""
+    from app.agents.core import tool_registry
+
+    return "\n".join(word for name, _asked, result in _tool_results(turn) if tool_registry.is_private(name)
+                     for word in _strings(result))
+
+
+def _spaced(text: str) -> str:
+    """Text in the one form file names are looked for in: a stored name keeps
+    underscores and any dash where an answer writes a space or a hyphen."""
+    return re.sub(r"[\s_]+", " ", _DASH_RE.sub("-", text or "")).casefold()
+
+
+def turn_opened_a_document(turn: Turn | None) -> bool:
+    """Whether a tool call of this turn that went through can have opened a
+    document, whichever it was. The turn's earlier chats, the loop's own tools
+    and a tool that declares it opens none (``tool_registry.opens_documents``)
+    do not count. The one judgement on both sides: a mark copied from an
+    earlier chat goes, and a figure is dated to that chat
+    (``citation_provenance.build_evidence``), only in a turn that opened none."""
+    from app.agents.core import tool_registry
+    from app.agents.driver import tools as driver_tools
+
+    own = driver_tools.own()
+    for name, _asked, result in _tool_results(turn):
+        if name in own or tool_registry.is_private(name) or not tool_registry.opens_documents(name):
+            continue
+        if isinstance(result, dict) and not result.get("ok", True):
+            continue
+        return True
+    return False
+
+
+def _drop_marks_only_notes_hold(text: str, turn: Turn | None, index: CitationIndex) -> str:
+    """In a turn that opened no document, a source mark naming one that the
+    turn's private notes name was copied from them. What was said in an
+    earlier chat is never a source, so the mark goes; the sentence stays."""
+    from app.lib.citation_spans import NAMED_CITE_RE
+
+    notes = _spaced(_private_notes(turn))  # "" for a turn that read no earlier chat
+    if not notes or turn_opened_a_document(turn):
+        return text
+    kept: list[str] = []
+    start = 0
+    for m in NAMED_CITE_RE.finditer(text):
+        named = _parse_cite(m.group(1) or m.group(2) or "", index, labelled=True).name
+        # What follows a file's own name (", clause 3.2") is a place in it.
+        named = next((named[:at.start()] for at in re.finditer("[,;]", named)
+                      if _EXT_RE.search(named[:at.start()])), named)
+        if named and _spaced(named) in notes and not any(_names_match(name, named) for name in index.known_names()):
+            kept += [text[start:m.start()], _MARK]
+            start = m.end()
+    return "".join(kept) + text[start:]
+
+
 def check_text(
     text: str,
     *,
@@ -1590,6 +1688,7 @@ def check_text(
         index = index or build_index(turn, sources)
         trailing = text[len(text.rstrip()):]
         out = _NO_PAGE_MARKER_RE.sub("", text)
+        out = _drop_marks_only_notes_hold(out, turn, index)
         out = _rewrite_source_mentions(out, index)
         out = _rewrite_brackets(out, index)
         out = _rewrite_inline(out, index)

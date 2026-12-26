@@ -854,7 +854,10 @@ async def _run_tool_call(
     _spec = _tool_registry.get(name)
     from app.agents import driver as _driver
 
-    _not_offered = _tool_registry.driver_refusal(name) if _driver.enabled() else ""
+    # A tool whose block is switched off runs on no path; what the driver
+    # path does not offer is refused on a driven turn.
+    _not_offered = (_tool_registry.driver_refusal(name) if _driver.enabled()
+                    else _tool_registry.unavailable_refusal(name))
     if _not_offered:
         # A driven turn, or a turn it started (delegate_to_agent runs its
         # sub-agent on this path): the tool's own declaration refuses it here

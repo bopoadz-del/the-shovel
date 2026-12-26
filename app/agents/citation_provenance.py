@@ -307,6 +307,9 @@ class Evidence:
     """Every record for one turn, and the questions the gate asks of them."""
 
     records: list[EvidenceRecord] = field(default_factory=list)
+    #: What the turn read of the user's own earlier chats (``_said_records``).
+    #: Not evidence: no question below is asked of it.
+    said: list[EvidenceRecord] = field(default_factory=list)
 
     def any_corpus_read(self) -> bool:
         return any(r.reads_corpus for r in self.records)
@@ -470,6 +473,17 @@ def _told_note_records(content: Any) -> list[EvidenceRecord]:
                            source_class="user_note")]
 
 
+def _said_records(messages: Iterable[dict[str, Any]] | None) -> list[EvidenceRecord]:
+    """What the turn read of the user's own earlier chats: the result of each
+    private tool, whole. Kept apart from the records: nothing that reads the
+    turn's evidence finds it there, so it backs no figure, citation or given."""
+    from app.agents.core import tool_registry
+
+    return [EvidenceRecord(kind="said", text=str(m.get("content") or ""), tool=m.get("name"), source_class="said")
+            for m in messages or []
+            if isinstance(m, dict) and m.get("role") == "tool" and tool_registry.is_private(m.get("name"))]
+
+
 def _is_notes(name: Any) -> bool:
     from app.agents.core.tool_registry import is_notes
 
@@ -591,9 +605,16 @@ def build_evidence(
 ) -> Evidence:
     """The turn's evidence objects. This is what a citation is rendered from.
     ``tool_passages``: also count passages returned by retrieval tools."""
+    from app.agents import answer_exit
+
     messages = list(messages or [])
     extra = _tool_passage_records(messages) if tool_passages else []
-    return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages))
+    said = _said_records(messages)
+    if said and answer_exit.turn_opened_a_document(
+            answer_exit.Turn(tool_messages=[m for m in messages if isinstance(m, dict)])):
+        said = []  # the figures of such a turn are read as if no earlier chat had been
+    return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages),
+                    said=said)
 
 
 # A removal leaves a hole. Marking it lets the tidy pass clean up exactly the
@@ -1652,7 +1673,7 @@ def _input_unit(calculation: str, name: str) -> str:
 
 
 def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any],
-                stamped: dict[str, str] | None = None) -> list[dict[str, Any]]:
+                stamped: dict[str, str] | None = None, said: list[Any] | None = None) -> list[dict[str, Any]]:
     """S-12a: each calculator input as {name, value, unit, source}. The unit is
     the declared registry Param. The source is, in order: the origin STAMPED at
     compose time (project_data / user_text / document:<chunk_id>); else
@@ -1660,7 +1681,13 @@ def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any
     one document of the turn holds it, and only one; else the model's own
     working or its assumption, when that gave it; else "unresolved". An
     unstamped operand is never guessed as "derived" -- that would invent a fact
-    (ruling A). ``texts`` are the turn's own texts (``figure_sources``)."""
+    (ruling A). ``texts`` are the turn's own texts (``figure_sources``).
+
+    ``said`` is what the turn read of the user's earlier chats
+    (``figure_sources.said_before``), tried last: an input found only in an
+    earlier answer stays "unresolved" and gains ``said_in`` {chat, on}, so an
+    old figure passed straight to the calculator is named and dated under the
+    result; one found in the user's own earlier words is the user's, dated."""
     from app.agents import figure_sources
 
     stamped = stamped or {}
@@ -1676,7 +1703,13 @@ def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any
             continue
         unit = _input_unit(calculation, name)
         source = stamped.get(name) or figure_sources.source_of_input(value, unit, texts)
-        rows.append({"name": name, "value": value, "unit": unit, "source": source or "unresolved"})
+        row = {"name": name, "value": value, "unit": unit, "source": source or "unresolved"}
+        if not source and said:
+            marks = figure_sources.said_of_input(value, unit, said)
+            if marks:
+                row["said_in"] = marks["said_in"]
+                row["source"] = "user_text" if marks.get("source") else "unresolved"
+        rows.append(row)
     return rows
 
 
@@ -1752,7 +1785,7 @@ def _finite_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _credit_entry(credit: _CalculatorCredit, texts: list[Any]) -> dict[str, Any]:
+def _credit_entry(credit: _CalculatorCredit, texts: list[Any], said: list[Any] | None = None) -> dict[str, Any]:
     """The panel entry of a calculator run: its formula, its inputs each with
     its own source, and the badge of the method it used. The weakest source
     among its inputs is its own."""
@@ -1761,7 +1794,7 @@ def _credit_entry(credit: _CalculatorCredit, texts: list[Any]) -> dict[str, Any]
 
     entry: dict[str, Any] = {
         "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
-        "inputs": _input_rows(credit.calculation, credit.inputs, texts, credit.input_sources)}
+        "inputs": _input_rows(credit.calculation, credit.inputs, texts, credit.input_sources, said)}
     given_by = {row["source"] for row in entry["inputs"]}
     entry["source"] = next((s for s in (ASSUMPTION, pt.SOURCE_OWN) if s in given_by), entry["source"])
     # Thread the envelope_provenance badge + the default lines onto the
@@ -1801,7 +1834,7 @@ def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, A
     return figure_sources.Turn(
         held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet, own)),
         "\n".join(str(g.get("source") or "") for g in (sheet or {}).get("givens") or [] if isinstance(g, dict)),
-        handed=rag_sys_msg is not None)
+        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev))
 
 
 def _rested(ev: Any, sheet: dict[str, Any] | None, own: Any) -> Callable[[str], str]:

@@ -1065,3 +1065,44 @@ def test_spoofed_identity_headers_change_nothing(client, world):
     _assert_denied(foreign, label="spoofed header project get")
     gov = client.get("/v1/governance", headers=spoof)
     assert gov.status_code in (401, 403, 404)
+
+
+@pytest.mark.parametrize("asker, asked", [("a", "b"), ("b", "a")])
+def test_the_earlier_chats_tools_give_a_user_nothing_of_another_users(client, world, monkeypatch, asker, asked):
+    """Through the tools' own door, on the other's project and on the asker's:
+    no find, no read by id, no title, whichever user asks."""
+    import asyncio
+
+    from app.agents.base import earlier_chats as chat_tools
+    from app.agents.core.tool_registry import ToolCall
+    from app.core import agent_memory, earlier_chats
+    from app.core.privileges import set_caller_user
+
+    monkeypatch.setenv(earlier_chats.FEATURE.switch, "true")
+    projects = {k: world[f"{k}_pid"] for k in ("a", "b")}
+    canary = {"a": CANARY_A, "b": CANARY_B}
+    chats = {}
+    for k in ("a", "b"):
+        chats[k] = f"ws-{projects[k]}-{uuid.uuid4().int % 10**12}"
+        agent_memory.get_or_create_conversation(
+            chats[k], "project-assistant", project_id=projects[k], owner_id=world[k]["id"])
+        agent_memory.append_message(chats[k], "user", f"the rate is {canary[k]}")
+
+    def ask(handler, name, args, pid):
+        return json.dumps(asyncio.run(handler(ToolCall(
+            agent=None, name=name, args=args, project_id=pid, conversation_id=None))))
+
+    set_caller_user(world[asker]["id"])
+    try:
+        for pid in projects.values():
+            for query in (canary[asked], "rate", ""):
+                got = ask(chat_tools.handle_search_earlier_chats, "search_earlier_chats", {"query": query}, pid)
+                assert canary[asked] not in got and chats[asked] not in got
+            got = json.loads(ask(chat_tools.handle_read_earlier_chat, "read_earlier_chat",
+                                 {"chat": chats[asked]}, pid))
+            assert got["ok"] is False and got["result"]["messages"] == [] and "title" not in got["result"]
+            assert chats[asked] not in earlier_chats.recent_block(pid, world[asker]["id"], None)
+        own = ask(chat_tools.handle_search_earlier_chats, "search_earlier_chats", {"query": "rate"}, projects[asker])
+        assert canary[asker] in own  # the asker's own chat is there, so the search is not simply empty
+    finally:
+        set_caller_user(None)

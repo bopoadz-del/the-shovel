@@ -4,6 +4,8 @@
 // dropped. Titles shown in the list collapse whitespace; an empty stored
 // title displays as "New chat".
 
+import { DELETE_ALSO, EARLIER_CHATS, isOn } from './blocks.js'
+
 export function legacyConversationId(projectId) {
   if (!projectId) return null
   return `ws-${projectId}`
@@ -105,6 +107,9 @@ export function afterSessionDeleted(rows, deletedId, activeId) {
   }
 }
 
-export function deleteSessionQuestion(title) {
-  return `Delete the session "${sessionListTitle(title)}"? Its messages are removed and this cannot be undone.`
+/** ``blocksOn``: the blocks the server lists as on (chat/blocks.js). While
+ *  the assistant can read earlier chats, the question says what else ends. */
+export function deleteSessionQuestion(title, blocksOn = []) {
+  const asked = `Delete the session "${sessionListTitle(title)}"? Its messages are removed and this cannot be undone.`
+  return isOn(blocksOn, EARLIER_CHATS) ? `${asked} ${DELETE_ALSO}` : asked
 }

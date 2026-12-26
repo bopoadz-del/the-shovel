@@ -17,7 +17,7 @@ from app.agents.core.computed_answer import has_words, turn_complete
 from app.agents.core import tool_registry
 from app.agents.core.tool_registry import is_notes
 from app.agents.driver import catalogue, context, llm, render, routes, sheet, sources, tools, trace_record, trace_store
-from app.core import turn_progress
+from app.core import earlier_chats, turn_progress
 from app.core.llm_memory import nested_deeper_than
 from app.core.offload import off_loop
 
@@ -513,6 +513,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: newest write or step. A turn has one sheet, never a copy for every step.
     sheet_held: Dict[str, Any] = {}
     exports: List[Dict[str, Any]] = []
+    from app.agents import answer_exit
+
+    answer_exit.note_every_call()  # each one below, run or refused
     yield {"type": "start", "mode": "driver", "agent": agent.name}
     yield turn_progress.event("writing")
     answer_done = False
@@ -1164,7 +1167,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             entries_looked_up=trace_record.looked_up(trace), sheet=work,
             system=str(msgs[0].get("content") or ""),
             tools_offered=list(offered_specs.values()), messages=msgs[1:],
-            target_calls=turn_calls)
+            target_calls=turn_calls,
+            # What a private tool was asked and returned, and the list of the
+            # user's recent chats, are not kept in any form of the record.
+            private_tools=[c["tool"] for c in turn_calls if tool_registry.is_private(c["tool"])],
+            private_messages=[m["content"] for m in msgs[1:] if m.get("role") == "system"
+                              and earlier_chats.is_recent_block(m.get("content"))])
         # The system message is kept once, under its hash; the record carries
         # only the reference (record["full"]["system"]).
         await off_loop(trace_store.put_system, record["full"]["system"],
