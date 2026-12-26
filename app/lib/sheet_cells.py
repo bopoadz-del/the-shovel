@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import defaultdict
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 from app.agents.answer_row_totals import _format_like, _number
+from app.agents.citation_provenance import _figure_mentions
 from app.agents.runtime import _CG_MAGNITUDE
 from app.core import currencies
 from app.lib.boq_units import is_unit
@@ -115,41 +115,82 @@ def cell_name(row: int, column: int) -> str:
     return f"{get_column_letter(column)}{row}"
 
 
-#: One answer: the figures it was stored with, and every cell it was written
-#: to with the figures printed there, both in the answer's own order.
-Part = Tuple[List[Dict[str, Any]], List[Tuple[str, str, List[str]]]]
+#: A cell as the workbook is laid out from the answers' text: tab, name, words.
+Cell = Tuple[str, str, str]
+#: A stored figure with the tab and the name of its cell, both empty when not known.
+Placed = Tuple[Dict[str, Any], str, str]
+_TAGS = range(0xF0000, 0xFFFFE)  # characters no text uses: one stands for one figure
+_TAG = re.compile(f"[{chr(_TAGS[0])}-{chr(_TAGS[-1])}]")
 
 
-def _cells_of(part: Part, source_of: Any) -> Iterator[Tuple[Dict[str, Any], str, str]]:
-    """Each stored figure with the cell it is in. One written several times is
-    told apart by order, which holds only while it is stored as often as it is
-    printed. Otherwise the words around one of them did not come along, and
-    which one is not known: a cell is then named only when every one of them
-    has the same source, and left empty when they differ."""
-    figures, places = part
-    at: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
-    for tab, cell, printed in places:
-        for figure in printed:
-            at[figure].append((tab, cell))
-    stored: Dict[str, List[Any]] = defaultdict(list)
-    for entry in figures:
-        stored[str(entry.get("figure") or "")].append(source_of(entry))
-    known = {f: len(at[f]) == len(said) or all(s == said[0] for s in said) for f, said in stored.items()}
-    for entry in figures:
-        figure = str(entry.get("figure") or "")
-        where = at[figure] if known[figure] else []
-        tab, cell = (where.pop(0) if len(where) > 1 else where[0]) if where else ("", "")
-        yield entry, tab, cell
+def place(answers: List[str], records: List[List[Dict[str, Any]]],
+          lay_out: Callable[[List[str]], List[Cell]]) -> List[Placed]:
+    """Every figure the ``answers`` were stored with and the cell it is in.
+
+    Nothing is matched by what a cell says. Each figure is tagged where it
+    stands in its answer, the tagged answers are laid out by the same steps as
+    the workbook, and the cell a tag ends in is that figure's cell. A tag that
+    changes what is laid out is taken out again, and its figure has no cell."""
+    tags: Dict[str, Tuple[int, int, str]] = {}  # the answer, the place in its record, the figure
+    at: List[Tuple[int, int, str]] = []
+    plain = lay_out(answers)
+    readable = not any(_TAG.search(a) for a in answers)
+    for n, (answer, record) in enumerate(zip(answers, records)):
+        for end, k, figure in _in_text(answer, record) if readable else ():
+            if len(at) == len(_TAGS):
+                break
+            at.append((n, end, chr(_TAGS[len(at)])))
+            tags[at[-1][2]] = (n, k, figure)
+
+    def laid(which: List[Tuple[int, int, str]]) -> List[Cell]:
+        out = list(answers)
+        for n, end, tag in reversed(which):
+            out[n] = out[n][:end] + tag + out[n][end:]
+        return lay_out(out)
+
+    def harmless(which: List[Tuple[int, int, str]]) -> List[Tuple[int, int, str]]:
+        if not which or [(t, c, _TAG.sub("", w)) for t, c, w in laid(which)] == plain:
+            return which
+        if len(which) == 1:
+            return []
+        half = len(which) // 2
+        both = harmless(which[:half]) + harmless(which[half:])
+        return both if [(t, c, _TAG.sub("", w)) for t, c, w in laid(both)] == plain else []
+
+    where: Dict[Tuple[int, int], Tuple[str, str]] = {}
+    for tab, cell, words in laid(harmless(at)):
+        shown = {m.group(0).strip() for m, _ in _figure_mentions(_TAG.sub("", words))}
+        for tag in filter(tags.get, _TAG.findall(words)):
+            n, k, figure = tags[tag]
+            if figure in shown:
+                where[n, k] = (tab, cell)
+    return [(entry, *where.get((n, k), ("", ""))) for n, record in enumerate(records) for k, entry in enumerate(record)]
 
 
-def add_sources(wb: Any, parts: List[Part], source_of: Any, cited: List[str]) -> None:
+def _in_text(answer: str, record: List[Dict[str, Any]]) -> Iterator[Tuple[int, int, str]]:
+    """Each figure of the record: where it ends in ``answer``, its place in the
+    record and its words. The record has one entry for every figure of the text
+    it was made from, in order. Words may have been added after that text
+    since: a figure they repeat is not placed, and none is when the record does
+    not fit the text."""
+    found = [(m.start() + len(m.group(0).rstrip()), m.group(0).strip()) for m, _ in _figure_mentions(answer)]
+    said = [str(entry.get("figure") or "") for entry in record]
+    if [figure for _end, figure in found[:len(said)]] != said:
+        return
+    added = {figure for _end, figure in found[len(said):]}
+    for k, (end, figure) in enumerate(found[:len(said)]):
+        if figure not in added:
+            yield end, k, figure
+
+
+def add_sources(wb: Any, placed: List[Placed], source_of: Any, cited: List[str]) -> None:
     """The last tab: one row for each figure the answers were stored with, in
     their order, and under them the documents the answer cited."""
     ws = wb.create_sheet(SOURCES_TAB)
     for c, head in enumerate(("Tab", "Cell", "Figure", "Source", "Page"), start=1):
         ws.cell(row=1, column=c, value=head).font = Font(bold=True)
     r = 1
-    for entry, tab, cell in (found for part in parts for found in _cells_of(part, source_of)):
+    for entry, tab, cell in placed:
         source, page = source_of(entry)
         r += 1
         for c, value in enumerate((tab, cell, str(entry.get("figure") or ""), source, page), start=1):

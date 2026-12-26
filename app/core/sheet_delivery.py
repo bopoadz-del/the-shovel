@@ -8,10 +8,12 @@ stored answer, never from a copy kept here.
 from __future__ import annotations
 
 import io
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+import logging
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core import agent_memory, confirm, deliveries, drive_auth, file_crypto, google_sheets
 from app.core.deliveries import Outcome
@@ -19,6 +21,8 @@ from app.core.offload import off_loop
 
 if TYPE_CHECKING:
     from app.lib import sheet_cells
+
+_LOG = logging.getLogger(__name__)
 
 KIND = google_sheets.FEATURE.name
 _HERE = "Write this to Google Sheets"
@@ -42,9 +46,13 @@ def name_account(user_id: str) -> int:
     account, allowed = _connected(user_id)
     if not allowed:
         return 0
-    return sum(
-        confirm.restate(row, {**row["payload"], "account": account}, {**row["card"], "account": account})
-        for row in confirm.waiting(user_id, KIND) if not row["payload"]["account"])
+    try:
+        return sum(
+            confirm.restate(row, {**row["payload"], "account": account}, {**row["card"], "account": account})
+            for row in confirm.waiting(user_id, KIND) if not row["payload"]["account"])
+    except SQLAlchemyError:  # the connection stands; a card left without an account is refused at the press
+        _LOG.warning("the waiting sheet cards of user %s do not name the account yet", user_id, exc_info=True)
+        return 0
 
 
 def _allowed(project_id: str, conversation_id: Optional[str], message_id: Optional[str],
@@ -65,7 +73,8 @@ def _check(payload: Dict[str, Any], auth: Dict[str, Any]) -> None:
     if not allowed:
         raise HTTPException(409, "Connect Google and allow the Shovel to make sheets first.")
     if account != payload["account"]:
-        raise HTTPException(409, "Another Google account is connected now. Prepare it again.")
+        raise HTTPException(409, "Another Google account is connected now. Prepare it again." if payload["account"]
+                            else "Google was connected after this card was made. Prepare it again.")
 
 
 def _measure(data: bytes) -> Dict[str, Any]:
@@ -152,17 +161,16 @@ async def _remake(delivery: Dict[str, Any], auth: Dict[str, Any]) -> Tuple[str, 
     return name.removesuffix(".xlsx"), data
 
 
-def for_sheet(data: bytes, parts: List[sheet_cells.Part], cited: List[str]) -> Tuple[bytes, int]:
-    """An answer's workbook with its figures as numbers and their sources on
-    a last tab, and how many cells that hold a digit stayed text."""
+def for_sheet(data: bytes, placed: List[sheet_cells.Placed], tables: Set[str], cited: List[str]) -> Tuple[bytes, int]:
+    """An answer's workbook with the figures of its ``tables`` as numbers and
+    the sources of all of them on a last tab, and how many cells that hold a digit stayed text."""
     from openpyxl import load_workbook
 
     from app.lib import sheet_cells
 
     wb = load_workbook(io.BytesIO(data))
-    tables = {tab for _figures, places in parts for tab, _cell, _printed in places} - {MESSAGE_TAB}
     stayed = sum(sheet_cells.set_numbers(wb[tab]) for tab in sorted(tables))
-    sheet_cells.add_sources(wb, parts, source_of, cited)
+    sheet_cells.add_sources(wb, placed, source_of, cited)
     for ws in wb.worksheets:
         sheet_cells.set_direction(ws)
     out = io.BytesIO()

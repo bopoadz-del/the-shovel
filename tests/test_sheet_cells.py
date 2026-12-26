@@ -67,50 +67,60 @@ def test_a_tab_opens_the_way_its_letters_run(words, right):
     assert bool(ws.sheet_view.rightToLeft) is right
 
 
-@pytest.mark.parametrize("figures,places,want", [
-    # one figure printed twice and stored twice: each its own cell, in order
-    (["5 m", "5 m"], [("Table 1", "A2", ["5 m"]), ("Table 1", "B3", ["5 m"])], [("Table 1", "A2"), ("Table 1", "B3")]),
-    # stored more often than printed, all of one source: the last cell is named again
-    (["7 m", "7 m"], [("Message", "A4", ["7 m"])], [("Message", "A4"), ("Message", "A4")]),
-    # stored and not printed in the text: no cell is made up
-    (["9 m", "7 m"], [("Message", "A4", ["7 m"])], [("", ""), ("Message", "A4")])])
-def test_each_stored_figure_names_the_cell_it_is_in(figures, places, want):
-    wb = Workbook()
-    sheet_cells.add_sources(wb, [([{"figure": f} for f in figures], places)], lambda e: ("s " + e["figure"], ""), [])
-    ws = wb[sheet_cells.SOURCES_TAB]
-    rows = [tuple(v or "" for v in r) for r in ws.iter_rows(min_row=2, max_col=4, values_only=True)]
-    assert rows == [(*w, f, "s " + f) for w, f in zip(want, figures)]
+def _lay_out(answers):
+    """A plain layout: each line a cell, an answer to a tab, bold marks and any
+    line that begins with "Source:" taken out."""
+    return [(f"T{n}", f"A{r}", line.replace("*", "")) for n, a in enumerate(answers)
+            for r, line in enumerate((x for x in a.split("\n") if not x.startswith("Source:")), start=1)]
 
 
-@pytest.mark.parametrize("said,cells,want", [
-    # stored three times and printed twice, by two sources: which is which is not known
-    ("ABB", ["A4", "A5"], ["", "", ""]), ("AB", ["A4"], ["", ""]),
-    # printed more often than stored
-    ("AB", ["A4", "A5", "A6"], ["", ""]),
-    # as often as printed, or all of one source: known
-    ("AB", ["A4", "A5"], ["A4", "A5"]), ("AAA", ["A4", "A5"], ["A4", "A5", "A5"]), ("A", ["A4", "A5"], ["A4"])])
-def test_a_cell_is_left_empty_when_its_source_is_not_surely_known(said, cells, want):
-    wb = Workbook()
-    figures = [{"figure": "3 m", "by": s} for s in said]
-    sheet_cells.add_sources(wb, [(figures, [("Message", c, ["3 m"]) for c in cells])], lambda e: (e["by"], ""), [])
-    rows = list(wb[sheet_cells.SOURCES_TAB].iter_rows(min_row=2, max_col=4, values_only=True))
-    assert [(r[1] or "", r[3]) for r in rows] == list(zip(want, said))
+def _placed(answers, records, lay_out=_lay_out):
+    got = sheet_cells.place(answers, [[{"figure": f} for f in r] for r in records], lay_out)
+    assert [e["figure"] for e, *_ in got] == [f for r in records for f in r]
+    return [f"{tab}{cell}" for _e, tab, cell in got]
 
 
-def test_two_answers_in_one_workbook_do_not_take_each_others_cells():
-    wb = Workbook()
-    parts = [([], [("Message", "A5", ["3 m"])]), ([{"figure": "3 m"}], [("Message", "A7", ["3 m"])])]
-    for order in (parts, parts[::-1]):
-        sheet_cells.add_sources(wb, order, lambda _e: ("s", ""), [])
-        ws = wb[sheet_cells.SOURCES_TAB]
-        assert [c.value for c in ws[2]][:3] == ["Message", "A7", "3 m"] and ws.max_row == 2
-        wb.remove(ws)
+@pytest.mark.parametrize("answer,record,want", [
+    # each its own cell, also twice in one line
+    ("5 m deep\n5 m wide", ["5 m", "5 m"], ["T0A1", "T0A2"]), ("5 m by 5 m", ["5 m", "5 m"], ["T0A1", "T0A1"]),
+    # written apart, so not recorded: its cell is nobody's, and the other keeps its own
+    ("**5** m high\n5 m wide", ["5 m"], ["T0A2"]), ("عرض 5 m\nارتفاع **5** m", ["5 m"], ["T0A1"]),
+    # a line that is not laid out takes its figure with it and no one else's
+    ("Source: the 5 m wall.pdf\n5 m wide\n5 m deep", ["5 m", "5 m", "5 m"], ["", "T0A1", "T0A2"]),
+    # words added since: only a figure they repeat is not known
+    ("5 m\n7 m\n5 m added", ["5 m", "7 m"], ["", "T0A2"]), ("5 m\n9 m added", ["5 m"], ["T0A1"]),
+    # a record that is not of this text
+    ("5 m\n7 m", ["7 m", "5 m"], ["", ""]), ("5 m", ["5 m", "7 m"], ["", ""]), ("no figure", ["5 m"], [""])])
+def test_each_stored_figure_names_the_cell_it_is_in(answer, record, want):
+    assert _placed([answer], [record]) == want
+
+
+@pytest.mark.parametrize("records,want", [
+    ([[], ["3 m"]], ["T1A1"]), ([["3 m"], []], ["T0A1"]), ([["3 m"], ["3 m"]], ["T0A1", "T1A1"])])
+def test_two_answers_in_one_workbook_do_not_take_each_others_cells(records, want):
+    assert _placed(["3 m", "3 m"], records) == want
+
+
+@pytest.mark.parametrize("word", ["7 m", "3 m"])
+def test_a_tag_that_would_change_the_layout_is_left_out(word):
+    """A step that reads the words: a line that ends in ``word`` is dropped."""
+    def lay_out(answers):
+        return [c for c in _lay_out(answers) if not c[2].endswith(word)]
+
+    answer = "3 m\n7 m\n5 m\n9 m"
+    want = {f: f"T0A{n}" for n, f in enumerate(["3 m", "7 m", "5 m", "9 m"], start=1)} | {word: ""}
+    assert _placed([answer], [list(want)], lay_out) == list(want.values())
+
+
+@pytest.mark.parametrize("answer", ["5 m " + chr(0xF0000), chr(0xF0001) + " 5 m"])
+def test_a_text_that_holds_a_tag_character_of_its_own_names_no_cell(answer):
+    assert _placed([answer], [["5 m"]]) == [""]
 
 
 @pytest.mark.parametrize("cited", [["=HYPERLINK(1)", "Notes.pdf"], ["+1"]])
 def test_a_document_name_is_never_a_formula(cited):
     wb = Workbook()
-    sheet_cells.add_sources(wb, [([{"figure": "=2"}], [])], lambda _e: ("=3", "=4"), cited)
+    sheet_cells.add_sources(wb, [({"figure": "=2"}, "", "")], lambda _e: ("=3", "=4"), cited)
     ws = wb[sheet_cells.SOURCES_TAB]
     assert all(c.data_type != "f" for r in ws.iter_rows() for c in r)
     assert [c.value for c in ws["A"][-len(cited):]] == cited

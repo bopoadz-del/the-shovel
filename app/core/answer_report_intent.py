@@ -295,7 +295,8 @@ def collect_answer_pairs(
 
     Labels are ``A1``… in conversation order (then sliced to ``start``–``end``).
     The current H1 export ask and a prior 'report is ready' confirmation
-    are not answers.
+    are not answers. A stored answer keeps its ``message_id``: two answers may
+    say the same words from different sources.
     """
     pairs: list[dict[str, str]] = []
     pending_q = ""
@@ -315,7 +316,7 @@ def collect_answer_pairs(
         if _REPORT_READY_RE.search(content):
             pending_q = ""
             continue
-        pairs.append({"question": pending_q, "answer": content})
+        pairs.append({"question": pending_q, "answer": content, **({"message_id": raw["id"]} if raw.get("id") else {})})
         pending_q = ""
 
     origin = start or 1
@@ -330,7 +331,6 @@ def collect_answer_pairs(
     for i, pair in enumerate(pairs):
         labelled.append({
             "label": f"A{origin + i}",
-            "question": pair["question"],
-            "answer": pair["answer"],
+            **pair,
         })
     return labelled

@@ -169,14 +169,14 @@ def test_a_card_can_be_taken_away_unless_it_is_being_done(step, state, beat, gon
     assert _empty(row, step.user) is gone
 
 
-def test_a_restated_card_is_pressed_only_as_it_is_now(step):
-    for payload, card in PAYLOADS:
-        row = step.propose({"n": 0}, {"title": "before"})
-        assert confirm.restate(row, payload, card) and not confirm.restate(row, {"n": 9}, {"title": "late"})
-        now = confirm.get(row["id"], step.user)
-        assert (now["payload"], now["card"], now["version"]) == (payload, card, confirm.version_of(payload, card))
-        assert now["version"] != row["version"] and confirm.cancel(row["id"], step.user)
-        assert not confirm.restate(now, {"n": 9}, {"title": "over"})
+@pytest.mark.parametrize("payload,card", PAYLOADS)
+def test_a_restated_card_is_pressed_only_as_it_is_now(step, payload, card):
+    row = step.propose({"n": 0}, {"title": "before"})
+    assert confirm.restate(row, payload, card) and not confirm.restate(row, {"n": 9}, {"title": "late"})
+    now = confirm.get(row["id"], step.user)
+    assert (now["payload"], now["card"], now["version"]) == (payload, card, confirm.version_of(payload, card))
+    assert now["version"] != row["version"] and confirm.cancel(row["id"], step.user)
+    assert not confirm.restate(now, {"n": 9}, {"title": "over"})
 
 
 @pytest.mark.parametrize("project,left", [("p", 0), ("q", 1)])

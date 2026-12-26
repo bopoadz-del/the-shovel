@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import update
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.core import (
     agent_memory, byte_store, cleanup, confirm, deliveries, drive_auth, google_sheets, jwt_auth, users,
@@ -32,8 +33,8 @@ ANSWERS = [
      "| 0012 | 1,310 m | SAR 9,000 |\n| 0013 | 64 m | SAR 85.75 |",
      [{"figure": "2.4 m", "source": "user_input"},
       {"figure": "1,310 m", "source": None, "said_in": {"chat": "c", "on": "2026-10-02"}},
-      {"figure": "64 m", "source": "own_working", "traces_to": "own working"},
-      {"figure": "SAR 9,000", "source": "general_knowledge"}, {"figure": "SAR 85.75", "source": None}],
+      {"figure": "SAR 9,000", "source": "general_knowledge"},
+      {"figure": "64 m", "source": "own_working", "traces_to": "own working"}, {"figure": "SAR 85.75", "source": None}],
      [1310, 64], [9000, 85.75]),
 ]
 
@@ -201,8 +202,8 @@ def test_an_answer_becomes_one_sheet_when_its_card_is_pressed(client, google, tm
 
 @pytest.mark.parametrize("which,sources", [
     (0, ["Trench Notes.pdf", "Calculation: cost of works", "No source"]),
-    (1, ["Your own words", "Said in your earlier chat of 2026-10-02. No source.", "Own working: own working",
-         "General knowledge", "No source"])])
+    (1, ["Your own words", "Said in your earlier chat of 2026-10-02. No source.", "General knowledge",
+         "Own working: own working", "No source"])])
 def test_the_sources_tab_says_where_each_figure_came_from(client, google, which, sources):
     answer, figures, *_ = ANSWERS[which]
     me = Person(client)
@@ -233,6 +234,14 @@ def test_the_excel_download_is_what_it_was(client, google, monkeypatch, answer, 
     assert me.prepare(message, scope=scope).status_code == 404  # off: there is no such destination
 
 
+@pytest.mark.parametrize("answer,figures", [a[:2] for a in ANSWERS])
+def test_the_samples_are_recorded_as_the_platform_records_them(answer, figures):
+    from app.agents.citation_provenance import figure_provenance
+
+    _text, entries = figure_provenance(answer, None, [{"role": "user", "content": answer}])
+    assert [e["figure"] for e in entries] == [f["figure"] for f in figures]
+
+
 def _from(doc, page, *figures):
     return [{"figure": f, "source": "project_doc", "doc_name": doc, "page": page} for f in figures]
 
@@ -248,7 +257,16 @@ def _from(doc, page, *figures):
     # A figure that did not come along with the text: which is which is not known.
     ("The trench is 3 m wide.\n\nThe wall is 3 m high.\n\nThe slab is 4 m long.",
      _from("Wall.pdf", 9, "3 m") + _from("Trench.pdf", 4, "3 m", "3 m") + _from("Slab.pdf", 2, "4 m"),
-     [("", "", "Wall.pdf"), ("", "", "Trench.pdf"), ("", "", "Trench.pdf"), ("Message", "A6", "Slab.pdf")])])
+     [("", "", "Wall.pdf"), ("", "", "Trench.pdf"), ("", "", "Trench.pdf"), ("", "", "Slab.pdf")]),
+    # Number and unit written apart are no figure of the record: no other's source stands in for them.
+    ("Sizes follow, as asked.\n\n| Item | Size |\n|---|---|\n| Wall height | **1.5** m |\n| Trench width | 1.5 m |",
+     _from("Trench.pdf", 4, "1.5 m"), [("Table 1", "B3", "Trench.pdf")]),
+    ("The wall is `3` m high.\n\nThe trench is 3 m wide.", _from("Trench.pdf", 4, "3 m"),
+     [("Message", "A5", "Trench.pdf")]),
+    # A list keeps its numbers, and a line that only names a source is not written.
+    ("1. The wall is 3 m high.\n2. The trench is 3 m wide.\n\nSource: Wall 3 m high.pdf",
+     _from("Wall.pdf", 9, "3 m") + _from("Trench.pdf", 4, "3 m") + _from("Wall.pdf", 9, "3 m"),
+     [("Message", "A4", "Wall.pdf"), ("Message", "A5", "Trench.pdf"), ("", "", "Wall.pdf")])])
 def test_a_cell_is_never_given_another_cells_source(client, google, answer, figures, want):
     me = Person(client)
     me.press(me.prepare(me.answered(answer, figures)).json())
@@ -269,6 +287,18 @@ def test_answers_written_together_keep_their_own_sources(client, google, first_r
     assert [r[3] for r in rows] == ["Trench.pdf"] * first_recorded + ["Wall.pdf"]
     for tab, cell, _figure, source in rows:
         assert source.removesuffix(".pdf").lower() in wb[tab][cell].value
+
+
+@pytest.mark.parametrize("words", ["It is 3 m wide.", "عرضه 3 m."])
+def test_two_answers_of_the_same_words_keep_their_own_sources(client, google, words):
+    me = Person(client)
+    me.answered(words, _from("Trench.pdf", 4, "3 m"))
+    me.answered(words, _from("Wall.pdf", 9, "3 m"))
+    me.press(me.prepare(scope="answers").json())
+    (made,) = google.files.values()
+    rows = load_workbook(io.BytesIO(made["data"]))["Sources"].iter_rows(min_row=2, max_col=4, values_only=True)
+    first, second = [r for r in rows if r[2]]
+    assert (first[3], second[3]) == ("Trench.pdf", "Wall.pdf") and first[1] != second[1]
 
 
 # -- what Google may answer ---------------------------------------------------
@@ -437,6 +467,23 @@ def test_a_card_made_before_google_was_connected_names_the_account_before_it_is_
     assert me.press(named).json()["state"] == "done" and len(google.files) == 1
     with SessionLocal() as s:
         assert s.query(Delivery).filter_by(user_id=me.id).one().target == account
+
+
+@pytest.mark.parametrize("fault", [OperationalError("busy", {}, Exception()), InterfaceError("gone", {}, Exception())])
+def test_a_card_that_could_not_be_named_leaves_the_connection_and_is_refused_plainly(
+        client, google, consent, monkeypatch, fault):
+    me = Person(client)
+    drive_auth.clear_token(me.id)
+    card = me.prepare(me.answered(ANSWERS[0][0])).json()
+
+    def fails(*_a):
+        raise fault
+
+    monkeypatch.setattr(confirm, "restate", fails)
+    _asked, where = _go(me, consent, f"{drive_auth.READ} {drive_auth.FILE}", "one@example.com")
+    assert "drive=connected" in where and me.call("GET", "/v1/drive/status").json()["can_write_sheets"] is True
+    reply = me.press(card)
+    assert reply.status_code == 409 and "connected after this card" in reply.json()["detail"] and google.asked == []
 
 
 @pytest.mark.parametrize("email", ["", None])
