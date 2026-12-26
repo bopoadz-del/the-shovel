@@ -205,3 +205,24 @@ def test_every_shipped_formula_is_taken():
     with open(kb._KB_PATH, encoding="utf-8") as f:
         shipped = json.load(f)["entries"]
     assert not [e["id"] for e in shipped if kb._entry_refusal(e)]
+
+
+@pytest.mark.parametrize("value", [{1, 2}, 3 + 4j])
+def test_the_sandbox_refuses_values_it_cannot_hand_over(value):
+    from app.core.sandbox_process import run_in_process
+
+    out = run_in_process("result = 1", {"a": value}, 5)
+    assert (out["success"], out["error_type"]) == (False, "TypeError")
+    assert "plain data" in out["error"]
+
+
+@pytest.mark.parametrize("wait_s", [0.05, 0.1])
+def test_a_run_that_gets_no_turn_in_its_wait_is_refused_as_busy(wait_s):
+    from app.core import sandbox_process
+
+    assert sandbox_process._slots.acquire(timeout=60)
+    try:
+        out = sandbox_process.run_in_process("result = 1", {}, 5, wait_s=wait_s)
+    finally:
+        sandbox_process._slots.release()
+    assert (out["success"], out["error_type"]) == (False, "Busy")
