@@ -20,6 +20,21 @@ APP = pathlib.Path(__file__).resolve().parents[1] / "app"
 TICKS = range(12)
 
 
+# First in the file: a wait that gives nothing back would make the turns below spin for ever.
+@pytest.mark.parametrize("value, seconds", [(7, 5), ("text", 0.5)])
+def test_a_bounded_wait_gives_the_result_or_says_time_is_up(value, seconds):
+    async def later():
+        await asyncio.sleep(0)
+        return value
+
+    async def never():
+        await asyncio.Future()
+
+    assert asyncio.run(within(later(), seconds)) == value
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(within(never(), 0.01))
+
+
 async def _runs_on_after_a_stop(turn, let_in, waits, ticks):
     """Whether ``turn`` still runs once it was cancelled ``ticks`` turns of the
     loop after ``let_in``. ``waits`` says the turn has come to its wait."""
@@ -56,20 +71,6 @@ def test_a_bounded_wait_never_loses_a_cancel(item, seconds):
                 await within(queue.get(), seconds)
         return turn, lambda: queue.put_nowait(item), lambda: True
     assert _still_running(make) == []
-
-
-@pytest.mark.parametrize("value, seconds", [(7, 5), ("text", 0.5)])
-def test_a_bounded_wait_gives_the_result_or_says_time_is_up(value, seconds):
-    async def later():
-        await asyncio.sleep(0)
-        return value
-
-    async def never():
-        await asyncio.Future()
-
-    assert asyncio.run(within(later(), seconds)) == value
-    with pytest.raises(asyncio.TimeoutError):
-        asyncio.run(within(never(), 0.01))
 
 
 @pytest.mark.parametrize("frame", ['data: {"type": "heartbeat"}\n\n', 'data: {"type": "token", "content": "a"}\n\n'])
