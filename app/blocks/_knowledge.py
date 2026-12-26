@@ -62,8 +62,8 @@ def _line_refusal(text: Any, declared: Iterable[str]) -> Optional[str]:
     syntax tree, never run."""
     try:
         tree = ast.parse(text.strip(), mode="eval")
-    except (AttributeError, SyntaxError, ValueError, RecursionError):
-        return f"the formula {text!r} cannot be read"
+    except (AttributeError, SyntaxError, ValueError, RecursionError, MemoryError):    # the last two: nested too deep
+        return f"the formula {str(text)[:200]!r} cannot be read"
     called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     names = set(declared)
     values = names | _FORMULA_CONSTANTS
@@ -90,9 +90,14 @@ def _entry_refusal(entry: Any) -> Optional[str]:
     if not isinstance(entry, dict):
         return "it is not an object"
     variables = entry.get("variables") or {}
+    if not isinstance(variables, dict):
+        return "its variables are not an object"
     lines = [entry["expression"]] if entry.get("type") == "formula" and entry.get("expression") else []
-    for spec in variables.values() if isinstance(variables, dict) else ():
-        lines.extend((spec.get("at_most") or []) if isinstance(spec, dict) else [])
+    for name, spec in variables.items():
+        bounds = (spec.get("at_most") or []) if isinstance(spec, dict) else []
+        if not isinstance(bounds, list):
+            return f"the at_most of {name} is not a list"
+        lines.extend(bounds)
     return next(filter(None, (_line_refusal(line, variables) for line in lines)), None)
 
 

@@ -104,7 +104,7 @@ async def test_a_busy_loop_is_killed_and_nothing_is_left(code, limit):
 async def test_a_sandbox_that_did_not_run_the_code_asks_for_no_new_code(monkeypatch, kind):
     import app.blocks.formula_executor_v2 as executor
 
-    monkeypatch.setattr(executor, "run_in_process", lambda *_a: {
+    monkeypatch.setattr(executor, "run_in_process", lambda *_a, **_k: {
         "success": False, "error": "not run", "error_type": kind, "stdout": "", "result": None})
     out, writer = await _run("result = 1", max_retries=3)
     assert (out["error_type"], writer.calls) == (kind, 1)
@@ -149,6 +149,45 @@ def test_an_entry_with_an_undeclared_name_is_refused_when_the_file_is_read(tmp_p
     monkeypatch.setenv("CONSTRUCTION_KB_FILE", str(path))
     assert [e["id"] for e in kb.load_knowledge()] == ["good.sum"]
     assert bad["id"] in caplog.text
+
+
+@pytest.mark.parametrize("bad", [
+    {"variables": {"a": {"at_most": 5}}},
+    {"variables": [{"name": "a"}]},
+    {"expression": "-" * 20_000 + "a"},
+    {"expression": 7},
+    {"variables": {"a": {"at_most": ["b"]}}},
+])
+def test_a_malformed_entry_is_refused_alone(tmp_path, monkeypatch, bad):
+    path = tmp_path / "kb.json"
+    good = _entry("invented.good", "a*2", {"a": {}})
+    path.write_text(json.dumps({"entries": ["text", {**_entry("invented.bad", "a", {"a": {}}), **bad}, good]}))
+    monkeypatch.setenv("CONSTRUCTION_KB_FILE", str(path))
+    assert [entry["id"] for entry in kb.load_knowledge()] == ["invented.good"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held_s, at_once", [(1.0, 2), (0.5, 3)])
+async def test_a_run_waits_for_its_turn_past_the_tools_own_wait(monkeypatch, held_s, at_once):
+    import asyncio
+
+    from app.core import sandbox_process
+
+    monkeypatch.setattr(sandbox_process, "BUSY_WAIT_S", 0.05)
+    assert sandbox_process._slots.acquire(timeout=30)
+    threading.Timer(held_s, sandbox_process._slots.release).start()
+    outs = await asyncio.gather(*(_run(f"result = {n} + 1") for n in range(at_once)))
+    assert [out["result"] for out, _ in outs] == [n + 1 for n in range(at_once)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [{1, 2}, 3 + 4j])
+async def test_values_no_run_can_take_are_refused_before_the_model_is_asked(value):
+    block = FormulaExecutorV2Block()
+    asked = []
+    block._call_llm = lambda prompt: asked.append(prompt)
+    out = await block.process({"task": "double the invented figure", "variables": {"a": value}})
+    assert (out["status"], out["error_type"], asked) == ("error", "TypeError", [])
 
 
 @pytest.mark.parametrize("name", ["a", "b"])

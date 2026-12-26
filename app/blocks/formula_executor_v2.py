@@ -19,7 +19,7 @@ import httpx
 
 from app.core.universal_base import UniversalBlock
 from app.core.offload import off_loop_in
-from app.core.sandbox_process import run_in_process
+from app.core.sandbox_process import run_in_process, values_refusal
 
 from app.prompts.codegen_system import build_codegen_prompt
 
@@ -69,6 +69,9 @@ def _error(
 #: The sandbox's own reasons for not running the code. New code would meet the
 #: same answer, so none is asked for.
 _NOT_THE_CODE = frozenset({"Busy", "SandboxUnavailable"})
+#: How long a run waits for its turn. One runs at a time for the whole server
+#: and the code is already paid for, so it waits out a few others.
+_TURN_WAIT_S = 30.0
 
 
 def _cut_short(ran: Dict[str, Any]) -> Dict[str, int]:
@@ -80,7 +83,8 @@ async def _run(code: str, variables: Dict[str, Any], timeout_seconds: int) -> Di
     """Run ``code`` in the locked child process (``app.core.sandbox_process``),
     never in this one: it is killed at ``timeout_seconds``, holds no secret and
     reads no file of the app. Waited for in the sandbox's own threads."""
-    return await off_loop_in("sandbox", run_in_process, code, variables, timeout_seconds)
+    return await off_loop_in("sandbox", run_in_process, code, variables, timeout_seconds,
+                             wait_s=_TURN_WAIT_S)
 
 
 class KernelCheckUnavailable(RuntimeError):
@@ -201,6 +205,11 @@ class FormulaExecutorV2Block(UniversalBlock):
                 "provenance": "kernel",
                 "task": task,
             }
+
+        # Said before the model is asked: no code can take values it is not given.
+        refusal = values_refusal(variables)
+        if refusal:
+            return _error(refusal, error_type="TypeError", attempts=0, task=task)
 
         timeout_seconds = int(self.config.get("timeout_seconds", 10))
         session = data.get("session") or params.get("session")
