@@ -662,6 +662,7 @@ def test_two_presses_to_write_it_again_send_it_once(client, google, state):
 
 @pytest.mark.parametrize("fault", [None, RuntimeError("one bad pass")])
 def test_the_hourly_loop_runs_the_clean_up(monkeypatch, fault):
+    """``_plaintext_sweep_loop``, as the running app starts it."""
     from app.main import app
 
     monkeypatch.setenv("PLAINTEXT_SWEEP_INTERVAL_SECONDS", "0")
@@ -1129,3 +1130,109 @@ async def test_a_busy_google_is_waited_for_as_it_asks(monkeypatch, asked, waited
     await google_sheets._wait(2, httpx.Response(429, headers={"Retry-After": asked} if asked else {}))
     await google_sheets._wait(2)
     assert slept == [waited, 2]
+
+
+@pytest.mark.parametrize("given,most", [(None, 500_000), ("", 500_000), ("12", 12)])
+def test_the_most_cells_of_a_sheet_can_be_set(monkeypatch, given, most):
+    monkeypatch.delenv("GOOGLE_SHEETS_MAX_CELLS", raising=False)
+    if given is not None:
+        monkeypatch.setenv("GOOGLE_SHEETS_MAX_CELLS", given)
+    assert google_sheets.max_cells() == most
+
+
+@pytest.mark.parametrize("status,reason,busy,code", [
+    (401, "", False, google_sheets.NOT_CONNECTED), (403, "storageQuotaExceeded", False, google_sheets.DRIVE_FULL),
+    (403, "forbidden", False, google_sheets.NOT_ALLOWED), (403, "rateLimitExceeded", True, google_sheets.NOT_ALLOWED),
+    (400, "", False, google_sheets.REFUSED), (429, "", True, google_sheets.REFUSED), (503, "", True, google_sheets.REFUSED)])
+def test_what_google_says_no_with_is_read_once(status, reason, busy, code):
+    resp = httpx.Response(status, json={"error": {"errors": [{"reason": reason}]}})
+    assert google_sheets._reasons(resp) == {reason} and google_sheets._busy(resp) is busy
+    assert google_sheets._refusal(resp).code == code
+    for odd in (b"not json", b"[]"):
+        assert google_sheets._reasons(httpx.Response(status, content=odd)) == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data", [b"abc", b"x" * 1000])
+async def test_an_upload_is_opened_then_sent_to_that_one_address(google, monkeypatch, data):
+    google.fault("open", 503, httpx.ConnectError("x"))
+    where = await google_sheets._open_upload("d1", "A name", len(data), "t")
+    assert where in google.pending
+    google.fault("send", 503)
+    assert (await google_sheets._send(where, data, "t")).status_code == 200
+    ((made_id, made),) = google.files.items()
+    assert (made["name"], made["data"], made["mark"]) == ("A name", data, "d1")
+    assert (await google_sheets.create("d2", "Another", data, "t"))["id"] != made_id and len(google.files) == 2
+
+    google.fault("open", *[503] * 4)
+    with pytest.raises(google_sheets.SheetNotWritten) as no:
+        await google_sheets._open_upload("d3", "A name", len(data), "t")
+    assert no.value.code == google_sheets.BUSY
+    google.fault("open", 401)
+    with pytest.raises(google_sheets.SheetNotWritten) as no:
+        await google_sheets.create("d3", "A name", data, "t")
+    assert no.value.code == google_sheets.NOT_CONNECTED
+
+    async def elsewhere(*_a, **_k):
+        return httpx.Response(200, headers={"Location": "https://files.example.com/upload/drive/v3/files"})
+
+    monkeypatch.setattr(google_sheets, "_request", elsewhere)
+    with pytest.raises(google_sheets.SheetNotWritten) as no:
+        await google_sheets._open_upload("d4", "A name", len(data), "t")
+    assert no.value.code == google_sheets.REFUSED and len(google.files) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arrived", [True, False])
+async def test_a_lost_reply_is_looked_for_and_never_sent_twice(google, arrived):
+    google.fault("reply" if arrived else "send", httpx.ReadError("x"))
+    if arrived:
+        there = await google_sheets.create("d1", "A name", b"abc", "t")
+        assert there == {"id": list(google.files)[0], "url": there["url"]} and len(google.files) == 1
+    else:
+        with pytest.raises(google_sheets.ReplyLost):
+            await google_sheets.create("d1", "A name", b"abc", "t")
+        assert google.files == {}
+    assert [m for m, _u in google.asked].count("POST") == 1
+    where = await google_sheets._open_upload("d2", "B", 3, "t")
+    google.fault("send", *[503] * 9)
+    google.fault("status", *[503] * 9)
+    with pytest.raises(google_sheets.ReplyLost):
+        await google_sheets._send(where, b"abc", "t")
+    google.fault("send", 403)
+    with pytest.raises(google_sheets.SheetNotWritten):
+        await google_sheets._send(where, b"abc", "t")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("beat,there,ends", [
+    ("2026-01-01T00:00:00Z", True, "sent"), ("2026-01-01T00:00:00Z", False, "unknown"), (None, True, "writing")])
+async def test_a_write_that_was_cut_off_is_asked_about_once(client, google, monkeypatch, beat, there, ends):
+    me = Person(client)
+    row = deliveries.start(sheet_delivery.KIND, uuid.uuid4().hex, me.id, project_id=me.project, conversation_id=me.chat,
+                           message_id=None, target="one@example.com")
+    if there:
+        google.files["f1"] = {"mark": row["id"]}
+    if beat:  # else its process still beats
+        assert deliveries._change(row, beat_at=beat)
+    before = deliveries.get(row["id"], me.id)
+    after = await deliveries.settle(before)
+    assert after["state"] == deliveries.get(row["id"], me.id)["state"] == ends
+    assert len(google.asked) == bool(beat) and (after["outside_id"] == "f1") is (ends == "sent")
+    assert await deliveries.settle(after) == after and len(google.asked) == bool(beat)
+    # One that another process took meanwhile is read again, not asked about.
+    if beat:
+        assert (await deliveries.settle(before))["state"] == ends and len(google.asked) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", [0, 1])
+async def test_the_press_writes_the_file_its_card_holds(client, google, which):
+    me = Person(client)
+    card = me.prepare(me.answered(*ANSWERS[which][:2])).json()
+    row = confirm.get(card["id"], me.id)
+    held = sheet_delivery.file_crypto.read_document(row["file"])
+    done = await sheet_delivery._do(row, {"user_id": me.id})
+    (made,) = google.files.values()
+    assert made["data"] == held and done["result"]["delivery"]["state"] == "sent"
+    assert done["counts"] == {k: card["card"][k] for k in ("rows", "cells", "text_cells")}
