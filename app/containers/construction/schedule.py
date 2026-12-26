@@ -370,8 +370,6 @@ def _typed_programme_activities(text: str) -> List[Dict[str, Any]]:
     """
     from datetime import date as _date
     typed = _activities_from_text(text)
-    if not typed:
-        return []
     acts: List[Dict[str, Any]] = []
     prev: Optional[str] = None
     for idx, row in enumerate(typed, start=1):

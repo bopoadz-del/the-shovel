@@ -128,3 +128,98 @@ def test_no_wait_in_the_app_can_lose_a_cancel(written):
              for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
              if isinstance(node, ast.Attribute) and ast.unparse(node) == written]
     assert found == []
+
+
+# ── what each of these waits does when its time runs out ───────────────────
+
+class _Stalled:
+    """A started program that never answers."""
+    returncode = None
+
+    def __init__(self):
+        self.killed = 0
+
+    async def communicate(self):
+        await asyncio.Future()
+
+    def kill(self):
+        self.killed += 1
+
+
+@pytest.mark.parametrize("run, starts", [("_execute_javascript", "create_subprocess_exec"),
+                                         ("_execute_bash", "create_subprocess_shell")])
+@pytest.mark.parametrize("stalls_at", ["the start", "the answer"])
+def test_a_program_that_stalls_ends_as_a_time_out(monkeypatch, run, starts, stalls_at):
+    import shutil
+
+    from app.blocks import sandbox
+
+    program = _Stalled()
+
+    async def start(*_args, **_kwargs):
+        if stalls_at == "the start":
+            await asyncio.Future()
+        return program
+
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(asyncio, starts, start)
+    # The outer limit is this and five seconds more.
+    monkeypatch.setattr(sandbox, "_subprocess_wall_s", lambda _p: -4.9 if stalls_at == "the start" else 0.05)
+    with pytest.raises(sandbox.TimeoutException):
+        asyncio.run(getattr(sandbox.SandboxBlock(), run)("echo 1", sandbox.SandboxPolicy()))
+    assert program.killed == (0 if stalls_at == "the start" else 1)
+
+
+@pytest.mark.parametrize("code", ["console.log(1)", "let a = 2"])
+def test_javascript_without_its_program_says_so(monkeypatch, code):
+    import shutil
+
+    from app.blocks import sandbox
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    out = asyncio.run(sandbox.SandboxBlock()._execute_javascript(code, sandbox.SandboxPolicy()))
+    assert out == {"error": "node is not installed", "success": False}
+
+
+@pytest.mark.parametrize("given", [{"tool": "list"}, {"server": "own-server"}])
+def test_an_outside_tool_call_needs_its_server_and_its_tool(given):
+    from app.blocks.mcp_consumer import MCPConsumerBlock
+
+    out = asyncio.run(MCPConsumerBlock().process({**given, "command": "no-such-program"}))
+    assert out == {"status": "error", "error": "Provide 'server' and 'tool'."}
+
+
+@pytest.mark.parametrize("chunks, late", [(["a", "b", "c"], {"b"}), (["a", "b"], {"a", "b"})])
+def test_a_training_job_counts_the_chunks_that_ran_out_of_time(monkeypatch, tmp_path, chunks, late):
+    from app.routers import admin
+    from scripts import generate_training_scenarios as gen
+
+    async def one(chunk, _count, _hint):
+        if chunk in late:
+            raise asyncio.TimeoutError
+        return [{"chunk": chunk}]
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(gen, "iter_chunks_for_project", lambda *_a, **_k: iter(chunks))
+    monkeypatch.setattr(gen, "_generate_for_chunk", one)
+    monkeypatch.setattr(gen, "_validate_scenarios", lambda rows: (rows, {"read": len(rows)}))
+    monkeypatch.setitem(admin._TRAINING_JOBS, "j", {})
+    asyncio.run(admin._training_job_runner("j", "p-1", 1, 50, 9, "any"))
+    job = admin._TRAINING_JOBS["j"]
+    kept = len(chunks) - len(late)
+    assert (job["status"], job["chunks_done"], job["chunks_skipped"], job["rows_kept"]) == (
+        "done", len(chunks), len(late), kept)
+    assert job["skip_reasons"] == {"timeout": len(late)}
+    assert len(pathlib.Path(job["output_path"]).read_text(encoding="utf-8").splitlines()) == kept
+
+
+@pytest.mark.parametrize("project", ["p-1", "another"])
+def test_a_training_job_with_nothing_to_read_fails_and_names_its_project(monkeypatch, project):
+    from app.routers import admin
+    from scripts import generate_training_scenarios as gen
+
+    monkeypatch.setattr(gen, "iter_chunks_for_project", lambda *_a, **_k: iter(()))
+    monkeypatch.setitem(admin._TRAINING_JOBS, "j", {})
+    asyncio.run(admin._training_job_runner("j", project, 1, 50, 9, "any"))
+    job = admin._TRAINING_JOBS["j"]
+    assert job["status"] == "failed" and project in job["error"] and job["finished_at"]

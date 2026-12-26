@@ -30,6 +30,7 @@ import json
 import logging
 
 import ast
+import contextlib
 import contextvars
 import re
 
@@ -1403,6 +1404,19 @@ _CURRENT_ASK: contextvars.ContextVar[str] = contextvars.ContextVar("calc_current
 def set_current_ask(text: str):
     """This turn's user words for every calculator run in this context."""
     return _CURRENT_ASK.set(str(text or ""))
+
+
+@contextlib.contextmanager
+def without_current_ask():
+    """A run of written figures that are nobody's question (a worked example
+    checked against its formula): the turn's words are out of sight for it
+    and back afterwards. The repairs that read them (a sign restored, an
+    unwritten zero dropped, a figure refused) are for a model's call."""
+    token = set_current_ask("")
+    try:
+        yield
+    finally:
+        _CURRENT_ASK.reset(token)
 
 
 def _with_current_ask(text: str) -> str:
