@@ -528,3 +528,25 @@ def test_a_private_tools_row_says_it_ran_and_nothing_of_what_it_was_asked_or_gav
     for value in args.values():
         assert str(value) not in said
     assert step_lines.found(name, result) == ""
+
+
+@pytest.mark.parametrize("name, args, result, said, came_back", [
+    ("search_project_documents", {"query": "wall thickness"},
+     {"ok": True, "result": {"results": [], "already_handed": 0}},
+     "Project document search: wall thickness", step_lines.NOTHING_FOUND),
+    ("list_project_documents", {"filename": "programme"},
+     {"ok": True, "result": {"documents": [{"filename": "Works Programme.xer"}], "matching": 1}},
+     "Project document list: programme", "1 document: Works Programme.xer"),
+])
+def test_what_a_tool_shows_is_hidden_the_moment_it_is_private(monkeypatch, name, args, result, said, came_back):
+    """The same call of the same tool, open and then private: only the
+    tool's being private takes its words off the row."""
+    from app.agents.core import tool_registry
+
+    assert not tool_registry.is_private(name)
+    assert step_lines.what(name, args, None) == said
+    assert step_lines.found(name, result) == came_back
+
+    monkeypatch.setattr(tool_registry, "is_private", lambda asked: asked == name)
+    assert step_lines.what(name, args, None) == tool_registry.get(name).display_name
+    assert step_lines.found(name, result) == ""

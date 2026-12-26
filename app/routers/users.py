@@ -271,10 +271,22 @@ async def login(req: LoginRequest):
             'link, or use "Resend confirmation email" on the sign-in page.',
         )
     return {
-        "token": jwt_auth.create_token(user["id"]),
+        "token": jwt_auth.create_token(user["id"], pw_version=user["pw_version"]),
         "token_type": "bearer",
         "user": {"id": user["id"], "email": user["email"], "role": user["role"]},
     }
+
+
+@router.post("/v1/users/logout")
+async def logout(auth: dict = Depends(require_user)):
+    """End every session of the caller, on every device, this one included.
+    An API key is not a session and is not ended here."""
+    if auth.get("auth_method") != "jwt":
+        raise HTTPException(400, "An API key has no session to end")
+    from app.core.offload import off_loop
+
+    await off_loop(users_store.end_sessions, auth["user_id"])
+    return {"status": "signed_out"}
 
 
 @router.get("/v1/users/me")

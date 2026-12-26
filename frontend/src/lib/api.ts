@@ -57,6 +57,23 @@ async function handleResponse<T>(res: Response): Promise<T> {
   throw new ApiError(message, res.status)
 }
 
+let signingOut: Promise<void> = Promise.resolve()
+
+/** Tell the server to end this user's sessions, with the token held now. */
+export function apiSignOut(): Promise<void> {
+  if (!getToken()) return Promise.resolve()
+  signingOut = fetch(`${API_BASE}/v1/users/logout`, {
+    method: 'POST', headers: authHeaders(), keepalive: true, signal: AbortSignal.timeout(5000),
+  }).then(() => undefined, () => undefined)
+  return signingOut
+}
+
+/** Settled once a sign-out under way has ended. A sign-in waits for it: a
+ *  sign-out that reached the server later would end the new session too. */
+export function signOutSettled(): Promise<void> {
+  return signingOut
+}
+
 /**
  * GET a JSON body. With `timeoutMs`, a read the server has not answered by
  * then is aborted and rejects with an ApiError of status 0, so a page that
