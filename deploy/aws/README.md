@@ -110,3 +110,119 @@ start. Keep `local` or `efs` until that backend exists.
 
 Until then, EFS (or another mounted volume) is the durable store this
 image can use.
+
+## GitHub sign-in to AWS
+
+The workflows hold no AWS key. GitHub gives each run a signed token, AWS
+checks it against `trust-policy.json`, and the run gets credentials that end
+with the job (at most 6 hours). Only runs started from `main` of this
+repository are trusted; a dispatch from another branch is refused.
+
+There are two roles:
+
+| Repository variable | Policy | Used by |
+|---|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | `permissions-deploy.json` | the workflows that push an image to ECR |
+| `AWS_OPS_ROLE_ARN` | `permissions-ops.json` | every other workflow that calls AWS |
+
+The deploy role cannot read a secret or start a task. The ops role cannot
+push an image. A job whose variable is empty stops before it signs in and
+names the variable.
+
+Do these steps in this order. Step 5 must be done before the merge: the merge
+itself deploys. Run steps 1 to 4 from this directory, signed in to AWS as an
+administrator, in region `us-west-2`.
+
+1. Set the account id, and register GitHub as an identity provider. Skip the
+   second command if the first list already shows
+   `token.actions.githubusercontent.com`.
+
+   ```bash
+   export AWS_REGION=us-west-2 ACCOUNT_ID=<ACCOUNT_ID>
+   aws iam list-open-id-connect-providers
+   aws iam create-open-id-connect-provider \
+     --url https://token.actions.githubusercontent.com \
+     --client-id-list sts.amazonaws.com
+   ```
+
+2. Collect the names the policies are limited to. This prints role, secret and
+   log group names; it reads no secret and no setting value.
+
+   ```bash
+   NAMES='roles:[taskRoleArn,executionRoleArn],logs:containerDefinitions[].logConfiguration.options."awslogs-group"'
+   WEB=$(aws ecs describe-services --cluster cerebrum --services the-fork \
+     --query 'services[0].taskDefinition' --output text)
+   aws ecs describe-task-definition --task-definition "$WEB" --output json \
+     --query "taskDefinition.{$NAMES,refs:containerDefinitions[].secrets[].valueFrom}" > /tmp/tasks.json
+   aws ecs describe-task-definition --task-definition the-fork-ingest --output json \
+     --query "taskDefinition.{$NAMES}" >> /tmp/tasks.json
+   ```
+
+3. Fill the placeholders and read the three results before you use them.
+
+   ```bash
+   for p in trust-policy permissions-deploy permissions-ops; do
+     jq --arg account "$ACCOUNT_ID" --slurpfile tasks /tmp/tasks.json \
+       -f fill-policy.jq "$p.json" > "/tmp/$p.json"
+   done
+   ```
+
+   If a secret uses its own KMS key and not `aws/secretsmanager`, the ops role
+   also needs `kms:Decrypt` and `kms:GenerateDataKey` on that key.
+
+4. Create the two roles.
+
+   ```bash
+   for r in deploy ops; do
+     aws iam create-role --role-name "shovel-github-$r" \
+       --assume-role-policy-document file:///tmp/trust-policy.json \
+       --max-session-duration 21600
+     aws iam put-role-policy --role-name "shovel-github-$r" \
+       --policy-name "shovel-github-$r" \
+       --policy-document "file:///tmp/permissions-$r.json"
+   done
+   ```
+
+5. Set the two repository variables.
+
+   ```bash
+   gh variable set AWS_DEPLOY_ROLE_ARN --repo bopoadz-del/the-shovel \
+     --body "arn:aws:iam::$ACCOUNT_ID:role/shovel-github-deploy"
+   gh variable set AWS_OPS_ROLE_ARN --repo bopoadz-del/the-shovel \
+     --body "arn:aws:iam::$ACCOUNT_ID:role/shovel-github-ops"
+   ```
+
+6. Merge. The deploy that follows is the first use of the deploy role. If AWS
+   refuses it, the run stops before the live service changes.
+
+7. Run one read-only workflow. It uses the ops role to start a task and read
+   its log.
+
+   ```bash
+   gh workflow run project-inventory.yml --repo bopoadz-del/the-shovel \
+     --ref main -f project_id=<PROJECT_ID>
+   ```
+
+8. When both runs are green, delete the old keys. Deactivate the key first
+   (`<CI_USER>` is the IAM user that owns it), wait for the next deploy to
+   pass, then delete it. Keep the key if anything outside this repository
+   still uses it.
+
+   ```bash
+   aws iam list-access-keys --user-name <CI_USER>
+   aws iam update-access-key --user-name <CI_USER> --access-key-id <KEY_ID> --status Inactive
+   gh secret delete AWS_ACCESS_KEY_ID --repo bopoadz-del/the-shovel
+   gh secret delete AWS_SECRET_ACCESS_KEY --repo bopoadz-del/the-shovel
+   aws iam delete-access-key --user-name <CI_USER> --access-key-id <KEY_ID>
+   ```
+
+If sign-in fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`,
+compare the `sub` in `trust-policy.json` with the one GitHub sent. It is in the
+`AssumeRoleWithWebIdentity` event in CloudTrail. A job that gains an
+`environment:` sends `repo:<owner>/<repo>:environment:<name>`, so that value has
+to be added to the trust policy.
+
+When a workflow starts to make a new AWS call, add the action to the policy
+file and run step 3 and `put-role-policy` again.
+`tests/test_workflows_sign_in_to_aws_with_oidc.py` fails until the file covers
+the call.

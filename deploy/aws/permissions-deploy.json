@@ -1,0 +1,49 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RegistrySignIn",
+      "Effect": "Allow",
+      "Action": ["ecr:GetAuthorizationToken"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "PushAppImage",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:DescribeImages",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart"
+      ],
+      "Resource": ["arn:aws:ecr:us-west-2:<ACCOUNT_ID>:repository/the-fork"]
+    },
+    {
+      "Sid": "ReadTaskDefinitions",
+      "Effect": "Allow",
+      "Action": ["ecs:DescribeTaskDefinition"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "RollServices",
+      "Effect": "Allow",
+      "Action": ["ecs:DescribeServices", "ecs:UpdateService"],
+      "Resource": [
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:service/cerebrum/the-fork",
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:service/cerebrum/the-fork-ingest"
+      ]
+    },
+    {
+      "Sid": "HandTaskRolesToEcs",
+      "Effect": "Allow",
+      "Action": ["iam:PassRole"],
+      "Resource": ["<TASK_ROLE_ARNS>"],
+      "Condition": {
+        "StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}
+      }
+    }
+  ]
+}

@@ -78,6 +78,7 @@ This produces `latest` only on `main` (or whatever the repo's default branch is)
 
 - Never reference `secrets.GITHUB_TOKEN` unless you actually need write to the repo from the workflow. The token has wider permissions than most workflows need; the `permissions:` block in section 1 is what scopes it down.
 - For external API keys (DeepSeek, Anthropic, etc.), use **repository secrets**, not environment secrets, unless you actually need per-environment values. PR #14 records the policy on `.env` handling; the workflow side is the same — never echo a key, never pass it to a step that logs its env.
+- AWS: sign in with `role-to-assume` from a repository variable and a job-level `id-token: write`. Never store an AWS key. Any new `aws` call goes into the role's policy in `deploy/aws/`, see `deploy/aws/README.md`.
 
 ## 7. A pull request runs the tests its change can reach
 

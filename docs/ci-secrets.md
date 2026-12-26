@@ -20,8 +20,6 @@ List (names only): `gh secret list` / `gh variable list`
 | `FORK_EMAIL` | email | live/acceptance jobs | Test-account login. |
 | `FORK_PASSWORD` | string | live/acceptance jobs | Test-account password. |
 | `FORK_TOKEN` | bearer token | live/acceptance jobs | Test-account session/API token. |
-| `AWS_ACCESS_KEY_ID` | AWS key id | `deploy-aws.yml` | ECS/ECR deploy. |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret | `deploy-aws.yml` | ECS/ECR deploy. |
 | `AWS_DEFAULT_REGION` | region | `deploy-aws.yml` | Deploy region. |
 
 `GITHUB_TOKEN` is provided automatically by Actions; no setup needed.
@@ -31,6 +29,8 @@ List (names only): `gh secret list` / `gh variable list`
 | Name | Format | Used by | Notes |
 |------|--------|---------|-------|
 | `PUBLIC_BASE_URL` | URL (`https://theshovel.ai`) | `deploy-aws.yml` | Live base URL for the post-deploy `/health` + `build_sha` confirm step. A variable, not a secret (value is public). |
+| `AWS_DEPLOY_ROLE_ARN` | IAM role ARN | the workflows that push an image to ECR | Role GitHub signs in to. No AWS key is stored. Set-up: `deploy/aws/README.md`. |
+| `AWS_OPS_ROLE_ARN` | IAM role ARN | every other workflow that calls AWS | As above, without image push. |
 
 ## Release assets (not a secret, but required for `build`)
 

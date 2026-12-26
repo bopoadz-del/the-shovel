@@ -1,0 +1,101 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TaskDefinitions",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:DescribeTaskDefinition",
+        "ecs:ListTaskDefinitions",
+        "ecs:RegisterTaskDefinition"
+      ],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "KeepTagsOnNewRevisions",
+      "Effect": "Allow",
+      "Action": ["ecs:TagResource"],
+      "Resource": [
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task-definition/the-fork:*",
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task-definition/the-fork-ingest:*"
+      ],
+      "Condition": {
+        "StringEquals": {"ecs:CreateAction": "RegisterTaskDefinition"}
+      }
+    },
+    {
+      "Sid": "RollServices",
+      "Effect": "Allow",
+      "Action": ["ecs:DescribeServices", "ecs:UpdateService"],
+      "Resource": [
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:service/cerebrum/the-fork",
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:service/cerebrum/the-fork-ingest"
+      ]
+    },
+    {
+      "Sid": "RunOneOffTasks",
+      "Effect": "Allow",
+      "Action": ["ecs:RunTask"],
+      "Resource": [
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task-definition/the-fork",
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task-definition/the-fork:*",
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task-definition/the-fork-ingest",
+        "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task-definition/the-fork-ingest:*"
+      ],
+      "Condition": {
+        "ArnEquals": {"ecs:cluster": "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:cluster/cerebrum"}
+      }
+    },
+    {
+      "Sid": "WatchAndStopTasks",
+      "Effect": "Allow",
+      "Action": ["ecs:DescribeTasks", "ecs:StopTask"],
+      "Resource": ["arn:aws:ecs:us-west-2:<ACCOUNT_ID>:task/cerebrum/*"]
+    },
+    {
+      "Sid": "ListTasksOfTheCluster",
+      "Effect": "Allow",
+      "Action": ["ecs:ListTasks"],
+      "Resource": ["*"],
+      "Condition": {
+        "ArnEquals": {"ecs:cluster": "arn:aws:ecs:us-west-2:<ACCOUNT_ID>:cluster/cerebrum"}
+      }
+    },
+    {
+      "Sid": "HandTaskRolesToEcs",
+      "Effect": "Allow",
+      "Action": ["iam:PassRole"],
+      "Resource": ["<TASK_ROLE_ARNS>"],
+      "Condition": {
+        "StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}
+      }
+    },
+    {
+      "Sid": "ReadTaskLogs",
+      "Effect": "Allow",
+      "Action": ["logs:FilterLogEvents", "logs:GetLogEvents"],
+      "Resource": [
+        "arn:aws:logs:us-west-2:<ACCOUNT_ID>:log-group:/ecs/the-fork:*",
+        "<LOG_GROUP_ARNS>"
+      ]
+    },
+    {
+      "Sid": "ReadAndWriteTaskSecrets",
+      "Effect": "Allow",
+      "Action": ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+      "Resource": ["<SECRET_ARNS>"]
+    },
+    {
+      "Sid": "ListSecretNames",
+      "Effect": "Allow",
+      "Action": ["secretsmanager:ListSecrets"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "ReadTaskParameters",
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter"],
+      "Resource": ["<PARAMETER_ARNS>"]
+    }
+  ]
+}

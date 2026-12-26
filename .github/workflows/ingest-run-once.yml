@@ -67,11 +67,21 @@ jobs:
     permissions:
       contents: read
       actions: write
+      id-token: write
     steps:
+      - name: Require the AWS role variable
+        env:
+          ROLE_ARN: ${{ vars.AWS_OPS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::error title=AWS role not set::repository variable AWS_OPS_ROLE_ARN is empty; create the role and set it, see deploy/aws/README.md"
+            exit 1
+          fi
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ vars.AWS_OPS_ROLE_ARN }}
+          role-duration-seconds: 18000
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Refuse to run while the always-on service is still up
