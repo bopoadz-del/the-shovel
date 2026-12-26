@@ -52,6 +52,7 @@ EXEMPT = {
     # the access check itself: it must see every owner of a file to refuse the
     # others; privileges._may_open_document applies the session rule to each
     "app/core/projects.py::documents_of_stored_file": "finds whose file a path is, for the access check",
+    "app/core/projects.py::_every_document": "a permanent purge removes every session's files too",
     "app/core/projects.py::_project_chunk_total": "exclusion plan of one named document (maintenance)",
     # tables that hold no chat-session file
     "app/core/rag/vector_store.py::bm25_search_photos": "photo_chunks table, not documents or chunks",
@@ -74,12 +75,12 @@ EXEMPT = {
     "app/core/ingest_reconcile.py::plan_legacy_guard_chunks": "maintenance plan over every chunk",
     # admin-only corpus endpoints
     "app/routers/admin.py::admin_corpus_collections": "admin corpus inventory",
+    "app/routers/admin.py::admin_list_archived_projects": "admin: only counts what a permanent purge removes",
     "app/routers/admin.py::admin_corpus_reconcile": "admin repair of misfiled chunks",
     # operator scripts
     "scripts/extraction_census.py::run_census": "operator census",
     "scripts/pdf_page_coverage.py::_stored_pages_sql": "operator diagnosis of named documents",
     "scripts/pdf_page_coverage.py::_pageless_sql": "operator census of one project's pageless chunks",
-    "scripts/rag_cleanup_unsupported.py::cleanup": "operator cleanup",
     "scripts/rag_render_bulk_ingest.py::fetch_existing": "bulk ingest resume",
     "scripts/rag_render_bulk_ingest.py::count_chunks": "bulk ingest tally",
     "scripts/rag_render_bulk_ingest.py::count_documents": "bulk ingest tally",

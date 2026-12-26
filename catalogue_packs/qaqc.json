@@ -120,7 +120,7 @@
     {
       "id": "formula:concrete_shrinkage",
       "fingerprint": "sha256:685f2f10e8434db9",
-      "approved": false,
+      "approved": true,
       "purpose": "Drying shrinkage strain at an age by the ACI 209 hyperbolic curve: age over (time constant + age) times the ultimate shrinkage, in microstrain and as a strain, with the fraction of the ultimate. Ultimate 780 microstrain and time constant 35 days are labelled defaults; no correction for humidity or member size is applied.",
       "not_to_be_confused_with": [
         {
@@ -330,7 +330,7 @@
     {
       "id": "knowledge:concrete.modulus_of_rupture_beam",
       "fingerprint": "sha256:7b42408f8011eb0e",
-      "approved": false,
+      "approved": true,
       "purpose": "Flexural tensile strength from a centre-point beam test: the failure moment over the section modulus. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -344,7 +344,7 @@
     {
       "id": "knowledge:concrete.split_cylinder_tensile",
       "fingerprint": "sha256:289fb9f49af8c06f",
-      "approved": false,
+      "approved": true,
       "purpose": "Splitting tensile strength of a concrete cylinder from its failure load, diameter and length. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
