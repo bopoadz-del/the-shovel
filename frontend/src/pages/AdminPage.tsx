@@ -40,6 +40,7 @@ import {
   FolderSearch, CheckCircle2, Trash2, ChevronRight, ChevronDown,
 } from 'lucide-react'
 import AppHeader from '../components/AppHeader'
+import AddUser from './AddUser'
 import MemoryNotes from './MemoryNotes'
 import { apiGet, apiPost, apiDelete, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
@@ -908,7 +909,7 @@ function ApprovedProjectsSection({
 }
 
 
-// ─── Users (read-only account list) ──────────────────────────────────────
+// ─── Users (account list; ./AddUser.tsx adds one) ──────────────────────────────────────
 
 interface AdminUserRow {
   id: string
@@ -966,8 +967,9 @@ function UsersSection() {
         <h2 id="admin-users-title" className="admin-section__title">Users</h2>
       </header>
       <p className="admin-section__hint">
-        Accounts on this server. Search matches the email or display name. This list does not change accounts.
+        Accounts on this server. A person you add gets an email with a link to choose a password.
       </p>
+      <AddUser onAdded={() => void load()} />
       <form className="admin-drive-search" onSubmit={onSearch}>
         <label className="admin-drive-importer__label" htmlFor="admin-users-q">Search</label>
         <input

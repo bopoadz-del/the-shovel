@@ -193,6 +193,49 @@ _RESET_TTL_SECONDS = 60 * 60
 _RESET_INVALID = "This reset link is invalid or has expired. Ask for a new one from the sign-in page."
 
 
+#: An invitation waits for a person who did not ask for it, so it lives as
+#: long as an address confirmation.
+_INVITE_TTL_SECONDS = _VERIFY_TTL_SECONDS
+
+
+def _app_base_url() -> str:
+    """Where the web app answers, for links that open one of its pages."""
+    return os.getenv("FRONTEND_URL", "").rstrip("/") or _public_base_url()
+
+
+def _password_link(user: dict, base: str, ttl_seconds: int) -> str:
+    """A link on which ``user`` sets a password. It carries the current
+    password's fingerprint: once the password changes, the link no longer
+    works (single use)."""
+    token = jwt_auth.create_purpose_token(user["id"], jwt_auth.PASSWORD_RESET_TYP, ttl_seconds)
+    return f"{base}/?reset={token}.{users_store.password_fingerprint(user)}"
+
+
+def can_invite() -> bool:
+    """Whether an invitation can be mailed: a provider and an address for
+    the link to open."""
+    return email_service.is_configured() and bool(_app_base_url())
+
+
+async def send_invitation(user_id: str) -> bool:
+    """Mail a person an admin added the link to choose a password. True if
+    the provider accepted it."""
+    from app.core.offload import off_loop
+
+    user = await off_loop(users_store.get_user_by_id, user_id)
+    if not user:
+        return False
+    try:
+        await email_service.send_email(
+            to=user["email"], subject="Your account is ready",
+            html=email_service.invitation_html(
+                _password_link(user, _app_base_url(), _INVITE_TTL_SECONDS)))
+        return True
+    except (email_service.EmailNotConfigured, email_service.EmailSendFailed):
+        logger.warning("invitation email was not sent", exc_info=True)
+        return False
+
+
 class ForgotPasswordRequest(BaseModel):
     email: str
 
@@ -209,12 +252,9 @@ async def forgot_password(req: ForgotPasswordRequest):
     from app.core.offload import off_loop
 
     user = await off_loop(users_store.get_user_by_email, str(req.email))
-    base = os.getenv("FRONTEND_URL", "").rstrip("/") or _public_base_url()
+    base = _app_base_url()
     if user and base:
-        token = jwt_auth.create_purpose_token(user["id"], jwt_auth.PASSWORD_RESET_TYP, _RESET_TTL_SECONDS)
-        # The link carries the current password's fingerprint: once the
-        # password changes, the link no longer works (single use).
-        url = f"{base}/?reset={token}.{users_store.password_fingerprint(user)}"
+        url = _password_link(user, base, _RESET_TTL_SECONDS)
         try:
             await email_service.send_email(to=user["email"], subject="Reset your password",
                                            html=email_service.password_reset_html(url))
