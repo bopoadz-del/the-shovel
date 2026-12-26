@@ -24,3 +24,12 @@ class CdeNotConfiguredError(CdeError):
         ),
     ) -> None:
         super().__init__(message)
+
+
+class CdeNotBoundError(CdeNotConfiguredError):
+    """No CDE project the caller may reach: an admin connects one."""
+
+    def __init__(
+        self, message: str = "No Aconex project is connected to this project.",
+    ) -> None:
+        super().__init__(message)

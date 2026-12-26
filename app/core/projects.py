@@ -218,6 +218,7 @@ def _project_as_dict(project: Project) -> Dict[str, Any]:
         "profile": _profile_of(project),
         "status": project.status,
         "aconex_connected": bool(project.aconex_connected),
+        "cde_project_id": project.cde_project_id,
         "user_id": project.user_id,
         "created_at": project.created_at,
         "is_approved": bool(getattr(project, "is_approved", True)),
@@ -575,6 +576,9 @@ def _patch_legacy_columns() -> None:
                 conn.execute(sqla_text("ALTER TABLE projects ADD COLUMN profile TEXT"))
             if "identity" not in cols:  # 0031 (the project's identity set)
                 conn.execute(sqla_text("ALTER TABLE projects ADD COLUMN identity TEXT"))
+                conn.commit()
+            if "cde_project_id" not in cols:  # the Aconex project an admin connected
+                conn.execute(sqla_text("ALTER TABLE projects ADD COLUMN cde_project_id TEXT"))
                 conn.commit()
 
             doc_cols = {row[1] for row in conn.execute(
@@ -1303,6 +1307,20 @@ def set_aconex(project_id: str, connected: bool) -> bool:
             if not project:
                 return False
             project.aconex_connected = connected
+            session.commit()
+            return True
+
+
+def set_cde_project(project_id: str, cde_project_id: Optional[str]) -> bool:
+    """Connect a project to one Aconex project; None disconnects it. Only an
+    admin route calls this. False when the project does not exist."""
+    _ensure_db()
+    with _lock:
+        with SessionLocal() as session:
+            project = session.get(Project, project_id)
+            if not project:
+                return False
+            project.cde_project_id = cde_project_id
             session.commit()
             return True
 

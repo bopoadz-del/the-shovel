@@ -1557,26 +1557,15 @@ class ConstructionDocumentsMixin:
         from app.core.cde import (
             CdeError,
             CdeNotConfiguredError,
-            default_cde_project_id,
+            bound_cde_project_id,
             post_rfi_draft,
         )
 
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         payload = {**data, **p}
-        cde_project_id = str(
-            payload.get("cde_project_id") or default_cde_project_id() or ""
-        ).strip()
-        if not cde_project_id:
-            return {
-                "status": "error",
-                "action": "cde_post_rfi",
-                "error": (
-                    "cde_project_id is required to post an RFI to the CDE. "
-                    "The Fork does not allocate a local RFI number."
-                ),
-            }
         try:
+            cde_project_id = await bound_cde_project_id(payload.get("project_id"))
             posted = await post_rfi_draft(cde_project_id, payload)
         except CdeNotConfiguredError as exc:
             return {
@@ -1603,25 +1592,13 @@ class ConstructionDocumentsMixin:
         from app.core.cde import (
             CdeError,
             CdeNotConfiguredError,
-            default_cde_project_id,
+            bound_cde_project_id,
             process_cde_events,
         )
 
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
         payload = {**data, **p}
-        cde_project_id = str(
-            payload.get("cde_project_id") or default_cde_project_id() or ""
-        ).strip()
-        if not cde_project_id:
-            return {
-                "status": "error",
-                "action": "cde_poll_events",
-                "error": (
-                    "cde_project_id is required to poll the CDE. "
-                    "The Fork does not keep a local RFI register."
-                ),
-            }
         raw_events = payload.get("events")
         if raw_events is not None and not isinstance(raw_events, list):
             return {
@@ -1630,6 +1607,7 @@ class ConstructionDocumentsMixin:
                 "error": "events must be a list of CDE-shaped rows with live ids",
             }
         try:
+            cde_project_id = await bound_cde_project_id(payload.get("project_id"))
             result = await process_cde_events(
                 cde_project_id,
                 payloads=raw_events if isinstance(raw_events, list) else None,

@@ -471,7 +471,7 @@
   "rag": [
     {
       "id": "tool:rfi_generator",
-      "fingerprint": "sha256:ba91d2809463bdbb",
+      "fingerprint": "sha256:42ab9b085f883e11",
       "stage": 100,
       "approved": true,
       "purpose": "Drafts Requests for Information from drawing or specification issues through the construction container's RFI generator, from the issues to raise, the drawing, the project, contractor and engineer names and a start number, or from a question in the user's own words.",
@@ -488,10 +488,10 @@
     },
     {
       "id": "workflow:cde_post_rfi",
-      "fingerprint": "sha256:bdadf9a3c99c70a4",
+      "fingerprint": "sha256:90576c16c09b7e0a",
       "stage": 100,
       "approved": false,
-      "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the CDE project id and the RFI draft. Inputs (run_workflow params): CDE project id (cde_project_id).",
+      "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the RFI draft, and an Aconex project an admin has connected to this project. Inputs (run_workflow params): RFI subject (subject), RFI question (body).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:rfi_generator",
@@ -531,7 +531,7 @@
     },
     {
       "id": "workflow:rfi_generator",
-      "fingerprint": "sha256:76156671668d2cac",
+      "fingerprint": "sha256:5aea6be9efe6b118",
       "stage": 100,
       "approved": true,
       "purpose": "Produces requests for information drafted from drawing or specification issues, run through run_workflow. For when the user asks to write RFIs about unclear, conflicting or missing design information. Needs the issues, or a question in the message. Inputs (run_workflow params): Issues (issues), Drawing reference (drawing_ref), Contractor (contractor_name), Engineer (engineer_name).",

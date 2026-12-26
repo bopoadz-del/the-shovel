@@ -797,6 +797,30 @@ def admin_restore_archived_project(project_id: str,
                 "hidden_from_sidebar": bool(hide_from_sidebar)}
 
 
+class AconexProjectBody(BaseModel):
+    # Required, so a body that leaves it out never disconnects a project.
+    cde_project_id: Optional[str]
+
+
+@router.put("/v1/admin/projects/{project_id}/aconex-project")
+def admin_set_aconex_project(project_id: str, body: AconexProjectBody,
+                             auth: dict = Depends(require_api_key)):
+    """Connect a project to the one Aconex project it may read and send mail
+    in. ``null`` disconnects it."""
+    _require_admin(auth)
+    from app.core import audit, projects as _projects
+    from app.core.cde import CdePayloadError, cde_id
+    try:
+        bound = None if body.cde_project_id is None else cde_id(body.cde_project_id)
+    except CdePayloadError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not _projects.set_cde_project(project_id, bound):
+        raise HTTPException(404, f"Project '{project_id}' not found")
+    audit.record("connector.aconex.project_set", project_id=project_id,
+                 cde_project_id=bound, user_id=auth.get("user_id"))
+    return {"status": "ok", "project_id": project_id, "cde_project_id": bound}
+
+
 @router.post("/v1/admin/projects/{project_id}/purge")
 def admin_purge_archived_project(project_id: str,
                                  auth: dict = Depends(require_api_key)):

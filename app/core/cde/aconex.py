@@ -30,6 +30,7 @@ from xml.sax.saxutils import escape as xml_escape
 import httpx
 
 from app.core.cde import config
+from app.core.cde.binding import cde_id as one_id
 from app.core.cde.errors import CdeError, CdeNotConfiguredError
 from app.core.cde.protocol import CdeClient
 from app.core.cde.types import CdeDocument, CdeMail, CdeMailDraft, CdePostResult
@@ -39,6 +40,12 @@ logger = logging.getLogger(__name__)
 MAIL_ACCEPT = "application/vnd.aconex.mail.v2+xml"
 DOC_ACCEPT = "application/xml"
 CREATE_MAIL_XML_TYPE = "application/vnd.aconex.mail.v2+xml"
+
+
+def _project_path(cde_project_id: str, *steps: str) -> str:
+    """An address inside one Aconex project. An id handed in is one step of
+    it, so no id leads into another project."""
+    return "/".join(("/api/projects", one_id(cde_project_id), *steps))
 
 
 def _local(tag: str) -> str:
@@ -166,14 +173,14 @@ class AconexCdeClient(CdeClient):
     async def list_mail(
         self, cde_project_id: str, *, mailbox: str = "inbox"
     ) -> list[CdeMail]:
-        path = f"/api/projects/{cde_project_id}/mail"
+        path = _project_path(cde_project_id, "mail")
         response = await self._request(
             "GET", path, params={"mail_box": mailbox or "inbox"}
         )
         return [_mail_from_xml(el) for el in _children_named(_parse_xml(response), "Mail")]
 
     async def get_mail(self, cde_project_id: str, mail_id: str) -> CdeMail:
-        path = f"/api/projects/{cde_project_id}/mail/{mail_id}"
+        path = _project_path(cde_project_id, "mail", one_id(mail_id))
         response = await self._request("GET", path)
         root = _parse_xml(response)
         mails = _children_named(root, "Mail")
@@ -181,7 +188,7 @@ class AconexCdeClient(CdeClient):
         return _mail_from_xml(node)
 
     async def list_documents(self, cde_project_id: str) -> list[CdeDocument]:
-        path = f"/api/projects/{cde_project_id}/register"
+        path = _project_path(cde_project_id, "register")
         # return_fields identifiers come from View Document Schema / List Documents.
         params = {
             "search_type": "NUMBER_LIMITED",
@@ -203,7 +210,7 @@ class AconexCdeClient(CdeClient):
     async def get_document(
         self, cde_project_id: str, document_id: str
     ) -> CdeDocument:
-        path = f"/api/projects/{cde_project_id}/register/{document_id}/metadata"
+        path = _project_path(cde_project_id, "register", one_id(document_id), "metadata")
         response = await self._request("GET", path, accept=DOC_ACCEPT)
         root = _parse_xml(response)
         nodes = _children_named(root, "Document")
@@ -213,7 +220,7 @@ class AconexCdeClient(CdeClient):
     async def download_document(
         self, cde_project_id: str, document_id: str
     ) -> bytes:
-        path = f"/api/projects/{cde_project_id}/register/{document_id}"
+        path = _project_path(cde_project_id, "register", one_id(document_id))
         response = await self._request("GET", path, accept="*/*")
         return response.content
 
@@ -229,7 +236,7 @@ class AconexCdeClient(CdeClient):
         self, cde_project_id: str, draft: CdeMailDraft
     ) -> CdePostResult:
         # Create Mail / Register Mail: POST /api/projects/{projectid}/mail/
-        path = f"/api/projects/{cde_project_id}/mail/"
+        path = _project_path(cde_project_id, "mail") + "/"
         xml_body = _mail_create_xml(draft)
         boundary = "----theforkCdeBoundary7f3a"
         payload = (

@@ -1,7 +1,8 @@
 """Aconex / CDE block — thin wrapper over app.core.cde.
 
 Pulls CDE documents into the project corpus and posts RFI drafts back.
-Does not own an RFI / submittal register.
+Does not own an RFI / submittal register. Reads and posts only in the CDE
+project connected to the Shovel project named by ``project_id``.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ class AconexBlock(UniversalBlock):
     ui_schema = {
         "input": {
             "type": "text",
-            "placeholder": "CDE project id, or an RFI subject to post...",
+            "placeholder": "An RFI subject to post...",
             "multiline": False,
         },
         "output": {
@@ -45,7 +46,7 @@ class AconexBlock(UniversalBlock):
         from app.core.cde import (
             CdeError,
             CdeNotConfiguredError,
-            default_cde_project_id,
+            bound_cde_project_id,
             get_cde_client,
             oauth_client_ready,
             post_rfi_draft,
@@ -59,12 +60,7 @@ class AconexBlock(UniversalBlock):
             or data.get("operation")
             or "status"
         )
-        cde_project_id = (
-            params.get("cde_project_id")
-            or data.get("cde_project_id")
-            or default_cde_project_id()
-        )
-        fork_project_id = params.get("project_id") or data.get("project_id") or ""
+        fork_project_id = str(params.get("project_id") or data.get("project_id") or "").strip()
 
         try:
             client = get_cde_client()
@@ -80,6 +76,7 @@ class AconexBlock(UniversalBlock):
                         "and posts drafts; it does not keep an RFI register."
                     ),
                 }
+            cde_project_id = await bound_cde_project_id(fork_project_id)
             if operation == "list_mail":
                 items = await client.list_mail(cde_project_id)
                 return {
@@ -125,11 +122,6 @@ class AconexBlock(UniversalBlock):
                     "document": item.as_dict(),
                 }
             if operation == "sync":
-                if not fork_project_id:
-                    return {
-                        "status": "error",
-                        "error": "project_id is required to cache CDE documents",
-                    }
                 from app.core import privileges
 
                 result = await sync_cde_documents(

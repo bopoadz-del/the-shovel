@@ -55,9 +55,10 @@ cash_flow_forecast:
 cde_post_rfi:
   produces: An RFI already drafted, posted to the project's common data environment (CDE), which numbers it
   use_when: The user asks to submit or post an existing RFI draft to the CDE, not to write one
-  needs: The CDE project id and the RFI draft
+  needs: The RFI draft, and an Aconex project an admin has connected to this project
   inputs:
-    cde_project_id: CDE project id
+    subject: RFI subject
+    body: RFI question
 
 change_order_impact:
   produces: The cost of one proposed change with the percentages given for it, and its time effect and approvers where given

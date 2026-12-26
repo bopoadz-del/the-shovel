@@ -5,16 +5,21 @@ posts; it caches documents for RAG only. No Fork-owned RFI / submittal / VO /
 punch / transmittal registers.
 """
 
+from app.core.cde.binding import CDE_ACTIONS, bound_cde_project_id, cde_id
 from app.core.cde.cm_rules import CdeEventKind, classify_cde_event, inject, run_cm_overlay
 from app.core.cde.config import (
     aconex_enabled,
     connector_mode,
     connector_note,
-    default_cde_project_id,
     event_poll_enabled,
     oauth_client_ready,
 )
-from app.core.cde.errors import CdeError, CdeNotConfiguredError, CdePayloadError
+from app.core.cde.errors import (
+    CdeError,
+    CdeNotBoundError,
+    CdeNotConfiguredError,
+    CdePayloadError,
+)
 from app.core.cde.events import CdeEvent
 from app.core.cde.factory import get_cde_client, reset_cde_clients
 from app.core.cde.fake import FakeCdeClient
@@ -24,6 +29,7 @@ from app.core.cde.protocol import CdeClient
 from app.core.cde.types import CdeDocument, CdeMail, CdeMailDraft, CdePostResult
 
 __all__ = [
+    "CDE_ACTIONS",
     "CdeClient",
     "CdeDocument",
     "CdeError",
@@ -31,15 +37,17 @@ __all__ = [
     "CdeEventKind",
     "CdeMail",
     "CdeMailDraft",
+    "CdeNotBoundError",
     "CdeNotConfiguredError",
     "CdePayloadError",
     "CdePostResult",
     "FakeCdeClient",
     "aconex_enabled",
+    "bound_cde_project_id",
+    "cde_id",
     "classify_cde_event",
     "connector_mode",
     "connector_note",
-    "default_cde_project_id",
     "event_poll_enabled",
     "get_cde_client",
     "ingest_cde_bytes",

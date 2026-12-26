@@ -326,6 +326,9 @@ class Project(Base):
     # The project's identity set (app.core.project_identity), JSON text:
     # written when the record, profile or documents change; read per turn.
     identity: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The Aconex project an admin connected; the only one this project's
+    # mail and documents come from (app.core.cde.binding). Nullable: none.
+    cde_project_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String, nullable=False, default="active")
     aconex_connected: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False

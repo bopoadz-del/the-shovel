@@ -955,13 +955,17 @@ async def _run_container_action(action: str, context: Dict[str, Any]) -> Optiona
         actions = set()
     if action not in actions:
         return None
+    params = dict(context.get("params") or {})
+    if context.get("project_id"):
+        # The run's own project, never one named among a model's inputs.
+        params.pop("project_id", None)
     envelope: Dict[str, Any] = {
         "action": action,
         "project_id": context.get("project_id"),
         "message": context.get("message"),
         "document_ids": context.get("document_ids") or [],
     }
-    envelope.update({k: v for k, v in (context.get("params") or {}).items() if v is not None})
+    envelope.update({k: v for k, v in params.items() if v is not None})
     if action == "payment_certificate":
         try:
             from app.containers.construction.boq import ipc_args_from_ask
@@ -970,7 +974,7 @@ async def _run_container_action(action: str, context: Dict[str, Any]) -> Optiona
         except Exception:  # noqa: BLE001
             logger.debug("IPC ask coercion skipped", exc_info=True)
     try:
-        result = await con.execute(envelope, dict(context.get("params") or {}))
+        result = await con.execute(envelope, params)
     except Exception as e:  # noqa: BLE001
         logger.exception("generic container action %s failed", action)
         return {"handled": True, "status": "error",

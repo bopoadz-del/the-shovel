@@ -312,13 +312,17 @@ def test_aconex_block_sync_indexes_only_for_admin(monkeypatch, role, expect_eage
         seen.append(eager_index)
         return {"stored": 0, "documents": []}
 
+    async def _bound(project_id):
+        return f"connected-to-{project_id}"
+
     monkeypatch.setattr(cde, "sync_cde_documents", _sync)
+    monkeypatch.setattr(cde, "bound_cde_project_id", _bound)
     block = AconexBlock()
     privileges.set_caller_role(role)
     try:
         asyncio.run(block.execute(
-            {"project_id": "p1", "cde_project_id": "cde-1"},
-            {"operation": "sync", "project_id": "p1", "cde_project_id": "cde-1"},
+            {"project_id": "p1"},
+            {"operation": "sync", "project_id": "p1"},
         ))
     finally:
         privileges.set_caller_role(None)

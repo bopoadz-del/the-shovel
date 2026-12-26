@@ -21,6 +21,7 @@ from app.core.cde import (
 )
 from app.core.cde.aconex import AconexCdeClient
 from app.core.cde.types import CdeMailDraft
+from app.core import privileges, projects as store, users as users_store
 from app.main import app
 from tests._dev_key import DEV_KEY
 from tests._fixture_values import ENV_SECRET_03, ENV_SECRET_04
@@ -49,6 +50,12 @@ def _new_project(client: TestClient, name: str = "CDE Corpus") -> dict:
     r = client.post("/v1/projects", json={"name": name, "client": "ACME"}, headers=H)
     assert r.status_code == 201, r.text
     return r.json()
+
+
+def _connect(project_id: str, cde_project_id: str = "cde-proj") -> str:
+    """The Aconex project an admin connected to this project."""
+    assert store.set_cde_project(project_id, cde_project_id)
+    return project_id
 
 
 # ── interface + fake adapter ─────────────────────────────────────────────────
@@ -233,7 +240,7 @@ async def test_draft_and_post_rfi_records_on_fake_adapter(fake_cde):
 
 
 @pytest.mark.asyncio
-async def test_construction_action_posts_through_interface(fake_cde):
+async def test_construction_action_posts_through_interface(fake_cde, client):
     pytest.importorskip("app.containers.construction")
     from tests.conftest import is_construction_kit_enabled
 
@@ -242,9 +249,10 @@ async def test_construction_action_posts_through_interface(fake_cde):
     from app.containers.construction import ConstructionContainer
 
     container = ConstructionContainer()
+    privileges.set_caller_user(users_store.SYSTEM_USER_ID)
     result = await container.cde_post_rfi(
         {
-            "cde_project_id": "cde-proj",
+            "project_id": _connect(_new_project(client)["id"]),
             "subject": "Hold point",
             "body": "Confirm inspection at grid A.",
         },
@@ -325,9 +333,9 @@ def test_sync_and_post_fail_closed_when_not_configured(client, monkeypatch):
     monkeypatch.delenv("ACONEX_ACCESS_TOKEN", raising=False)
     reset_cde_clients()
     proj = _new_project(client, "No Client")
+    _connect(proj["id"], "1879")
     sync = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/sync",
-        json={"cde_project_id": "1879"},
         headers=H,
     )
     assert sync.status_code == 409
@@ -335,7 +343,6 @@ def test_sync_and_post_fail_closed_when_not_configured(client, monkeypatch):
     post = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/rfi",
         json={
-            "cde_project_id": "1879",
             "subject": "Query",
             "body": "Please confirm.",
         },
@@ -348,11 +355,10 @@ def test_sync_and_post_fail_closed_when_not_configured(client, monkeypatch):
 def test_sync_fake_document_and_post_rfi_via_http(client, fake_cde, monkeypatch):
     monkeypatch.setenv("RAG_EMBEDDING_MODEL", "fake")
     monkeypatch.setenv("INDEX_ON_UPLOAD", "false")
-    monkeypatch.setenv("ACONEX_PROJECT_ID", "cde-proj")
     proj = _new_project(client, "HTTP Sync")
+    _connect(proj["id"])
     sync = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/sync",
-        json={"cde_project_id": "cde-proj"},
         headers=H,
     )
     assert sync.status_code == 200, sync.text
@@ -373,7 +379,6 @@ def test_sync_fake_document_and_post_rfi_via_http(client, fake_cde, monkeypatch)
     posted = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/rfi",
         json={
-            "cde_project_id": "cde-proj",
             "subject": "Upstand height",
             "question": "Confirm 200mm upstand.",
         },

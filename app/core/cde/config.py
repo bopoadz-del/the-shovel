@@ -59,6 +59,8 @@ def aconex_user_site() -> str:
 
 
 def default_cde_project_id() -> str:
+    """The CDE project of the server's own poll loop. No request reads it: a
+    project reaches only its own (``app.core.cde.binding``)."""
     return os.getenv("ACONEX_PROJECT_ID", "").strip()
 
 

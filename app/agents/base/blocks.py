@@ -109,6 +109,14 @@ async def adapt_construction(call: ToolCall, block_input: Any, block_params: Any
             block_input = (await _off_loop(_resolve_block_file_input, project_id, block_input))
         if isinstance(block_params, dict):
             block_params = (await _off_loop(_resolve_block_file_input, project_id, block_params))
+    if project_id:
+        from app.core.cde import CDE_ACTIONS
+
+        named = next((source.get("action") for source in (block_params, block_input)
+                      if isinstance(source, dict) and source.get("action")), "")
+        if named in CDE_ACTIONS:
+            # The turn's own project, never one the model names.
+            block_params = {**(block_params or {}), "project_id": project_id}
     if user_message:
         # The model may rewrite the scope of these document actions, so the
         # refuse path would miss the operator's original request. Pass the

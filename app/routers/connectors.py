@@ -1,7 +1,9 @@
 """Aconex / CDE connector HTTP surface.
 
 GET/POST ``/v1/projects/{id}/connectors`` stay honest about flag vs oauth vs
-not_configured. Sync and RFI post go through the vendor-neutral CDE client.
+not_configured. Sync, RFI post and events go through the vendor-neutral CDE
+client, in the one CDE project an admin connected to the project
+(``app.core.cde.binding``); a CDE project id in the request is ignored.
 """
 
 from __future__ import annotations
@@ -16,9 +18,9 @@ from app.core.cde import (
     CdeError,
     CdeNotConfiguredError,
     CdePayloadError,
+    bound_cde_project_id,
     connector_mode,
     connector_note,
-    default_cde_project_id,
     post_rfi_draft,
     process_cde_events,
     sync_cde_documents,
@@ -33,12 +35,7 @@ class ConnectorRequest(BaseModel):
     connected: bool = True
 
 
-class CdeSyncRequest(BaseModel):
-    cde_project_id: Optional[str] = None
-
-
 class CdeRfiPostRequest(BaseModel):
-    cde_project_id: Optional[str] = None
     subject: Optional[str] = None
     body: Optional[str] = None
     question: Optional[str] = None
@@ -54,21 +51,9 @@ class CdeEventsRequest(BaseModel):
     allocate a Fork RFI number and does not persist a register.
     """
 
-    cde_project_id: Optional[str] = None
     events: Optional[list[Dict[str, Any]]] = None
     ingest_documents: bool = False
     mailbox: str = "inbox"
-
-
-def _resolve_cde_project_id(explicit: Optional[str]) -> str:
-    cid = (explicit or default_cde_project_id()).strip()
-    if not cid:
-        raise HTTPException(
-            400,
-            "cde_project_id is required (body or ACONEX_PROJECT_ID). "
-            "That id is the CDE project, not a Fork register.",
-        )
-    return cid
 
 
 def _cde_http_error(exc: Exception) -> HTTPException:
@@ -89,6 +74,7 @@ def connector_payload(project_id: str, proj: Dict[str, Any]) -> Dict[str, Any]:
         "connected": connected,
         "mode": mode,
         "vendor": "aconex",
+        "cde_project_id": proj.get("cde_project_id"),
         "note": connector_note(mode),
     }
 
@@ -144,15 +130,14 @@ async def list_connectors(project_id: str, auth: dict = Depends(require_user)):
 )
 async def sync_aconex(
     project_id: str,
-    req: CdeSyncRequest,
     background_tasks: BackgroundTasks,
     auth: dict = Depends(require_user),
 ):
     """Pull CDE documents into the project corpus (RAG cache)."""
     _owned_or_404(project_id, auth["user_id"])
     privileges.raise_unless_may_add_to_project_rag(auth.get("role"))
-    cde_project_id = _resolve_cde_project_id(req.cde_project_id)
     try:
+        cde_project_id = await bound_cde_project_id(project_id)
         result = await sync_cde_documents(
             project_id,
             cde_project_id,
@@ -192,10 +177,9 @@ async def post_aconex_rfi(
 ):
     """Post an RFI draft to the CDE. The chat bubble is not the register."""
     _owned_or_404(project_id, auth["user_id"])
-    cde_project_id = _resolve_cde_project_id(req.cde_project_id)
     payload = req.model_dump(exclude_none=True)
-    payload.pop("cde_project_id", None)
     try:
+        cde_project_id = await bound_cde_project_id(project_id)
         posted = await post_rfi_draft(cde_project_id, payload)
     except (CdeNotConfiguredError, CdeError) as exc:
         raise _cde_http_error(exc) from exc
@@ -234,8 +218,8 @@ async def poll_aconex_events(
     _owned_or_404(project_id, auth["user_id"])
     if req.ingest_documents:
         privileges.raise_unless_may_add_to_project_rag(auth.get("role"))
-    cde_project_id = _resolve_cde_project_id(req.cde_project_id)
     try:
+        cde_project_id = await bound_cde_project_id(project_id)
         result = await process_cde_events(
             cde_project_id,
             payloads=req.events,

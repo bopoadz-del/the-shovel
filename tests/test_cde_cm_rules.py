@@ -27,6 +27,7 @@ from app.core.cde import (
 from app.core.cde.events import event_from_payload
 from app.core.cde.poll import run_poll_once
 from app.core.delay_advice import DelayKind, classify_delay
+from app.core import privileges, projects as store, users as users_store
 from app.main import app
 from tests._dev_key import DEV_KEY
 
@@ -54,6 +55,12 @@ def _new_project(client: TestClient, name: str = "CDE CM") -> dict:
     r = client.post("/v1/projects", json={"name": name, "client": "ACME"}, headers=H)
     assert r.status_code == 201, r.text
     return r.json()
+
+
+def _connect(project_id: str, cde_project_id: str = "cde-proj") -> str:
+    """The Aconex project an admin connected to this project."""
+    assert store.set_cde_project(project_id, cde_project_id)
+    return project_id
 
 
 def _hold_point() -> CdeEvent:
@@ -266,11 +273,11 @@ async def test_background_poll_is_noop_when_disabled(monkeypatch):
 
 
 def test_http_poll_events_with_fake(client, fake_cde, monkeypatch):
-    monkeypatch.setenv("ACONEX_PROJECT_ID", "cde-proj")
     proj = _new_project(client, "HTTP Events")
+    _connect(proj["id"])
     r = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/events",
-        json={"cde_project_id": "cde-proj"},
+        json={},
         headers=H,
     )
     assert r.status_code == 200, r.text
@@ -282,8 +289,8 @@ def test_http_poll_events_with_fake(client, fake_cde, monkeypatch):
 
 
 def test_http_subscribe_without_id_is_rejected(client, fake_cde, monkeypatch):
-    monkeypatch.setenv("ACONEX_PROJECT_ID", "cde-proj")
     proj = _new_project(client, "No Id")
+    _connect(proj["id"])
     r = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/events",
         json={"events": [{"subject": "RFI", "rfi_number": "RFI-0001"}]},
@@ -299,9 +306,10 @@ def test_http_events_fail_closed_when_not_configured(client, monkeypatch):
     monkeypatch.delenv("ACONEX_ACCESS_TOKEN", raising=False)
     reset_cde_clients()
     proj = _new_project(client, "No Client Events")
+    _connect(proj["id"], "1879")
     r = client.post(
         f"/v1/projects/{proj['id']}/connectors/aconex/events",
-        json={"cde_project_id": "1879"},
+        json={},
         headers=H,
     )
     assert r.status_code == 409
@@ -309,7 +317,7 @@ def test_http_events_fail_closed_when_not_configured(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_construction_action_polls_through_interface(fake_cde):
+async def test_construction_action_polls_through_interface(fake_cde, client):
     pytest.importorskip("app.containers.construction")
     from tests.conftest import is_construction_kit_enabled
 
@@ -318,8 +326,9 @@ async def test_construction_action_polls_through_interface(fake_cde):
     from app.containers.construction import ConstructionContainer
 
     container = ConstructionContainer()
+    privileges.set_caller_user(users_store.SYSTEM_USER_ID)
     result = await container.cde_poll_events(
-        {"cde_project_id": "cde-proj"},
+        {"project_id": _connect(_new_project(client)["id"])},
         {},
     )
     assert result["status"] == "ok"
