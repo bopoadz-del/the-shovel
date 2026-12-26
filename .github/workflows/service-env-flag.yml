@@ -13,7 +13,8 @@ name: service-env-flag
 # tests/test_service_env_flag.py). It drives the runner's `aws` CLI and
 # parses its JSON; the repository imports no AWS SDK.
 #   1. `key` must be on the script's ALLOWLIST and `value` must fit its kind,
-#      or the job fails before any AWS read.
+#      or the job fails before any AWS read. A key on its OFF_ONLY list takes
+#      `false` (turn off) or `read` (tell on or off), never an "on" value.
 #   2. Plan (execute=false, default) prints only `KEY=<current value>` and
 #      how the key is mapped in the live task definition. No other field of
 #      the secret is ever printed.
