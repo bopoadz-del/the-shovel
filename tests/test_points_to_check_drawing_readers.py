@@ -1354,7 +1354,7 @@ def test_a_new_project_takes_only_the_type_it_is_given(params, words):
     assert plan.understanding.startswith(words)
     assert workflow_templates._build_new_project_setup(params).understanding == plan.understanding
     assert "data" not in " ".join(s.description for s in plan.steps).lower()
-    assert ScheduleScope().project_type == ""
+    assert ScheduleScope().project_type is None
 
 
 # ── L2-088: no threshold that nothing applies ───────────────────────────────
