@@ -150,6 +150,9 @@ NORMAL_FINISH = "stop"
 #: providers omit the reason on the last chunk, so it reads as a normal stop
 #: unless nothing was written (GRADER 1420Z on #449).
 UNREPORTED_FINISH = "unreported"
+#: The turn's own time ran out while the reply was being written: a reply cut
+#: short, like the provider's length limit (``cut_short``).
+OUT_OF_TIME = "out_of_time"
 #: The exit stage that removes citations the turn cannot back.
 CITATION_STAGE = "citation_gate"
 #: A reply that did not end normally (a length limit, a tool call left

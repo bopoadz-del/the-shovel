@@ -195,6 +195,7 @@
     "required_groups": [],
     "feeds": [],
     "fed_by": [
+      "formula:calendar_date_step",
       "formula:precast_beam_erection_check"
     ]
   },

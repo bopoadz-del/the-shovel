@@ -1,14 +1,16 @@
 """The calendar days between two dates, or a date shifted by a whole period.
 
-Elapsed difference: the start day is not counted and the end day is. A month
-or a year keeps the same day of the month, or the last day of a shorter
-month. No working-day calendar and no time zone.
+Elapsed difference: the start day is not counted and the end day is. Beside
+it stand the days counting both dates, and the working days among them when
+the caller names the weekdays off: no day off is assumed. A month or a year
+keeps the same day of the month, or the last day of a shorter month. No
+public holidays and no time zone.
 """
 from __future__ import annotations
 
 import calendar
 from datetime import date, timedelta
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.lib.formula_registry import Param, formula
 
@@ -22,11 +24,17 @@ _RULE = (
     "a month or a year keeps the same day of the month, or the last day of "
     "a shorter month"
 )
+_WINDOW_NOTE = (
+    "Days counting both dates counts the start day as well; working days leaves "
+    "out only the weekly days off given, never a public holiday."
+)
 
 
 def _present(value: Any) -> bool:
     if value is None:
         return False
+    if isinstance(value, (list, tuple)):
+        return bool(value)
     return bool(value.strip()) if isinstance(value, str) else True
 
 
@@ -59,6 +67,24 @@ def _period(unit: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     return name, None
 
 
+def _days_off(value: Any) -> Tuple[List[int], Optional[Dict[str, Any]]]:
+    """The weekdays off as numbers (Monday 0), from names in a list or a text."""
+    names = value if isinstance(value, (list, tuple)) else str(value or "").replace(",", " ").split()
+    week = {name.lower(): number for days in (calendar.day_name, calendar.day_abbr)
+            for number, name in enumerate(days)}
+    given = [str(name).strip().lower() for name in names]
+    if any(name not in week for name in given):
+        return [], _refusal("unknown_day", "weekdays_off")
+    return sorted({week[name] for name in given}), None
+
+
+def _worked(start: date, days: int, off: List[int]) -> int:
+    """How many of ``days`` days from ``start`` are not on a weekday off."""
+    weeks, rest = divmod(days, _WEEK_DAYS)
+    return weeks * (_WEEK_DAYS - len(off)) + sum(
+        (start.weekday() + i) % _WEEK_DAYS not in off for i in range(rest))
+
+
 def _on_calendar(ordinal: int) -> Optional[date]:
     if ordinal < date.min.toordinal() or ordinal > date.max.toordinal():
         return None
@@ -88,16 +114,20 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
     description=(
         "The calendar days between two dates, or the date a whole number of "
         "days, weeks, months or years before or after a date. The count is the "
-        "elapsed difference. A month or a year keeps the same day of the month, "
-        "or the last day of a shorter month."
+        "elapsed difference; the days counting both dates, and the working days "
+        "among them when the weekly days off are given, stand beside it. A "
+        "month or a year keeps the same day of the month, or the last day of a "
+        "shorter month."
     ),
     inputs={
         "start_date": Param("-", label="start date"),
         "end_date": Param("-", label="end date"),
         "amount": Param("count", -_SPAN, _SPAN, label="period count"),
         "period_unit": Param("-", label="period unit"),
+        "weekdays_off": Param("-", label="weekly days off, by name"),
     },
-    outputs={"elapsed_days": "d", "elapsed_weeks": "week", "result_date": "-", "rule": "-"},
+    outputs={"elapsed_days": "d", "elapsed_weeks": "week", "days_counting_both_dates": "d",
+             "working_days": "days", "result_date": "-", "rule": "-"},
     main_output="elapsed_days",
     standard="Gregorian calendar",
     when_to_use=(
@@ -110,7 +140,12 @@ def _shift(start: date, amount: int, period: str) -> Optional[date]:
         "2041-03-10 to a milestone date of 2041-04-09 are start_date and "
         "end_date, giving elapsed_days 30. The same span in weeks is the "
         "output elapsed_weeks: a plan step that names it gives a figure in "
-        "weeks, so a quantity divided by it is a rate per week."
+        "weeks, so a quantity divided by it is a rate per week. The days an "
+        "activity has from its start date to its finish date, both worked, are "
+        "the output days_counting_both_dates; with weekdays_off given, "
+        "working_days leaves out the days off: 2041-03-10 to 2041-03-19 is "
+        "elapsed_days 9, days_counting_both_dates 10 and, with weekdays_off "
+        "sunday, working_days 8."
     ),
 )
 def calendar_date_step(
@@ -118,6 +153,7 @@ def calendar_date_step(
     end_date: str = "",
     amount: Optional[float] = None,
     period_unit: str = "",
+    weekdays_off: Any = "",
 ) -> Dict[str, Any]:
     """Days from start to end, or start shifted by a whole period. A date that
     is not a calendar date, a part of a period, an unknown period, both an end
@@ -140,8 +176,19 @@ def calendar_date_step(
             bad["needs_input"] = ["end_date"]
             return bad
         days = (end - start).days
-        return {"elapsed_days": days, "elapsed_weeks": round(days / 7, 10), "rule": _RULE,
-                "standard": "Gregorian calendar"}
+        out = {"elapsed_days": days, "elapsed_weeks": round(days / 7, 10), "rule": _RULE,
+               "standard": "Gregorian calendar"}
+        off, bad = _days_off(weekdays_off)
+        if bad:
+            return bad
+        if days >= 0:
+            out["days_counting_both_dates"] = days + 1
+            out["note"] = _WINDOW_NOTE
+            if off:
+                out["working_days"] = _worked(start, days + 1, off)
+        return out
+    if _present(weekdays_off):
+        return _refusal("weekdays_off only applies with end_date", "end_date")
     whole, bad = _whole(amount)
     if bad:
         return bad

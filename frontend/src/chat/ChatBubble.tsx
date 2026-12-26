@@ -21,6 +21,7 @@ import './ChatBubble.css'
 
 import type { ChatMessage, ExportDescriptor } from './types'
 import ShowWorking from './ShowWorking'
+import StepsPanel from './StepsPanel'
 import { plainMetadata } from './userFacingText'
 import { citationMarkerFromHref, linkCitationMarkers } from './citationMarkers'
 
@@ -76,12 +77,27 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
   const exports = message.exports ?? []
   const toolStatus = message.toolStatus ? plainMetadata(message.toolStatus) : ''
 
+  // How the answer was worked out, beside its text and never part of it: the
+  // steps as they run, and the working sheet once the turn is over.
+  const working = isUser ? null : (
+    <>
+      {message.steps && <StepsPanel steps={message.steps} streaming={!!message.streaming} />}
+      {!message.streaming && message.sheet !== undefined && (
+        <ShowWorking sheet={message.sheet} ended={message.ended} />
+      )}
+    </>
+  )
+
   if (message.error) {
     return (
-      <div className="chat-bubble chat-bubble--error" role="alert">
-        <AlertTriangle size={18} className="chat-bubble__error-icon" />
-        <span>{message.content || 'Something went wrong. Please try again.'}</span>
-      </div>
+      <>
+        <div className="chat-bubble chat-bubble--error" role="alert">
+          <AlertTriangle size={18} className="chat-bubble__error-icon" />
+          <span>{message.content || 'Something went wrong. Please try again.'}</span>
+        </div>
+        {/* How far it got, under what went wrong. */}
+        <div className="chat-bubble__under-error">{working}</div>
+      </>
     )
   }
 
@@ -113,16 +129,19 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
           )}
         </div>
 
+        {message.brokeOff && (
+          <div className="chat-bubble__broke-off" role="alert">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{message.brokeOff}</span>
+          </div>
+        )}
+
+        {working}
+
         {/* Rule 5 of the answer contract: the lead above is the answer; the
             supporting text the contract moved out of it travels here, word
             for word, under the answer, shown open; the user may close it. It sits
             outside the answer's own text, like the Sources panel. */}
-        {/* The working sheet of a catalogue-path turn, folded under the
-            answer: display only, the answer text above is untouched. */}
-        {!isUser && !message.streaming && message.sheet !== undefined && (
-          <ShowWorking sheet={message.sheet} ended={message.ended} />
-        )}
-
         {detailsMarkdown && !message.streaming && (
           <details className="chat-bubble__details" open>
             <summary className="chat-bubble__details-summary">More detail</summary>
@@ -197,10 +216,14 @@ function propsEqual(prev: Props, next: Props): boolean {
     a.details === b.details &&
     !!a.streaming === !!b.streaming &&
     !!a.error === !!b.error &&
+    a.brokeOff === b.brokeOff &&
     a.toolStatus === b.toolStatus &&
     a.exports === b.exports &&
     a.citations === b.citations &&
     a.sheet === b.sheet &&
+    a.steps === b.steps &&
+    a.ended === b.ended &&
+    a.storedId === b.storedId &&
     !!prev.onDownload === !!next.onDownload &&
     !!prev.onCitation === !!next.onCitation
   )

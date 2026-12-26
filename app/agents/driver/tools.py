@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 SELECT_HAT = "select_hat"
+#: What a user reads while the model picks a hat.
+SELECT_HAT_NAME = "Point of view"
 
 
 def select_hat_schema(disciplines: List[str]) -> Dict[str, Any]:
@@ -236,6 +238,9 @@ def unsupported_calculation(calculation: Any) -> Optional[str]:
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).
 SHEET_UPDATE = "sheet_update"
 RUN_STEP = "run_step"
+#: What a user reads while the model writes the sheet. A step is read by the
+#: name of the calculation it runs.
+SHEET_NAME = "Working sheet"
 
 
 def sheet_schemas() -> List[Dict[str, Any]]:
@@ -279,8 +284,8 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "description": ("Write this turn's working sheet: the givens (each figure with its unit and "
                             "source), the plan (one step per formula, inputs by reference) and the inputs "
                             "still missing. A given or step with an existing id replaces it. Results are "
-                            "never written here: run_step writes them. The sheet is handed back after "
-                            "every call."),
+                            "never written here: run_step writes them. You are given the sheet as it "
+                            "stands before every reply."),
             "parameters": {"type": "object", "properties": {
                 "givens": {"type": "array", "items": given},
                 "plan": {"type": "array", "items": step},

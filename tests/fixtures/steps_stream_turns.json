@@ -1,0 +1,1040 @@
+{
+ "ended": {
+  "question": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?",
+  "events": [
+   {
+    "type": "tool_call",
+    "tool": "search_project_documents",
+    "name": "search_project_documents",
+    "args_preview": "{\"query\": \"slab thickness PRJ-000000\", \"document_ids\": [\"3f2b8c1e-9a7d-4c1b-8f7e-0123456789ab\"]}",
+    "call": "1.1",
+    "round": 1,
+    "what": "Project document search: slab thickness PRJ-000000",
+    "stage": "searching",
+    "label": "Searching the documents…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "search_project_documents",
+    "name": "search_project_documents",
+    "ok": true,
+    "call": "1.1",
+    "round": 1,
+    "needs": false,
+    "found": "2 passages: Invented specification.pdf, Invented wall drawing.pdf"
+   },
+   {
+    "type": "tool_call",
+    "tool": "sheet_update",
+    "name": "sheet_update",
+    "args_preview": "{\"givens\": [{\"id\": \"g1\", \"what\": \"slab length\", \"value\": 18, \"unit\": \"m\"}, {\"id\": \"g2\", \"what\": \"slab width\", \"value\": 9, \"unit\": \"m\"}, {\"id\": \"g3\", \"what\": \"slab thickness\", \"value\": 0.3, \"unit\": \"m\"",
+    "call": "1.2",
+    "round": 1,
+    "what": "Working sheet: slab length 18 m, slab width 9 m, slab thickness 0.3 m, wastage factor 1.05; to work out: Concrete volume, Arithmetic step",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "sheet_update",
+    "name": "sheet_update",
+    "ok": true,
+    "call": "1.2",
+    "round": 1,
+    "needs": false,
+    "found": ""
+   },
+   {
+    "type": "sheet",
+    "round": 1,
+    "sheet": {
+     "question": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 18.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 9.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.05,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "value"
+      }
+     ],
+     "steps": [],
+     "missing": [],
+     "done": false
+    }
+   },
+   {
+    "type": "tool_call",
+    "tool": "run_step",
+    "name": "run_step",
+    "args_preview": "{\"step\": \"s1\"}",
+    "call": "2.1",
+    "round": 2,
+    "what": "Concrete volume: length 18 m, width 9 m, thickness 0.3 m",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "run_step",
+    "name": "run_step",
+    "ok": true,
+    "call": "2.1",
+    "round": 2,
+    "needs": false,
+    "found": "Volume is 48.6 m³"
+   },
+   {
+    "type": "tool_call",
+    "tool": "construction_calc",
+    "name": "construction_calc",
+    "args_preview": "{\"calculation\": \"concrete_volume\", \"params\": {\"length_m\": 18, \"width_m\": 9}}",
+    "call": "2.2",
+    "round": 2,
+    "what": "Concrete volume: length 18 m, width 9 m",
+    "stage": "calculating",
+    "label": "Calculating…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "construction_calc",
+    "name": "construction_calc",
+    "ok": true,
+    "call": "2.2",
+    "round": 2,
+    "needs": false,
+    "found": "Volume is 48.6 m³"
+   },
+   {
+    "type": "tool_call",
+    "tool": "construction_calc",
+    "name": "construction_calc",
+    "args_preview": "{\"calculation\": \"tolerance_check\", \"params\": {\"measured\": 1}}",
+    "call": "2.3",
+    "round": 2,
+    "what": "Tolerance check: measured value 1",
+    "stage": "calculating",
+    "label": "Calculating…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "construction_calc",
+    "name": "construction_calc",
+    "ok": false,
+    "call": "2.3",
+    "round": 2,
+    "needs": true,
+    "found": "Still needs: specified value, plus tolerance"
+   },
+   {
+    "type": "sheet",
+    "round": 2,
+    "sheet": {
+     "question": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 18.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 9.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.05,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "value"
+      }
+     ],
+     "steps": [
+      {
+       "id": "s1",
+       "call_id": "c2-0",
+       "entry": "formula:concrete_volume",
+       "status": "done",
+       "result": {
+        "name": "volume_m3",
+        "value": 48.6,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "length_m": 18.0,
+        "width_m": 9.0,
+        "thickness_m": 0.3
+       },
+       "defaults_used": [
+        {
+         "parameter": "shape",
+         "value": "rectangular",
+         "label": "shape"
+        },
+        {
+         "parameter": "quantity",
+         "value": 1,
+         "label": "number of elements"
+        }
+       ]
+      }
+     ],
+     "missing": [],
+     "done": false
+    }
+   },
+   {
+    "type": "tool_call",
+    "tool": "run_step",
+    "name": "run_step",
+    "args_preview": "{\"step\": \"s2\"}",
+    "call": "3.1",
+    "round": 3,
+    "what": "Arithmetic step: first value 48.6 m³, second value 1.05, operator multiply",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "run_step",
+    "name": "run_step",
+    "ok": false,
+    "call": "3.1",
+    "round": 3,
+    "needs": false,
+    "found": ""
+   },
+   {
+    "type": "sheet",
+    "round": 3,
+    "sheet": {
+     "question": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 18.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 9.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.05,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "value"
+      }
+     ],
+     "steps": [
+      {
+       "id": "s1",
+       "call_id": "c2-0",
+       "entry": "formula:concrete_volume",
+       "status": "done",
+       "result": {
+        "name": "volume_m3",
+        "value": 48.6,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "length_m": 18.0,
+        "width_m": 9.0,
+        "thickness_m": 0.3
+       },
+       "defaults_used": [
+        {
+         "parameter": "shape",
+         "value": "rectangular",
+         "label": "shape"
+        },
+        {
+         "parameter": "quantity",
+         "value": 1,
+         "label": "number of elements"
+        }
+       ]
+      },
+      {
+       "id": "s2",
+       "call_id": "c3-0",
+       "entry": "formula:arithmetic_step",
+       "status": "failed",
+       "error": "arithmetic_step has no output 'value'; set the step's output to one of: result"
+      }
+     ],
+     "missing": [],
+     "done": false
+    }
+   },
+   {
+    "type": "tool_call",
+    "tool": "sheet_update",
+    "name": "sheet_update",
+    "args_preview": "{\"plan\": [{\"id\": \"s2\", \"entry\": \"formula:arithmetic_step\", \"output\": \"result\", \"inputs\": {\"a\": \"s1\", \"b\": \"g4\", \"operator\": \"multiply\"}}]}",
+    "call": "4.1",
+    "round": 4,
+    "what": "Working sheet: to work out: Arithmetic step",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "sheet_update",
+    "name": "sheet_update",
+    "ok": true,
+    "call": "4.1",
+    "round": 4,
+    "needs": false,
+    "found": ""
+   },
+   {
+    "type": "tool_call",
+    "tool": "run_step",
+    "name": "run_step",
+    "args_preview": "{\"step\": \"s2\"}",
+    "call": "4.2",
+    "round": 4,
+    "what": "Arithmetic step: first value 48.6 m³, second value 1.05, operator multiply",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "run_step",
+    "name": "run_step",
+    "ok": true,
+    "call": "4.2",
+    "round": 4,
+    "needs": false,
+    "found": "Result is 51.03 m³"
+   },
+   {
+    "type": "sheet",
+    "round": 4,
+    "sheet": {
+     "question": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 18.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 9.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.05,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "result"
+      }
+     ],
+     "steps": [
+      {
+       "id": "s1",
+       "call_id": "c2-0",
+       "entry": "formula:concrete_volume",
+       "status": "done",
+       "result": {
+        "name": "volume_m3",
+        "value": 48.6,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "length_m": 18.0,
+        "width_m": 9.0,
+        "thickness_m": 0.3
+       },
+       "defaults_used": [
+        {
+         "parameter": "shape",
+         "value": "rectangular",
+         "label": "shape"
+        },
+        {
+         "parameter": "quantity",
+         "value": 1,
+         "label": "number of elements"
+        }
+       ]
+      },
+      {
+       "id": "s2",
+       "call_id": "c4-1",
+       "entry": "formula:arithmetic_step",
+       "status": "done",
+       "result": {
+        "name": "result",
+        "value": 51.03,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "a": 48.6,
+        "b": 1.05,
+        "operator": "multiply",
+        "a_unit": "m3",
+        "b_unit": "-"
+       },
+       "method": "48.6 m3 * 1.05 - = 51.03 m3",
+       "rests_on_defaults": [
+        {
+         "step": "s1",
+         "result": {
+          "name": "volume_m3",
+          "value": 48.6,
+          "unit": "m3"
+         },
+         "defaults_used": [
+          {
+           "parameter": "shape",
+           "value": "rectangular",
+           "label": "shape"
+          },
+          {
+           "parameter": "quantity",
+           "value": 1,
+           "label": "number of elements"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "missing": [],
+     "done": true
+    }
+   },
+   {
+    "type": "token",
+    "content": "The slab needs 48.6 m3 of concrete. With the wastage it is 51.03 m3.\n\nThe Tolerance check calculator needs the specified value and plus tolerance. What values should I use for the specified value and plus tolerance?\n\nAssumed, not given, for the volume: shape rectangular; number of elements 1; carried into the result.\n\n\nThe shape used, rectangular, is an assumed default, not a figure from the project documents.\nThe number of elements used, 1, is an assumed default, not a figure from the project documents.\nSource: Concrete volume — platform calculator (length 18 m, width 9 m)"
+   },
+   {
+    "type": "end",
+    "content": "The slab needs 48.6 m3 of concrete. With the wastage it is 51.03 m3.\n\nThe Tolerance check calculator needs the specified value and plus tolerance. What values should I use for the specified value and plus tolerance?\n\nAssumed, not given, for the volume: shape rectangular; number of elements 1; carried into the result.\n\nThe shape used, rectangular, is an assumed default, not a figure from the project documents.\nThe number of elements used, 1, is an assumed default, not a figure from the project documents.",
+    "sheet": {
+     "question": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 18.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 9.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.05,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "result"
+      }
+     ],
+     "steps": [
+      {
+       "id": "s1",
+       "call_id": "c2-0",
+       "entry": "formula:concrete_volume",
+       "status": "done",
+       "result": {
+        "name": "volume_m3",
+        "value": 48.6,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "length_m": 18.0,
+        "width_m": 9.0,
+        "thickness_m": 0.3
+       },
+       "defaults_used": [
+        {
+         "parameter": "shape",
+         "value": "rectangular",
+         "label": "shape"
+        },
+        {
+         "parameter": "quantity",
+         "value": 1,
+         "label": "number of elements"
+        }
+       ]
+      },
+      {
+       "id": "s2",
+       "call_id": "c4-1",
+       "entry": "formula:arithmetic_step",
+       "status": "done",
+       "result": {
+        "name": "result",
+        "value": 51.03,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "a": 48.6,
+        "b": 1.05,
+        "operator": "multiply",
+        "a_unit": "m3",
+        "b_unit": "-"
+       },
+       "method": "48.6 m3 * 1.05 - = 51.03 m3",
+       "rests_on_defaults": [
+        {
+         "step": "s1",
+         "result": {
+          "name": "volume_m3",
+          "value": 48.6,
+          "unit": "m3"
+         },
+         "defaults_used": [
+          {
+           "parameter": "shape",
+           "value": "rectangular",
+           "label": "shape"
+          },
+          {
+           "parameter": "quantity",
+           "value": 1,
+           "label": "number of elements"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "missing": [],
+     "done": true
+    },
+    "ended": "answer",
+    "message_id": "row-2"
+   }
+  ],
+  "stop": null,
+  "stored": [
+   {
+    "id": "row-1",
+    "role": "user",
+    "content": "How much concrete does an 18 m by 9 m slab, 0.3 m thick, need with 5 percent wastage?"
+   },
+   {
+    "id": "row-2",
+    "role": "assistant",
+    "content": "The slab needs 48.6 m3 of concrete. With the wastage it is 51.03 m3.\n\nThe Tolerance check calculator needs the specified value and plus tolerance. What values should I use for the specified value and plus tolerance?\n\nAssumed, not given, for the volume: shape rectangular; number of elements 1; carried into the result.\n\nThe shape used, rectangular, is an assumed default, not a figure from the project documents.\nThe number of elements used, 1, is an assumed default, not a figure from the project documents."
+   }
+  ]
+ },
+ "stopped while it wrote": {
+  "question": "How much concrete does a 20 m by 15 m slab, 0.3 m thick, need?",
+  "events": [
+   {
+    "type": "tool_call",
+    "tool": "sheet_update",
+    "name": "sheet_update",
+    "args_preview": "{\"givens\": [{\"id\": \"g1\", \"what\": \"slab length\", \"value\": 20, \"unit\": \"m\"}, {\"id\": \"g2\", \"what\": \"slab width\", \"value\": 15, \"unit\": \"m\"}, {\"id\": \"g3\", \"what\": \"slab thickness\", \"value\": 0.3, \"unit\": \"m",
+    "call": "1.1",
+    "round": 1,
+    "what": "Working sheet: slab length 20 m, slab width 15 m, slab thickness 0.3 m, wastage factor 1.1; to work out: Concrete volume, Arithmetic step",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "sheet_update",
+    "name": "sheet_update",
+    "ok": true,
+    "call": "1.1",
+    "round": 1,
+    "needs": false,
+    "found": ""
+   },
+   {
+    "type": "sheet",
+    "round": 1,
+    "sheet": {
+     "question": "How much concrete does a 20 m by 15 m slab, 0.3 m thick, need?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 20.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 15.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.1,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "value"
+      }
+     ],
+     "steps": [],
+     "missing": [],
+     "done": false
+    }
+   },
+   {
+    "type": "tool_call",
+    "tool": "run_step",
+    "name": "run_step",
+    "args_preview": "{\"step\": \"s1\"}",
+    "call": "2.1",
+    "round": 2,
+    "what": "Concrete volume: length 20 m, width 15 m, thickness 0.3 m",
+    "stage": "working",
+    "label": "Working through your request…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "run_step",
+    "name": "run_step",
+    "ok": true,
+    "call": "2.1",
+    "round": 2,
+    "needs": false,
+    "found": "Volume is 90 m³"
+   },
+   {
+    "type": "sheet",
+    "round": 2,
+    "sheet": {
+     "question": "How much concrete does a 20 m by 15 m slab, 0.3 m thick, need?",
+     "givens": [
+      {
+       "id": "g1",
+       "what": "slab length",
+       "value": 20.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g2",
+       "what": "slab width",
+       "value": 15.0,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g3",
+       "what": "slab thickness",
+       "value": 0.3,
+       "unit": "m",
+       "source": "user",
+       "checked": "user",
+       "unit_shown": "m"
+      },
+      {
+       "id": "g4",
+       "what": "wastage factor",
+       "value": 1.1,
+       "unit": "-",
+       "source": "user",
+       "unit_shown": ""
+      }
+     ],
+     "plan": [
+      {
+       "id": "s1",
+       "entry": "formula:concrete_volume",
+       "inputs": {
+        "length_m": "g1",
+        "width_m": "g2",
+        "thickness_m": "g3"
+       },
+       "output": "volume_m3"
+      },
+      {
+       "id": "s2",
+       "entry": "formula:arithmetic_step",
+       "inputs": {
+        "a": "s1",
+        "b": "g4",
+        "operator": "multiply"
+       },
+       "output": "value"
+      }
+     ],
+     "steps": [
+      {
+       "id": "s1",
+       "call_id": "c2-0",
+       "entry": "formula:concrete_volume",
+       "status": "done",
+       "result": {
+        "name": "volume_m3",
+        "value": 90.0,
+        "unit": "m3",
+        "unit_shown": "m³"
+       },
+       "inputs": {
+        "length_m": 20.0,
+        "width_m": 15.0,
+        "thickness_m": 0.3
+       },
+       "defaults_used": [
+        {
+         "parameter": "shape",
+         "value": "rectangular",
+         "label": "shape"
+        },
+        {
+         "parameter": "quantity",
+         "value": 1,
+         "label": "number of elements"
+        }
+       ]
+      }
+     ],
+     "missing": [],
+     "done": false
+    }
+   },
+   {
+    "type": "token",
+    "content": "The slab takes 90 m3 of concrete, measured on the sheet from your three sizes. "
+   }
+  ],
+  "stop": {
+   "conversation_id": "conversation",
+   "stopped": true,
+   "message_id": "row-2"
+  },
+  "stored": [
+   {
+    "id": "row-1",
+    "role": "user",
+    "content": "How much concrete does a 20 m by 15 m slab, 0.3 m thick, need?"
+   },
+   {
+    "id": "row-2",
+    "role": "assistant",
+    "content": "The slab takes 90 m3 of concrete, measured on the sheet from your three sizes.\n\n_You stopped this answer._"
+   }
+  ]
+ },
+ "stopped before a word": {
+  "question": "What does the specification say about the wall?",
+  "events": [
+   {
+    "type": "tool_call",
+    "tool": "search_project_documents",
+    "name": "search_project_documents",
+    "args_preview": "{\"query\": \"wall thickness\"}",
+    "call": "1.1",
+    "round": 1,
+    "what": "Project document search: wall thickness",
+    "stage": "searching",
+    "label": "Searching the documents…"
+   },
+   {
+    "type": "tool_result",
+    "tool": "search_project_documents",
+    "name": "search_project_documents",
+    "ok": true,
+    "call": "1.1",
+    "round": 1,
+    "needs": false,
+    "found": "2 passages: Invented specification.pdf, Invented wall drawing.pdf"
+   },
+   {
+    "type": "tool_call",
+    "tool": "search_project_documents",
+    "name": "search_project_documents",
+    "args_preview": "{\"query\": \"wall cover\"}",
+    "call": "2.1",
+    "round": 2,
+    "what": "Project document search: wall cover",
+    "stage": "searching",
+    "label": "Searching the documents…"
+   }
+  ],
+  "stop": {
+   "conversation_id": "conversation",
+   "stopped": true,
+   "message_id": "row-2"
+  },
+  "stored": [
+   {
+    "id": "row-1",
+    "role": "user",
+    "content": "What does the specification say about the wall?"
+   },
+   {
+    "id": "row-2",
+    "role": "assistant",
+    "content": "You stopped this answer."
+   }
+  ]
+ }
+}

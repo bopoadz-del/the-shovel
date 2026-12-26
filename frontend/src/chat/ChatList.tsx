@@ -6,6 +6,7 @@
  * works the same as before the redesign.
  */
 import { Fragment, useEffect, useRef } from 'react'
+import { isUnstoredBrokenAnswer } from '../lib/streamOutcome'
 import AnswerFeedback from './AnswerFeedback'
 import ChatBubble from './ChatBubble'
 import type { FeedbackBody, FeedbackEcho } from './feedbackPayload'
@@ -98,14 +99,15 @@ export default function ChatList({
   // breaks the moment this list is memoised or rendered out of order.
   //
   // Numbering is unchanged: EVERY assistant turn advances the index, including
-  // streaming/error/empty ones. The store counts only stored answers, so this
+  // streaming/error/empty ones, except an answer that broke off or was
+  // stopped and was never stored: it stays on the page, so it must not push the later ones on. The store counts only stored answers, so this
   // index is a fallback: an answer whose stored id is known is named by it.
   // (10 Dec: a stalled turn before the pressed answer shifted the index and
   // the Word and Excel downloads gave no file.)
   const assistantIndexById = new Map<string, number>()
   let assistantSeen = 0
   for (const msg of messages) {
-    if (msg.role === 'assistant') {
+    if (msg.role === 'assistant' && !isUnstoredBrokenAnswer(msg)) {
       assistantIndexById.set(msg.id, assistantSeen)
       assistantSeen += 1
     }
@@ -116,7 +118,7 @@ export default function ChatList({
       {messages.map((msg) => {
         let downloadHandler: ((format: 'docx' | 'xlsx') => void) | undefined
         const isDownloadable =
-          msg.role === 'assistant' && !msg.streaming && !msg.error && msg.content
+          msg.role === 'assistant' && !msg.streaming && !msg.error && !isUnstoredBrokenAnswer(msg) && msg.content
         if (isDownloadable && onDownloadMessage) {
           const idx = assistantIndexById.get(msg.id) ?? 0
           downloadHandler = (format) => onDownloadMessage(idx, format, msg.storedId)

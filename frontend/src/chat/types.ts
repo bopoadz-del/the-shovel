@@ -1,6 +1,8 @@
 /* Shared chat types — kept in their own file so chat/ components don't
  * have to round-trip through pages/ProjectWorkspace for the same shapes. */
 
+import type { StepRow } from './stepRows'
+
 export type MessageRole = 'user' | 'assistant'
 
 export interface CitedSource {
@@ -51,12 +53,23 @@ export interface AnswerCoverage {
   total: number
 }
 
-export interface ChatMessage {
+/** What a turn's own events put on its bubble while it runs. The page's
+ *  message type and this one both extend it, so a field is declared once. */
+export interface TurnExtras {
+  /** One row per call of the turn, for the steps panel. Live only: a
+   *  reopened chat has none. */
+  steps?: StepRow[]
+}
+
+export interface ChatMessage extends TurnExtras {
   id: string
   role: MessageRole
   content: string
   streaming?: boolean
   error?: boolean
+  /** What went wrong, when an error broke the answer off after some of its
+   *  words had arrived. Shown under the words, never part of them. */
+  brokeOff?: string
   /** Transient tool-activity label shown while the agent is calling tools. */
   toolStatus?: string
   /** Top retrieved sources, populated by the SSE 'end' event when RAG fired. */
@@ -70,12 +83,14 @@ export interface ChatMessage {
   /** The answer contract's rule 5: supporting text moved out of the lead,
    *  word for word. Shown under the answer, folded, never deleted. */
   details?: string
-  /** The final working sheet of a catalogue-path turn (SSE 'end'); shown
-   *  folded under the answer by ShowWorking, never merged into its text. */
+  /** The working sheet of a catalogue-path turn, as last sent (SSE 'sheet'
+   *  while it runs, then 'end'); shown folded under the answer by
+   *  ShowWorking once the turn is over, never merged into its text. */
   sheet?: unknown
-  /** trace/1 ending of a catalogue-path turn: answer | asked_input | ceiling. */
+  /** trace/1 ending of a catalogue-path turn (answer | asked_input | ceiling),
+   *  or 'stopped' when the user stopped it. */
   ended?: string
-  /** Id the answer was stored under (the SSE 'end' event's message_id, or a
-   *  reopened row's id). Its download and feedback name the answer by it. */
+  /** Id the answer was stored under (the message_id of the SSE 'end' event or
+   *  of the stop's reply, or a reopened row's id). Its download and feedback name the answer by it. */
   storedId?: string
 }

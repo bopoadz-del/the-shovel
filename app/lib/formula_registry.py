@@ -103,6 +103,10 @@ class Param:
     #: it is not, and taken as that input's value when it is blank. Empty
     #: when the unit is the fixed ``unit`` above.
     unit_from: str = ""
+    #: A tool parameter whose value says, in words a user reads, what the call
+    #: is after (what is searched for, a file's name): it is shown while the
+    #: tool runs. One that holds an id, code or a position is not.
+    for_reader: bool = False
 
     def __post_init__(self) -> None:
         if self.basis and self.basis not in BASES:

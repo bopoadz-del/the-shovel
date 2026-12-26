@@ -32,6 +32,7 @@ import {
   rememberSession,
   renameTitleError,
 } from '../chat/session'
+import { addStep, closeSteps } from '../chat/stepRows'
 import { activityLine } from '../chat/userFacingText'
 import {
   belongsToProjectList,
@@ -44,6 +45,7 @@ import {
 } from '../chat/sessionDocuments'
 import {
   INTERRUPTED_MESSAGE,
+  brokenOffBubble,
   STILL_RUNNING_MESSAGE,
   isInterruptedStream,
   reopenedSession,
@@ -52,7 +54,7 @@ import {
 } from '../lib/streamOutcome'
 import DocumentGraph from '../documents/DocumentGraph'
 import { readCitations, readCoverage, readDetails } from '../chat/citationMarkers'
-import type { AnswerCitation, AnswerCoverage } from '../chat/types'
+import type { AnswerCitation, AnswerCoverage, TurnExtras } from '../chat/types'
 import './pages.css'
 import './workspace.css'
 
@@ -154,12 +156,14 @@ export interface ConversationSummary {
   updated_at: string | null
 }
 
-interface ChatMessage {
+interface ChatMessage extends TurnExtras {
   id: string
   role: MessageRole
   content: string
   streaming?: boolean
   error?: boolean
+  /** What broke the answer off after some of its words had arrived; shown under them. */
+  brokeOff?: string
   /** Transient tool-activity label shown while the agent is calling tools. Cleared on first token. */
   toolStatus?: string
   /** Top retrieved sources, populated from the SSE 'end' event when RAG injection fired. */
@@ -193,12 +197,13 @@ interface ChatMessage {
   coverage?: AnswerCoverage
   /** Supporting text the answer contract moved out of the lead (rule 5). */
   details?: string
-  /** Final working sheet of a catalogue-path turn (SSE 'end'). */
+  /** Working sheet of a catalogue-path turn, as last sent (SSE 'sheet', then 'end'). */
   sheet?: unknown
-  /** trace/1 ending of a catalogue-path turn. */
+  /** trace/1 ending of a catalogue-path turn, or 'stopped' when the user stopped it. */
   ended?: string
-  /** Id the answer was stored under (SSE 'end' message_id, or a reopened
-   *  row's id); the answer's download and feedback name it by this. */
+  /** Id the answer was stored under (message_id of the SSE 'end' or of the
+   *  stop's reply, or a reopened row's id); the answer's download and feedback
+   *  name it by this. */
   storedId?: string
 }
 
@@ -207,6 +212,11 @@ interface ChatMessage {
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8000'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+/** What every ending of a turn does to its bubble: nothing on it runs on. */
+function turnOver(m: ChatMessage): Pick<ChatMessage, 'streaming' | 'toolStatus' | 'steps'> {
+  return { streaming: false, toolStatus: undefined, steps: m.steps && closeSteps(m.steps) }
+}
 
 function formatDate(iso: string): string {
   try {
@@ -1312,11 +1322,13 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const userAbortedRef = useRef<AbortController | null>(null)
 
   // The user's Stop. The controller they stopped (so its abort reads as a
-  // stop, not a lost connection), the session its turn runs in, and the
-  // POST /v1/chat/stop still on its way: the next send waits for it, so the
-  // server has freed the session before the next question reaches it.
+  // stop, not a lost connection), the session its turn runs in, the bubble
+  // its answer is written in, and the POST /v1/chat/stop still on its way:
+  // the next send waits for it, so the server has freed the session before
+  // the next question reaches it.
   const userStoppedRef = useRef<AbortController | null>(null)
   const runningConversationIdRef = useRef<string | null>(null)
+  const runningAnswerIdRef = useRef<string | null>(null)
   const stopRequestRef = useRef<Promise<void> | null>(null)
 
   const handleStop = useCallback(() => {
@@ -1327,8 +1339,15 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     controller.abort()
     const convId = runningConversationIdRef.current
     if (!convId) return
-    const request = apiPost<{ stopped: boolean }>('/v1/chat/stop', { conversation_id: convId })
-      .then(() => undefined, () => undefined)
+    const answerId = runningAnswerIdRef.current
+    const request = apiPost<{ stopped: boolean; message_id?: string }>('/v1/chat/stop', { conversation_id: convId })
+      .then((reply) => {
+        // The row the stopped answer was stored in, when there is one: its
+        // download and feedback name the answer by it.
+        const storedId = reply.message_id
+        if (storedId) setMessages((prev) => prev.map((m) => (m.id === answerId ? { ...m, storedId } : m)))
+      })
+      .catch(() => undefined)
       .finally(() => {
         if (stopRequestRef.current === request) stopRequestRef.current = null
       })
@@ -1483,6 +1502,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     const controller = new AbortController()
     abortRef.current = controller
     runningConversationIdRef.current = sendConversationId
+    runningAnswerIdRef.current = assistantMsgId
 
     // Reader-side silence deadline (FOLLOW-UP #92). Resets on every
     // chunk read — token, heartbeat, or tool event all count as proof of
@@ -1645,24 +1665,35 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
             } else if (evtType === 'tool_call') {
               // One short, true line while a tool runs: the server's label
               // for the kind of work (W4). The tool's name, its arguments and
-              // the model's query are never shown.
+              // the model's query are never in that line. What the call sets
+              // out to do, in the server's words, is a row under the answer.
               const status = activityLine(evt)
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, toolStatus: status }
+                    ? { ...m, toolStatus: status, steps: addStep(m.steps ?? [], evt) }
                     : m
                 )
               )
             } else if (evtType === 'tool_result') {
-              // Tool finished — clear the status; real tokens follow.
+              // Tool finished — clear the status and close its row with
+              // what came back; real tokens follow.
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, toolStatus: undefined }
+                    ? { ...m, toolStatus: undefined, steps: addStep(m.steps ?? [], evt) }
                     : m
                 )
               )
+            } else if (evtType === 'sheet') {
+              // The working sheet as it stands after a round: kept on the
+              // bubble, so an answer that ends early still shows it.
+              const sheet = evt['sheet']
+              if (sheet && typeof sheet === 'object') {
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === assistantMsgId ? { ...m, sheet } : m))
+                )
+              }
             } else if (evtType === 'token') {
               const token = typeof evt['content'] === 'string' ? evt['content'] : ''
               // Clear toolStatus on the first real token so no ghost label appears.
@@ -1711,7 +1742,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, content: finalContent, streaming: false, toolStatus: undefined, sources: rawSources, exports: rawExports, provenance: rawProvenance, citations: rawCitations, coverage: rawCoverage, details: rawDetails, sheet: rawSheet, ended: rawEnded, storedId: rawStoredId }
+                    ? { ...m, content: m.error && !finalContent.trim() ? m.content : finalContent, ...turnOver(m), sources: rawSources, exports: rawExports, provenance: rawProvenance, citations: rawCitations, coverage: rawCoverage, details: rawDetails, sheet: rawSheet ?? m.sheet, ended: rawEnded, storedId: rawStoredId }
                     : m
                 )
               )
@@ -1725,7 +1756,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, content: friendly, streaming: false, error: true, toolStatus: undefined }
+                    ? { ...m, ...brokenOffBubble(m, friendly), ...turnOver(m) }
                     : m
                 )
               )
@@ -1755,8 +1786,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         prev.map((m) =>
           m.id === assistantMsgId && m.streaming
             ? interrupted
-              ? { ...m, content: INTERRUPTED_MESSAGE, streaming: false, error: true, toolStatus: undefined }
-              : { ...m, streaming: false, toolStatus: undefined }
+              ? { ...m, content: INTERRUPTED_MESSAGE, ...turnOver(m), error: true }
+              : { ...m, ...turnOver(m) }
             : m
         )
       )
@@ -1774,7 +1805,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, content: friendly, streaming: false, error: true, toolStatus: undefined }
+                ? { ...m, ...brokenOffBubble(m, friendly), ...turnOver(m) }
                 : m
             )
           )
@@ -1786,11 +1817,12 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         if (userStoppedRef.current === controller) {
           // The user pressed Stop: the words that arrived stay, and the
           // bubble says in plain words that the user stopped it. Nothing is
-          // fetched afterwards: a stopped turn stores no answer.
+          // fetched afterwards: the server stores the same words, and the
+          // stop's reply names their row (handleStop).
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
-                ? { ...m, content: stoppedBubbleContent(m.content), streaming: false, error: false, toolStatus: undefined }
+                ? { ...m, content: stoppedBubbleContent(m.content), ...turnOver(m), error: false, ended: 'stopped' }
                 : m
             )
           )
@@ -1802,7 +1834,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId && m.streaming
-                ? { ...m, streaming: false, toolStatus: undefined }
+                ? { ...m, ...turnOver(m) }
                 : m
             )
           )
@@ -1815,8 +1847,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           prev.map((m) =>
             m.id === assistantMsgId && m.streaming
               ? m.content.trim()
-                ? { ...m, streaming: false, toolStatus: undefined }
-                : { ...m, content: INTERRUPTED_MESSAGE, streaming: false, error: true, toolStatus: undefined }
+                ? { ...m, ...turnOver(m) }
+                : { ...m, content: INTERRUPTED_MESSAGE, ...turnOver(m), error: true }
               : m
           )
         )
@@ -1828,7 +1860,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
-            ? { ...m, content: friendly, streaming: false, error: true, toolStatus: undefined }
+            ? { ...m, ...brokenOffBubble(m, friendly), ...turnOver(m) }
             : m
         )
       )

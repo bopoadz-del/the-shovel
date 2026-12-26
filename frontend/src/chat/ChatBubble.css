@@ -242,6 +242,25 @@
   max-width: 70%;
 }
 
+.chat-bubble__broke-off {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: color-mix(in srgb, #dc2626 80%, var(--text-primary));
+  font-size: 13px;
+}
+
+.chat-bubble__under-error {
+  align-self: center;
+  width: 70%;
+  margin-bottom: var(--space-3);
+}
+
+.chat-bubble__under-error:empty {
+  display: none;
+}
+
 .chat-bubble__error-icon {
   flex: 0 0 auto;
 }
@@ -251,6 +270,9 @@
 @media (max-width: 768px) {
   .chat-bubble__body {
     max-width: 92%;
+  }
+  .chat-bubble__under-error {
+    width: 92%;
   }
   .chat-bubble__download {
     padding: 8px 12px;
