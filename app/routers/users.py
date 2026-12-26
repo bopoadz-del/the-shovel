@@ -99,6 +99,14 @@ async def _send_verification(user: dict) -> bool:
         return False
 
 
+@router.get("/v1/users/registration")
+def registration() -> dict:
+    """Whether a visitor can create an account here, so the public pages
+    offer it only when it works. Tells nothing about any account."""
+    can_confirm = email_service.is_configured() or _is_dev_env()
+    return {"open": _registration_allowed() and can_confirm}
+
+
 @router.post("/v1/users/register", status_code=201)
 async def register(req: RegisterRequest):
     if not _registration_allowed():
