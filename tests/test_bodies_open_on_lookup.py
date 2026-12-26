@@ -101,13 +101,12 @@ def _chains():
     return [(kid, item, text, layout) for kid, part, item, text, layout in ITEMS if part == "chains"]
 
 
-def test_every_sheet_names_one_approved_chain_of_its_own_kernels():
-    layout = sheets.load()
+@pytest.mark.parametrize("sheet_id", [s["id"] for s in sheets.load()["sheets"]])
+def test_every_sheet_names_one_approved_chain_of_its_own_kernels(sheet_id):
+    sheet = sheets.by_id(sheet_id, sheets.load())
     on = {(kid, item["id"]) for kid, item, _t, _l in _chains()}
-    assert layout["sheets"]
-    for sheet in layout["sheets"]:
-        owners = [kid for kid in sheet["kernels"] if (kid, sheet.get("chain")) in on]
-        assert len(owners) == 1, sheet["id"]
+    owners = [kid for kid in sheet["kernels"] if (kid, sheet.get("chain")) in on]
+    assert len(owners) == 1, sheet_id
 
 
 @pytest.mark.parametrize("hat", HATS)
