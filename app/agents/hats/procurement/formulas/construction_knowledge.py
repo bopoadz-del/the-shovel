@@ -7,7 +7,7 @@ import math
 import re
 from decimal import Decimal, localcontext
 from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
-from app.lib.written_number import read_number
+from app.lib.written_number import THE_CALL, point_use, read_number
 from typing import Dict, List, Optional
 
 
@@ -16,14 +16,15 @@ _NO_CRITERION_SCORES = (
 )
 
 
-def _score_number(value: object) -> Optional[float]:
-    """A criterion cell as a float, or None when it is not a score."""
+def _score_number(value: object, point_groups: Optional[bool] = THE_CALL) -> Optional[float]:
+    """A criterion cell as a float, or None when it is not a score.
+    ``point_groups``: how the list it stands in uses its marks (``point_use``)."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, str):
-        return read_number(value)
+        return read_number(value, point_groups=point_groups)
     return None
 
 
@@ -77,10 +78,11 @@ def _fraction_weights(weights: Dict) -> tuple:
     weight is rescaled.
     """
     numbers = {}
+    marks = point_use(weights.values(), given_in_the_call=True)
     for name, value in weights.items():
         if not isinstance(name, str):
             continue
-        number = _score_number(value)
+        number = _score_number(value, marks)
         if number is None or number < 0:
             return weights, False, f"weight for {name} is not a number of 0 or more: {value!r}"
         numbers[name] = number

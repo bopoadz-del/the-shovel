@@ -4,6 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 from app.lib.formula_registry import Param, formula, written_in_full, percent_from_fraction
+from app.lib.written_number import point_use
 from app.agents.hats.procurement.formulas.construction_knowledge import (
     _fraction_scores_refusal,
     _repeated_names_refusal,
@@ -113,10 +114,11 @@ def crane_planning(
     return out
 
 
-def _weight_or_score(value: object) -> Optional[float]:
+def _weight_or_score(value: object, point_groups: Optional[bool]) -> Optional[float]:
     """A weight or a score as a finite float, or None when it is not one
-    (read by the hat's own score reader; nan and inf are not numbers here)."""
-    number = _score_number(value)
+    (read by the hat's own score reader; nan and inf are not numbers here).
+    ``point_groups``: how the figures beside it use their marks (``point_use``)."""
+    number = _score_number(value, point_groups)
     return number if number is not None and math.isfinite(number) else None
 
 
@@ -143,8 +145,9 @@ def _read_weights(weights: Any) -> Tuple[Optional[Dict[str, float]], str]:
         )
     read: Dict[str, float] = {}
     bad = []
+    marks = point_use(weights.values(), given_in_the_call=True)
     for criterion, raw in weights.items():
-        number = _weight_or_score(raw)
+        number = _weight_or_score(raw, marks)
         if number is None or number < 0:
             bad.append(f"{criterion} ({raw})")
             continue
@@ -224,6 +227,8 @@ def bid_weighted_totals(
         return {"error": "No bidders were given, so there is nothing to total."}
     gaps = []
     rows = []
+    marks = point_use((bidder.get(criterion) for bidder in bidders if isinstance(bidder, dict) for criterion in read),
+                      given_in_the_call=True)
     for position, bidder in enumerate(bidders, start=1):
         if not isinstance(bidder, dict):
             gaps.append(f"bidder {position} is not a set of scores")
@@ -232,7 +237,7 @@ def bid_weighted_totals(
         scores = {}
         for criterion in read:
             raw = bidder.get(criterion)
-            score = _weight_or_score(raw)
+            score = _weight_or_score(raw, marks)
             if score is None and (raw is None or str(raw).strip() == ""):
                 gaps.append(f"{name} has no score for {criterion}")
             elif score is None:

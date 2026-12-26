@@ -19,6 +19,7 @@ import pytest
 
 from app.lib.construction_formulas import run_calculation
 from app.agents.hats.procurement.formulas import construction_formulas as procurement_formulas
+from app.agents.hats.procurement.formulas.construction_knowledge import _fraction_weights
 
 _TOTALS = "bid_weighted_totals"
 
@@ -379,6 +380,8 @@ def test_sum_tolerance_is_float_noise_only(weight, refused):
 # ------ each weight is named as the user wrote it, not as it was read
 @pytest.mark.parametrize("weights, said", [
     ({"p": "1,000.0", "g": 30, "s": 10}, "The weights add to 1,040, not 100: p 1,000.0, g 30, s 10. "),
+    ({"p": "1,000", "g": "30.0", "s": 10}, "The weights add to 1,040, not 100: p 1,000, g 30.0, s 10. "),
+    ({"p": "1.000", "g": "30,0", "s": 10}, "The weights add to 1,040, not 100: p 1.000, g 30,0, s 10. "),
     ({"p": "60.0", "g": " 30", "s": 20}, "The weights add to 110, not 100: p 60.0, g  30, s 20. "),
 ])
 def test_sum_refusal_names_weights_as_written(weights, said):
@@ -395,6 +398,26 @@ def test_a_weight_that_reads_two_ways_is_named_and_not_used(weights, named):
     env = run_calculation(_TOTALS, {"bidders": [_bidder("A", {"p": (1, 1), "g": (1, 1), "s": (1, 1)})],
                                     "weights": weights})
     assert env["status"] == "error" and env["error"] == f"Each weight must be a number of 0 or more; not {named}."
+
+
+# ------ the figures beside it show how the marks are used, for a score and for both bid calculators
+@pytest.mark.parametrize("a, b, totals", [("85.500", "72.5", [85.5, 72.5]), ("85,500", "72,5", [85.5, 72.5])])
+def test_a_score_is_read_as_the_scores_beside_it(a, b, totals):
+    ask = {"weights": {"t": 100}, "bidders": [{"name": "A", "t": a}, {"name": "B", "t": b}]}
+    assert [row["weighted_total"] for row in run_calculation(_TOTALS, ask)["result"]["totals"]] == totals
+    alone = {**ask, "bidders": [{"name": "A", "t": a}, {"name": "B", "t": 72.5}]}
+    assert f"A's score for t is not a number ({a})" in run_calculation(_TOTALS, alone)["error"]
+
+
+@pytest.mark.parametrize("weights, read", [({"t": "60.000", "c": "40.0"}, {"t": 0.6, "c": 0.4}), ({"t": "55,000", "c": "45,0"}, {"t": 0.55, "c": 0.45})])
+def test_the_weights_of_a_tender_are_read_as_one_list(weights, read):
+    assert _fraction_weights(weights) == (read, True, None)
+    assert "is not a number of 0 or more" in _fraction_weights({**weights, "c": 40})[2]
+
+
+@pytest.mark.parametrize("weights, reason", [({}, "no criterion weights given"), ({"t": True, "c": 99}, "weight for t is not a number of 0 or more: True")])
+def test_a_tender_weight_that_is_absent_or_a_yes_is_not_a_number(weights, reason):
+    assert _fraction_weights(weights) == (weights, False, reason)
 
 
 # ------ an empty bidders list is readable: refused in words, no shape sentence
