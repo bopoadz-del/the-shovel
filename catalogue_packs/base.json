@@ -723,6 +723,23 @@
       ]
     },
     {
+      "id": "tool:look_at_page",
+      "fingerprint": "sha256:915fdfc921f03b5d",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Shows you one page of a document as an image, a document the project holds or one the user attached to the message, named by the document id given for it or its file name: a drawing, a scanned page, a table or a figure the text does not carry. The reply names the document, the page and how many pages the document has, and the page follows as an image for you to read yourself; nothing on it is read or worked out for you. A zone of the page, four numbers in page points, shows that part larger. A page past the last is refused with the page count, and a document whose file is not held, only its text, cannot be shown.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:fetch_document",
+          "difference": "That one returns a document's text; this one shows you a page as an image."
+        },
+        {
+          "id": "tool:drawing_sheet_read",
+          "difference": "That one returns a drawing page's texts with their positions, its shapes and its checked scale as facts; this one shows you the page itself."
+        }
+      ]
+    },
+    {
       "id": "tool:run_code",
       "fingerprint": "sha256:e1ec26b7487eb0e1",
       "stage": 100,
