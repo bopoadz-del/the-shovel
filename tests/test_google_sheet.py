@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from sqlalchemy import update
 from sqlalchemy.exc import InterfaceError, OperationalError
 
@@ -990,3 +990,142 @@ def test_off_there_is_no_tool_no_word_and_no_way_to_it(client, monkeypatch, swit
     assert not google_sheets.on() and "Google Sheet" not in answer_export_capability_note()
     assert "google_sheet_prepare" not in tool_registry.driver_tools()
     assert features.on("google_sheets") is False
+
+
+# -- the parts, each asked by itself -------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", [0, 1])
+async def test_a_delivery_is_written_found_and_made_again(client, google, which):
+    answer, figures, *_ = ANSWERS[which]
+    me = Person(client)
+    message = me.answered(answer, figures)
+    row = deliveries.start(sheet_delivery.KIND, uuid.uuid4().hex, me.id, project_id=me.project, conversation_id=me.chat,
+                           message_id=message, target="one@example.com")
+    assert await sheet_delivery._find(row) is None
+    title, data = await sheet_delivery._remake(row, {"user_id": me.id})
+    outcome = await sheet_delivery._write(row, (title, data))
+    (made_id, made), = google.files.items()
+    assert (made["name"], made["data"], made["mark"]) == (title, data, row["id"])
+    assert outcome == deliveries.Outcome(deliveries.SENT, made_id, f"https://docs.google.com/{made_id}")
+    google.faults.clear()
+    assert (await sheet_delivery._find(row)).outside_id == made_id
+    drive_auth.clear_token(me.id)
+    assert (await sheet_delivery._write(row, (title, data))).error_code == google_sheets.NOT_CONNECTED
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_stored_answer_is_made_into_the_same_workbook_again(client, which):
+    from app.routers import exports
+
+    answer, figures, lengths, costs = ANSWERS[which]
+    me = Person(client)
+    message = me.answered(answer, figures)
+    question = agent_memory.get_messages(me.chat)[0]["id"]
+    for part in ("", exports.DOCUMENT):
+        data, name, stayed = exports.answer_sheet(me.project, me.chat, message, part, {"user_id": me.id})
+        wb = load_workbook(io.BytesIO(data))
+        assert (name.endswith(".xlsx"), stayed, wb.sheetnames) == (True, 2, ["Message", "Table 1", "Sources"])
+        assert [c.value for c in wb["Table 1"]["B"][1:]] == lengths
+        assert [c.value for c in wb["Table 1"]["C"][1:]] == costs
+        assert all(r[0].value for r in wb["Sources"].iter_rows(min_row=2, max_row=1 + len(figures)))
+    for wrong in (question, "no-such-id"):
+        with pytest.raises(HTTPException) as no:
+            exports.answer_sheet(me.project, me.chat, wrong, "", {"user_id": me.id})
+        assert no.value.status_code == 404
+    with pytest.raises(HTTPException) as no:
+        exports.answer_sheet(me.project, me.chat, message, "", {"user_id": Person(client).id})
+    assert no.value.status_code == 404
+
+
+@pytest.mark.parametrize("produced", [True, False])
+def test_the_words_of_an_answer_are_not_the_cells_of_a_schedule(client, monkeypatch, produced):
+    """A staged programme's workbook holds the programme: no figure of the
+    answer is said to stand in one of its cells."""
+    from app.routers import exports
+
+    me = Person(client)
+    chosen = agent_memory.get_message(me.chat, me.answered("It is 3 m wide.", _from("Trench.pdf", 4, "3 m")))
+    project, real = {"name": "P", "id": me.project}, exports._answer_workbook
+
+    def rows(staged):
+        monkeypatch.setattr(exports, "_answer_workbook", lambda *a: (real(*a)[0], staged))
+        data, _name, _stayed = exports._sheet_of_answer(project, me.chat, chosen, produced)
+        return [r[:4] for r in load_workbook(io.BytesIO(data))["Sources"].iter_rows(min_row=2, values_only=True) if r[2]]
+
+    ((tab, cell, figure, source),) = rows(False)
+    assert (tab, bool(cell), figure, source) == ("Message", True, "3 m", "Trench.pdf")
+    assert [(r[0] or "", r[1] or "", *r[2:]) for r in rows(True)] == [("", "", "3 m", "Trench.pdf")]
+
+
+@pytest.mark.parametrize("entry,said", [
+    ({"doc_name": "A.pdf", "page": 4}, ("A.pdf", "4")),
+    ({"doc_name": "A.pdf", "page_or_section": "3.2", "page": 4}, ("A.pdf", "3.2")),
+    ({"source": "calculator", "traces_to": "cost"}, ("Calculation: cost", "")),
+    ({"source": "user_input", "traces_to": "cost"}, ("Your own words", "")),
+    ({"source": None, "said_in": {"on": "2026-10-02"}}, ("Said in your earlier chat of 2026-10-02. No source.", "")),
+    ({}, ("No source", ""))])
+def test_a_figures_source_in_words(entry, said):
+    assert sheet_delivery.source_of(entry) == said
+
+
+@pytest.mark.parametrize("cells,numbers,text", [(["1.50", "2"], [1.5, 2], 0), (["12 bags", "ب 3"], ["12 bags", "ب 3"], 2)])
+def test_only_the_tables_of_a_sheet_become_numbers(cells, numbers, text):
+    wb = Workbook()
+    wb.active.title = "Table 1"
+    wb.create_sheet("Message")
+    for ws in wb:
+        for value in ("Item", *cells):
+            ws.append([value])
+    out = io.BytesIO()
+    wb.save(out)
+    data, stayed = sheet_delivery.for_sheet(out.getvalue(), [], {"Table 1"}, ["A.pdf"])
+    made = load_workbook(io.BytesIO(data))
+    assert [c.value for c in made["Table 1"]["A"][1:]] == numbers and stayed == text
+    assert [c.value for c in made["Message"]["A"][1:]] == cells and "Sources" in made.sheetnames
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auth", [{"user_id": "u1", "auth_method": "api_key"}, {"user_id": "system", "auth_method": "api_key"}])
+async def test_a_key_that_is_no_user_gets_no_card(auth):
+    with pytest.raises(HTTPException) as no:
+        await sheet_delivery.offer(b"not even a workbook", "a.xlsx", auth, "p")
+    assert no.value.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("saved,said", [(None, "is not connected"), ([drive_auth.READ], "without this permission")])
+async def test_what_is_missing_from_the_google_connection_is_said(saved, said):
+    if saved:
+        drive_auth.save_token("u2", {"access_token": "a", "expiry": time.time() + 900, "scopes": saved})
+    with pytest.raises(drive_auth.DriveNotConnected, match=said):
+        await drive_auth.get_access_token("u2", drive_auth.FILE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,status", [("GET", 200), ("POST", 429)])
+async def test_the_door_to_google_sends_what_it_was_given(monkeypatch, method, status):
+    real, seen = httpx.AsyncClient, []
+
+    def reply(request):
+        seen.append((request.method, str(request.url), request.headers["x-a"]))
+        return httpx.Response(status, json={"n": 1})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(reply), **kw))
+    out = await google_sheets._request(method, "https://www.googleapis.com/x", params={"q": "1"}, headers={"x-a": "b"})
+    assert (out.status_code, out.json()) == (status, {"n": 1})
+    assert seen == [(method, "https://www.googleapis.com/x?q=1", "b")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked,waited", [("7", 7), ("soon", 2), (None, 2), ("99999", google_sheets._LONGEST_WAIT)])
+async def test_a_busy_google_is_waited_for_as_it_asks(monkeypatch, asked, waited):
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr(google_sheets.asyncio, "sleep", sleep)
+    await google_sheets._wait(2, httpx.Response(429, headers={"Retry-After": asked} if asked else {}))
+    await google_sheets._wait(2)
+    assert slept == [waited, 2]

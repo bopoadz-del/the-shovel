@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from openpyxl import Workbook
 
-from app.lib import sheet_cells
+from app.lib import boq_units, sheet_cells
 
 # (as printed, the number, the format that prints it the same)
 NUMBERS = [
@@ -150,3 +150,8 @@ def test_a_document_name_is_never_a_formula(cited):
     ws = wb[sheet_cells.SOURCES_TAB]
     assert all(c.data_type != "f" for r in ws.iter_rows() for c in r)
     assert [c.value for c in ws["A"][-len(cited):]] == cited
+
+
+@pytest.mark.parametrize("token,unit", [("m3", True), ("Sqm", True), ("TRY", False), ("", False), ("approx", False)])
+def test_what_counts_as_a_unit_is_what_bills_are_measured_in(token, unit):
+    assert boq_units.is_unit(token) is unit
