@@ -4,7 +4,6 @@ export route or by a connection: only by the user's press on the card."""
 from __future__ import annotations
 
 import io
-import json
 import re
 import time
 import uuid
@@ -234,6 +233,44 @@ def test_the_excel_download_is_what_it_was(client, google, monkeypatch, answer, 
     assert me.prepare(message, scope=scope).status_code == 404  # off: there is no such destination
 
 
+def _from(doc, page, *figures):
+    return [{"figure": f, "source": "project_doc", "doc_name": doc, "page": page} for f in figures]
+
+
+@pytest.mark.parametrize("answer,figures,want", [
+    # The title names a figure of the text, and leaves the text for the first cell.
+    ("# Sizes for the 1.5 m wall\n\nThe trench width is 1.5 m.\n\nThe wall height is 1.5 m.",
+     _from("Wall.pdf", 9, "1.5 m") + _from("Trench.pdf", 4, "1.5 m") + _from("Wall.pdf", 9, "1.5 m"),
+     [("Message", "A1", "Wall.pdf"), ("Message", "A4", "Trench.pdf"), ("Message", "A5", "Wall.pdf")]),
+    ("**جدار بارتفاع 2 m**\n\n| البند | القياس |\n|---|---|\n| خندق | 2 m |\n| جدار | 2 m |",
+     _from("ب.pdf", 1, "2 m") + _from("أ.pdf", 7, "2 m") + _from("ب.pdf", 1, "2 m"),
+     [("Message", "A1", "ب.pdf"), ("Table 1", "B2", "أ.pdf"), ("Table 1", "B3", "ب.pdf")]),
+    # A figure that did not come along with the text: which is which is not known.
+    ("The trench is 3 m wide.\n\nThe wall is 3 m high.\n\nThe slab is 4 m long.",
+     _from("Wall.pdf", 9, "3 m") + _from("Trench.pdf", 4, "3 m", "3 m") + _from("Slab.pdf", 2, "4 m"),
+     [("", "", "Wall.pdf"), ("", "", "Trench.pdf"), ("", "", "Trench.pdf"), ("Message", "A6", "Slab.pdf")])])
+def test_a_cell_is_never_given_another_cells_source(client, google, answer, figures, want):
+    me = Person(client)
+    me.press(me.prepare(me.answered(answer, figures)).json())
+    (made,) = google.files.values()
+    rows = load_workbook(io.BytesIO(made["data"]))["Sources"].iter_rows(min_row=2, max_col=4, values_only=True)
+    assert [(r[0] or "", r[1] or "", r[3]) for r in rows][:len(want)] == want
+
+
+@pytest.mark.parametrize("first_recorded", [True, False])
+def test_answers_written_together_keep_their_own_sources(client, google, first_recorded):
+    me = Person(client)
+    me.answered("The trench is 3 m wide.", _from("Trench.pdf", 4, "3 m") if first_recorded else None)
+    me.answered("The wall is 3 m high.", _from("Wall.pdf", 9, "3 m"))
+    me.press(me.prepare(scope="answers").json())
+    (made,) = google.files.values()
+    wb = load_workbook(io.BytesIO(made["data"]))
+    rows = [r for r in wb["Sources"].iter_rows(min_row=2, max_col=4, values_only=True) if r[2]]
+    assert [r[3] for r in rows] == ["Trench.pdf"] * first_recorded + ["Wall.pdf"]
+    for tab, cell, _figure, source in rows:
+        assert source.removesuffix(".pdf").lower() in wb[tab][cell].value
+
+
 # -- what Google may answer ---------------------------------------------------
 
 @pytest.mark.parametrize("step,fault,code", [
@@ -382,6 +419,51 @@ def test_the_press_asks_everything_again_today(client, google, monkeypatch, gone
     assert google.asked == [] and me.sent() == []
 
 
+@pytest.mark.parametrize("account", ["one@example.com", "ثان@example.com"])
+def test_a_card_made_before_google_was_connected_names_the_account_before_it_is_pressed(
+        client, google, consent, account):
+    me = Person(client)
+    drive_auth.clear_token(me.id)
+    card, named = me.prepare(me.answered(ANSWERS[0][0])).json(), None
+    assert card["card"]["account"] == "" and me.press(card).status_code == 409
+    _go(me, consent, f"{drive_auth.READ} {drive_auth.FILE}", account)
+    (named,) = me.call("GET", "/v1/confirmations", params={"conversation_id": me.chat}).json()["confirmations"]
+    assert named["id"] == card["id"] and named["card"] == {**card["card"], "account": account}
+    # The card as it was shown before does nothing; nor does another account.
+    assert me.press(card).status_code == 409
+    me.connect("three@example.com", (drive_auth.READ, drive_auth.FILE))
+    assert me.press(named).status_code == 409 and google.asked == []
+    me.connect(account, (drive_auth.READ, drive_auth.FILE))
+    assert me.press(named).json()["state"] == "done" and len(google.files) == 1
+    with SessionLocal() as s:
+        assert s.query(Delivery).filter_by(user_id=me.id).one().target == account
+
+
+@pytest.mark.parametrize("email", ["", None])
+def test_an_account_that_is_not_known_by_name_writes_nothing(client, google, consent, email):
+    me = Person(client)
+    me.connect(email, (drive_auth.READ, drive_auth.FILE))
+    assert me.call("GET", "/v1/drive/status").json()["can_write_sheets"] is False
+    assert me.press(me.prepare(me.answered(ANSWERS[0][0])).json()).status_code == 409 and google.asked == []
+    before = drive_auth.load_token(me.id)
+    _asked, where = _go(me, consent, f"{drive_auth.READ} {drive_auth.FILE}", email or "")
+    assert "account_not_known" in where and drive_auth.load_token(me.id) == before
+
+
+@pytest.mark.parametrize("held,kept", [("one@example.com", "r"), ("two@example.com", "")])
+def test_a_consent_without_a_refresh_token_keeps_the_one_the_account_gave(client, consent, held, kept):
+    me = Person(client, account=held)
+    consent["data"] = {}
+    asked = me.call("GET", "/v1/drive/connect").json()["auth_url"]
+    from urllib.parse import parse_qs, urlsplit
+
+    consent.update(data={"refresh_token": None}, email="one@example.com")
+    me.client.get("/v1/drive/callback", params={"code": "c", "state": parse_qs(urlsplit(asked).query)["state"][0]},
+                  follow_redirects=False)
+    token = drive_auth.load_token(me.id)
+    assert (token["access_token"], token["refresh_token"]) == ("new", kept)
+
+
 @pytest.mark.parametrize("scopes", [None, (drive_auth.READ,)])
 def test_a_card_waits_while_the_user_goes_to_google(client, google, scopes):
     me = Person(client, scopes=scopes)
@@ -434,8 +516,8 @@ def test_only_a_workbook_goes_to_a_sheet(client, google, fmt, status):
 
 # -- a process that died, and what is over --------------------------------------
 
-@pytest.mark.parametrize("arrived", [True, False])
-def test_a_process_that_died_while_writing_is_settled_by_asking_google(client, google, arrived):
+@pytest.mark.parametrize("arrived,why", [(True, None), (False, None), (False, "down"), (False, "disconnected")])
+def test_a_process_that_died_while_writing_is_settled_by_asking_google(client, google, arrived, why):
     me = Person(client)
     message = me.answered(ANSWERS[0][0])
     row = deliveries.start("google_sheets", f"k{uuid.uuid4().hex}", me.id, project_id=me.project,
@@ -447,8 +529,64 @@ def test_a_process_that_died_while_writing_is_settled_by_asking_google(client, g
     with SessionLocal() as s:
         s.execute(update(Delivery).where(Delivery.id == row["id"]).values(beat_at="2020-01-01T00:00:00Z"))
         s.commit()
-    assert me.call("GET", path).json()["state"] == ("sent" if arrived else "unknown")
-    assert [m for m, _ in google.asked] == ["GET"]
+    if why == "down":
+        google.fault("find", *[httpx.ConnectError("x")] * 9)
+    elif why == "disconnected":
+        drive_auth.clear_token(me.id)
+    now = me.call("GET", path).json()
+    assert now["state"] == ("sent" if arrived else "unknown")
+    # Not known is said as not known: a row without a reason reads as written.
+    assert now["reason"] == (None if arrived else google_sheets.WORDS["not_known"])
+    assert {m for m, _ in google.asked} == (set() if why == "disconnected" else {"GET"})
+
+
+@pytest.mark.parametrize("step", ["open", "send"])
+def test_a_fault_of_our_own_while_it_is_sent_is_said_as_not_known(client, google, step):
+    me = Person(client)
+    google.fault(step, ZeroDivisionError("ours"))
+    me.press(me.prepare(me.answered(ANSWERS[0][0])).json())
+    (row,) = me.sent()
+    assert (row["state"], row["reason"]) == ("unknown", google_sheets.WORDS["not_known"])
+
+
+@pytest.mark.parametrize("state", ["failed", "unknown"])
+def test_two_presses_to_write_it_again_send_it_once(client, google, state):
+    """The row is taken as it was read: the one that comes second finds it changed."""
+    me = Person(client)
+    row = deliveries.start("google_sheets", uuid.uuid4().hex, me.id, project_id=me.project,
+                           conversation_id=me.chat, message_id=me.answered(ANSWERS[0][0]))
+    with SessionLocal() as s:
+        s.execute(update(Delivery).where(Delivery.id == row["id"]).values(state=state, worker=None))
+        s.commit()
+    read = deliveries.get(row["id"], me.id)
+    first = deliveries._take(read, 2)
+    assert first and deliveries._take(read, 2) is None and deliveries._take(read, 3) is None
+    # Neither may an earlier attempt, or an earlier state, end it now.
+    for stale in ({**first, "attempt": 1}, {**first, "state": state}, {**first, "worker": "another"}):
+        assert not deliveries._change(stale, state="sent")
+    now = deliveries.get(row["id"], me.id)
+    assert (now["state"], now["attempt"], now["worker"]) == ("writing", 2, first["worker"])
+
+
+@pytest.mark.parametrize("fault", [None, RuntimeError("one bad pass")])
+def test_the_hourly_loop_runs_the_clean_up(monkeypatch, fault):
+    from app.main import app
+
+    monkeypatch.setenv("PLAINTEXT_SWEEP_INTERVAL_SECONDS", "0")
+    ran = []
+
+    def run():
+        ran.append(1)
+        if fault:
+            raise fault
+
+    monkeypatch.setattr(cleanup, "run", run)
+    with TestClient(app):
+        for _ in range(100):
+            if len(ran) > 1:
+                break
+            time.sleep(0.05)
+    assert len(ran) > 1
 
 
 @pytest.mark.parametrize("how", ["cleared", "deleted", "removed", "expired"])

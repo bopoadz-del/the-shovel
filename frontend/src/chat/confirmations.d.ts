@@ -35,4 +35,5 @@ export declare function rowsFor(
   shown: readonly string[],
 ): { cards: WaitingCard[]; deliveries: DeliveryRow[] }
 export declare function cardLines(card: WaitingCard['card']): string[]
+export declare function deliveryWords(row: { state?: string } | null | undefined): string
 export declare function sheetLink(url: unknown): string | null

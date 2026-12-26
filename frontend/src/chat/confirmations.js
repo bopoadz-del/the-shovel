@@ -34,6 +34,12 @@ export function cardLines(card) {
   ].filter(Boolean)
 }
 
+/** What is said of a delivery the server gave no reason for: written only
+ *  when it is known to be. */
+export function deliveryWords(row) {
+  return row?.state === 'sent' ? 'The sheet was written.' : 'It is not known whether the sheet was written.'
+}
+
 /** Only a link to Google's own pages is made clickable. */
 export function sheetLink(url) {
   try {

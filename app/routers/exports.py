@@ -25,6 +25,7 @@ import uuid
 from typing import Annotated, Any, Dict, Iterator, List, Optional, Tuple
 
 from datetime import datetime, timezone
+from itertools import islice
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -1562,7 +1563,7 @@ def _requested_document(answer: str, stored: Any, fallback_title: str) -> Dict[s
       document itself asks stays (``_is_closing_offer``, by structure);
     * only the markers the contract itself numbered are stripped: a
       bracketed number that was in the answer (a clause or note) stays;
-    * the title is the answer's own title -- its opening heading, a bold
+    * the title is the answer's own title (``from_answer``) -- its opening heading, a bold
       opening line, or a short opening line with no sentence punctuation --
       else ``fallback_title``. Never the user's request.
 
@@ -1623,7 +1624,7 @@ def _requested_document(answer: str, stored: Any, fallback_title: str) -> Dict[s
     else:
         sources = fallback
     citations = [c for c in dict.fromkeys(c.strip() for c in sources) if c]
-    return {"title": title or fallback_title, "body": "\n".join(body_lines).strip(), "citations": citations}
+    return {"title": title or fallback_title, "from_answer": bool(title), "body": "\n".join(body_lines).strip(), "citations": citations}
 
 
 def _render_message_docx(
@@ -1913,11 +1914,17 @@ def _answer_file_name(project_name: str, conversation_id: str, shape: Dict[str, 
     return f"{_sanitize_filename(project_name)}-{conversation_id[:8]}.{ext}"
 
 
+def _printed(text: str) -> List[str]:
+    """The figures in ``text``, as the answer's own record names them."""
+    from app.agents.citation_provenance import _figure_mentions
+    from app.lib.markdown_docx import strip_inline_markdown
+
+    return [m.group(0).strip() for m, _ in _figure_mentions(strip_inline_markdown(text))]
+
+
 def _figures_in_order(text: str) -> List[Tuple[str, str, List[str]]]:
     """Every cell ``_render_message_xlsx`` writes for ``text``, in the text's
     own order: its tab, its name and the figures printed in it."""
-    from app.agents.citation_provenance import _figure_mentions
-    from app.lib.markdown_docx import strip_inline_markdown
     from app.lib.sheet_cells import cell_name
 
     out: List[Tuple[str, str, List[str]]] = []
@@ -1930,13 +1937,24 @@ def _figures_in_order(text: str) -> List[Tuple[str, str, List[str]]]:
             rows[table] = rows.get(table, 0) + 1
             cells, tab, row = line, f"Table {table + 1}", rows[table]
         for column, cell in enumerate(cells, start=1):
-            printed = [m.group(0).strip() for m, _ in _figure_mentions(strip_inline_markdown(cell))]
-            out.append((tab, cell_name(row, column), printed))
+            out.append((tab, cell_name(row, column), _printed(cell)))
     return out
 
 
-def _for_sheet(path: str, text: str, figures: List[Dict[str, Any]], cited: List[str]) -> Tuple[bytes, int]:
-    return sheet_delivery.for_sheet(_take_file(path), figures, cited, _figures_in_order(text))
+def _figures_of_each(answers: List[str], labels: List[str]) -> List[List[Tuple[str, str, List[str]]]]:
+    """``_figures_in_order`` of the one text the labelled answers make, parted
+    by answer. The labels are the export's own, so no cell of theirs is any
+    answer's."""
+    cells = iter(_figures_in_order(_labelled(answers, labels)))
+    out = []
+    for answer in answers:
+        next(cells)
+        out.append(list(islice(cells, len(_figures_in_order(answer)))))
+    return out
+
+
+def _labelled(answers: List[str], labels: List[str]) -> str:
+    return "\n\n".join(f"## {label}\n\n{answer}" for label, answer in zip(labels, answers))
 
 
 def _sheet_of_answer(proj: Dict[str, Any], conversation_id: str, chosen: Dict[str, Any],
@@ -1944,12 +1962,15 @@ def _sheet_of_answer(proj: Dict[str, Any], conversation_id: str, chosen: Dict[st
     """One stored answer as the workbook of a Google Sheet: the bytes, the
     name, and how many cells that hold a digit stayed text."""
     project_name = proj.get("name") or "Project"
-    text, shape, cited = chosen.get("content") or "", {}, []
+    text, shape, cited, title = chosen.get("content") or "", {}, [], []
     if produced:
         document = _requested_document(text, chosen.get("citations"), project_name)
         text, shape, cited = document["body"], {"title": document["title"]}, document["citations"]
+        if document["from_answer"]:  # its figures are the answer's, and it is printed in the first cell
+            title = [(sheet_delivery.MESSAGE_TAB, "A1", _printed(document["title"]))]
     path, staged = _answer_workbook(proj, conversation_id, chosen, text, shape)
-    data, stayed = _for_sheet(path, "" if staged else text, chosen.get("provenance") or [], cited)
+    places = [] if staged else title + _figures_in_order(text)
+    data, stayed = sheet_delivery.for_sheet(_take_file(path), [(chosen.get("provenance") or [], places)], cited)
     return data, _answer_file_name(project_name, conversation_id, shape, "xlsx"), stayed
 
 
@@ -2059,9 +2080,8 @@ async def export_conversation_message(
             )
             ext = "docx"
         elif fmt == "xlsx":
-            joined = "\n\n".join(
-                f"## {p['label']}\n\n{p.get('answer') or ''}" for p in pairs
-            )
+            answers, labels = [p.get("answer") or "" for p in pairs], [p["label"] for p in pairs]
+            joined = _labelled(answers, labels)
             path = _render_message_xlsx(project_name, joined, conversation_id)
             media = _XLSX_MEDIA
             ext = "xlsx"
@@ -2073,8 +2093,9 @@ async def export_conversation_message(
         download_name = f"{safe_name}-{_sanitize_filename(heading)}.{ext}"
         if to == TO_SHEET:
             recorded = {(m.get("content") or "").strip(): m.get("provenance") or [] for m in assistant_msgs}
-            data, stayed = await off_loop(
-                _for_sheet, path, joined, [e for p in pairs for e in recorded.get(p["answer"], [])], [])
+            parts = [(recorded.get(a.strip(), []), cells)
+                     for a, cells in zip(answers, _figures_of_each(answers, labels))]
+            data, stayed = await off_loop(lambda: sheet_delivery.for_sheet(_take_file(path), parts, []))
             return await sheet_delivery.offer(data, download_name, auth, project_id,
                                               conversation_id=conversation_id, text_cells=stayed)
         _save_produced_to_session(

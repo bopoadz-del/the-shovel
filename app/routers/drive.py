@@ -25,6 +25,7 @@ from app.dependencies import require_user
 from app.core import (
     audit, byte_store, doc_index, drive_auth, google_sheets, jwt_auth, privileges, projects as store,
 )
+from app.core.offload import off_loop
 from app.routers.projects import ALLOWED_DOC_EXTENSIONS
 
 router = APIRouter()
@@ -223,22 +224,29 @@ async def drive_callback(code: str = Query(""), state: str = Query(""),
         access_token = data["access_token"]
         email = await _fetch_email(access_token)
         scopes = sorted(set(str(data.get("scope") or drive_auth.READ).split()))
+        held = drive_auth.load_token(user_id)
         if payload.get("a") == SHEETS:
             # The connection the user has stays as it was unless this one
             # gives everything it gave, for the same account, and the new
             # permission too.
-            held = drive_auth.load_token(user_id)
             if drive_auth.FILE not in scopes or not drive_auth.scopes_of(held) <= set(scopes):
                 return _back_to_app(return_to, "error", "permission_not_given")
             if (held or {}).get("email") and held["email"] != email:
                 return _back_to_app(return_to, "error", "another_account")
+            if not email:
+                return _back_to_app(return_to, "error", "account_not_known")
+        # A reply without one leaves the one this same account gave before.
+        same = held if email and (held or {}).get("email") == email else {}
         drive_auth.save_token(user_id, {
             "access_token": access_token,
-            "refresh_token": data.get("refresh_token", ""),
+            "refresh_token": data.get("refresh_token") or same.get("refresh_token", ""),
             "expiry": time.time() + int(data.get("expires_in", 3600)),
             "email": email,
             "scopes": scopes,
         })
+        if google_sheets.on():
+            from app.core import sheet_delivery
+            await off_loop(sheet_delivery.name_account, user_id)
     except drive_auth.DriveAuthError:
         logging.getLogger(__name__).warning(
             "Drive OAuth code exchange failed for user %s", user_id)
@@ -259,7 +267,8 @@ async def drive_status(auth: dict = Depends(require_user)):
         "configured": _configured(),
     }
     if google_sheets.on():
-        status["can_write_sheets"] = drive_auth.FILE in drive_auth.scopes_of(token)
+        from app.core import sheet_delivery
+        status["can_write_sheets"] = sheet_delivery.may_write(auth["user_id"])
     return status
 
 

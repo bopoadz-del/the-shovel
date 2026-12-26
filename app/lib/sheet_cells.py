@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import defaultdict
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
@@ -115,26 +115,44 @@ def cell_name(row: int, column: int) -> str:
     return f"{get_column_letter(column)}{row}"
 
 
-def add_sources(wb: Any, figures: List[Dict[str, Any]], places: Iterable[Tuple[str, str, List[str]]],
-                source_of: Any, cited: List[str]) -> None:
-    """The last tab: one row for each figure the answer was stored with, in
-    its order, and under them the documents the answer cited. ``places`` is
-    every cell in the answer's own order with the figures printed in it."""
+#: One answer: the figures it was stored with, and every cell it was written
+#: to with the figures printed there, both in the answer's own order.
+Part = Tuple[List[Dict[str, Any]], List[Tuple[str, str, List[str]]]]
+
+
+def _cells_of(part: Part, source_of: Any) -> Iterator[Tuple[Dict[str, Any], str, str]]:
+    """Each stored figure with the cell it is in. One written several times is
+    told apart by order, which holds only while it is stored as often as it is
+    printed. Otherwise the words around one of them did not come along, and
+    which one is not known: a cell is then named only when every one of them
+    has the same source, and left empty when they differ."""
+    figures, places = part
     at: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
     for tab, cell, printed in places:
         for figure in printed:
             at[figure].append((tab, cell))
+    stored: Dict[str, List[Any]] = defaultdict(list)
+    for entry in figures:
+        stored[str(entry.get("figure") or "")].append(source_of(entry))
+    known = {f: len(at[f]) == len(said) or all(s == said[0] for s in said) for f, said in stored.items()}
+    for entry in figures:
+        figure = str(entry.get("figure") or "")
+        where = at[figure] if known[figure] else []
+        tab, cell = (where.pop(0) if len(where) > 1 else where[0]) if where else ("", "")
+        yield entry, tab, cell
+
+
+def add_sources(wb: Any, parts: List[Part], source_of: Any, cited: List[str]) -> None:
+    """The last tab: one row for each figure the answers were stored with, in
+    their order, and under them the documents the answer cited."""
     ws = wb.create_sheet(SOURCES_TAB)
     for c, head in enumerate(("Tab", "Cell", "Figure", "Source", "Page"), start=1):
         ws.cell(row=1, column=c, value=head).font = Font(bold=True)
     r = 1
-    for entry in figures:
-        figure = str(entry.get("figure") or "")
-        where = at[figure]
-        tab, cell = (where.pop(0) if len(where) > 1 else where[0]) if where else ("", "")
+    for entry, tab, cell in (found for part in parts for found in _cells_of(part, source_of)):
         source, page = source_of(entry)
         r += 1
-        for c, value in enumerate((tab, cell, figure, source, page), start=1):
+        for c, value in enumerate((tab, cell, str(entry.get("figure") or ""), source, page), start=1):
             as_text(ws.cell(row=r, column=c), value)
     if cited:
         r += 2

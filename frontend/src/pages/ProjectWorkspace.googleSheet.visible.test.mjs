@@ -221,6 +221,28 @@ for (const [state, reason] of [['failed', 'Your Google Drive is full.'], ['unkno
   })
 }
 
+for (const [state, says, never] of [
+  ['unknown', 'It is not known whether the sheet was written.', 'The sheet was written.'],
+  ['failed', 'It is not known whether the sheet was written.', 'The sheet was written.']]) {
+  test(`a sheet that is ${state} without a reason is never said to be written`, async () => {
+    reset({ deliveries: [{ id: 'd1', kind: 'google_sheet', message_id: 'm1', state, url: null, reason: null, again: true }] })
+    const ws = await open()
+    assert.ok(ws.cards()[0].includes(says) && !ws.cards()[0].includes(never))
+    ws.unmount()
+  })
+}
+
+for (const state of ['failed', 'unknown']) {
+  test(`a card that is ${state} can be taken away`, async () => {
+    reset({ cards: [{ id: 'c1', kind: 'google_sheet', state, version: 'v', card: null, message_id: 'm1', result: null }] })
+    const ws = await open()
+    assert.equal(ws.cards().length, 1)
+    await ws.press(ws.button('Remove'))
+    assert.deepEqual(ws.cards(), [])
+    ws.unmount()
+  })
+}
+
 for (const [title, live] of [['Costs of the depot', 'm1'], ['كلفة المستودع', 'm2']]) {
   test(`the offer in an answer (${title}) opens the card for that answer, by its name`, async () => {
     reset({ title, live })

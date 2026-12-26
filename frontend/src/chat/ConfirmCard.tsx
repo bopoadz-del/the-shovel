@@ -1,7 +1,7 @@
 /* ConfirmCard — what will be written for the user, whole, with the one button
  * that does it, and under it what was sent and whether it arrived. */
 import { ExternalLink } from 'lucide-react'
-import { cardLines, isMoving, rowsFor, sheetLink } from './confirmations.js'
+import { cardLines, deliveryWords, isMoving, rowsFor, sheetLink } from './confirmations.js'
 import type { DeliveryRow, WaitingCard } from './confirmations.js'
 import type { Confirmations } from './useConfirmations'
 import './ConfirmCard.css'
@@ -10,8 +10,13 @@ function Waiting({ row, held }: { row: WaitingCard; held: Confirmations }) {
   const busy = held.busy !== null
   if (row.state !== 'waiting') {
     return (
-      <div className="confirm-card" role="status">
-        {isMoving(row) ? 'Writing the sheet…' : row.result?.reason ?? 'It is not known whether this finished.'}
+      <div className="confirm-card confirm-card--sent" role="status">
+        <span>{isMoving(row) ? 'Writing the sheet…' : row.result?.reason ?? 'It is not known whether this finished.'}</span>
+        {!isMoving(row) && (
+          <button type="button" className="confirm-card__no" disabled={busy} onClick={() => void held.remove(row)}>
+            Remove
+          </button>
+        )}
       </div>
     )
   }
@@ -49,7 +54,7 @@ function Sent({ row, held }: { row: DeliveryRow; held: Confirmations }) {
           Open the Google Sheet <ExternalLink size={13} aria-hidden="true" />
         </a>
       ) : (
-        <span>{isMoving(row) ? 'Writing the sheet…' : row.reason ?? 'The sheet was written.'}</span>
+        <span>{isMoving(row) ? 'Writing the sheet…' : row.reason ?? deliveryWords(row)}</span>
       )}
       {row.again && (
         <button type="button" className="confirm-card__no" disabled={held.busy !== null}

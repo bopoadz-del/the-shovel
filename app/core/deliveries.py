@@ -35,8 +35,9 @@ WAITING, WRITING, SENT, DELIVERED, READ, FAILED, UNKNOWN = (
 #: A waiting row older than this is closed, never sent: nothing old goes out
 #: when a block is turned on again.
 TOO_LATE_S = 6 * 3600.0
-TOO_LATE, CHAT_DELETED = "too_late", "chat_deleted"
-_WORDS = {TOO_LATE: "It waited too long and was not sent.",
+TOO_LATE, CHAT_DELETED, NOT_KNOWN = "too_late", "chat_deleted", "not_known"
+_WORDS = {NOT_KNOWN: "It is not known whether this arrived.",
+          TOO_LATE: "It waited too long and was not sent.",
           CHAT_DELETED: "The chat was deleted before it was sent."}
 
 _initialized_for_url: Optional[str] = None
@@ -169,7 +170,7 @@ async def carry_out(row: Dict[str, Any], leave: Callable[[], Awaitable[Outcome]]
         outcome = await leave()
     except Exception:  # noqa: BLE001 -- the row must end in an honest state
         logger.exception("delivery %s (%s) broke off", row["id"], row["kind"])
-        outcome = Outcome(UNKNOWN)
+        outcome = Outcome(UNKNOWN, error_code=NOT_KNOWN)
     finally:
         beat.cancel()
     values = {"state": outcome.state, "error_code": outcome.error_code}
@@ -207,7 +208,7 @@ async def settle(row: Dict[str, Any]) -> Dict[str, Any]:
         return await off_loop(get, row["id"], row["user_id"]) or row
 
     async def ask() -> Outcome:
-        return await sender.find(held) or Outcome(UNKNOWN)
+        return await sender.find(held) or Outcome(UNKNOWN, error_code=NOT_KNOWN)
 
     return await carry_out(held, ask)
 

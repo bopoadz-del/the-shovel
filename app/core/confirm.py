@@ -289,9 +289,29 @@ async def _beat(row_id: str, worker: str) -> None:
 
 
 def cancel(row_id: str, user_id: str) -> bool:
-    """The user takes a waiting card back. False when there is none to take."""
+    """The user takes a card away: one that waits, one that failed, or one
+    whose process went silent. False when it is being done, or is over."""
     row = get(row_id, user_id)
-    return row is not None and _close(row, WAITING, CANCELLED)
+    if row is None or not (row["state"] in (WAITING, FAILED) or shown(row)["state"] == UNKNOWN):
+        return False
+    return _close(row, row["state"], CANCELLED, row["worker"])
+
+
+def waiting(user_id: str, kind: str) -> List[Dict[str, Any]]:
+    return _rows(Confirmation.user_id == user_id, Confirmation.kind == kind, Confirmation.state == WAITING)
+
+
+def restate(row: Dict[str, Any], payload: Dict[str, Any], card: Dict[str, Any]) -> bool:
+    """A waiting card says something else now. Its version changes with it, so
+    a press on the card as it was shown before does nothing."""
+    init_db()
+    with SessionLocal() as session:
+        changed = session.execute(update(Confirmation).where(
+            Confirmation.id == row["id"], Confirmation.state == WAITING, Confirmation.version == row["version"],
+        ).values(payload=json.dumps(payload, ensure_ascii=False), card=json.dumps(card, ensure_ascii=False),
+                 version=version_of(payload, card))).rowcount
+        session.commit()
+        return changed == 1
 
 
 def _rows(*where: Any) -> List[Dict[str, Any]]:
@@ -302,8 +322,16 @@ def _rows(*where: Any) -> List[Dict[str, Any]]:
 
 def forget_chat(conversation_id: str) -> int:
     """The chat was cleared or deleted: its waiting cards go with it."""
-    rows = _rows(Confirmation.conversation_id == conversation_id, Confirmation.state == WAITING)
-    return sum(_close(row, WAITING, CANCELLED) for row in rows)
+    return _take_back(Confirmation.conversation_id == conversation_id)
+
+
+def forget_project(project_id: str) -> int:
+    """The project was deleted: its waiting cards and their files go with it."""
+    return _take_back(Confirmation.project_id == project_id)
+
+
+def _take_back(*where: Any) -> int:
+    return sum(_close(row, WAITING, CANCELLED) for row in _rows(Confirmation.state == WAITING, *where))
 
 
 def clean_up() -> Dict[str, int]:

@@ -1227,7 +1227,13 @@ def delete_project(project_id: str) -> bool:
                 return False
             session.delete(project)
             session.commit()
-            return True
+    from app.core import confirm
+    try:
+        confirm.forget_project(project_id)
+    except Exception:  # noqa: BLE001 -- the project is gone; the hourly clean-up closes the rest
+        import logging
+        logging.getLogger(__name__).warning("the waiting cards of project %s were not closed", project_id, exc_info=True)
+    return True
 
 
 # Projects that may NEVER be hard-purged regardless of status — the master

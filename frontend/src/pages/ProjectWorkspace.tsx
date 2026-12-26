@@ -697,6 +697,7 @@ const DRIVE_OAUTH_ERRORS: Record<string, string> = {
   missing_code: 'Google returned no authorization code. Try connecting again.',
   exchange_failed: 'Google rejected the connection. Try again or check the Drive configuration.',
   permission_not_given: 'The permission to make sheets was not ticked. Your Google connection stays as it was.',
+  account_not_known: 'Google did not say which account that was. Try again. Your Google connection stays as it was.',
   another_account: 'That was another Google account. Your Google connection stays as it was.',
 }
 

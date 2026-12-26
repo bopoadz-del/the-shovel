@@ -159,6 +159,33 @@ def test_a_card_taken_back_holds_nothing(step, how):
     assert os.path.exists(other["file"]) and len(confirm.listing(step.user, "ws-p-2")) == 1
 
 
+@pytest.mark.parametrize("state,beat,gone", [
+    ("failed", None, True), ("working", "2020-01-01T00:00:00Z", True), ("working", "now", False), ("done", None, False)])
+def test_a_card_can_be_taken_away_unless_it_is_being_done(step, state, beat, gone):
+    row = step.propose()
+    _set(row, state=state, worker="w", beat_at=confirm.utc() if beat == "now" else beat)
+    assert confirm.cancel(row["id"], step.user) is gone
+    assert bool(confirm.listing(step.user, "ws-p-1")) is not gone
+    assert _empty(row, step.user) is gone
+
+
+def test_a_restated_card_is_pressed_only_as_it_is_now(step):
+    for payload, card in PAYLOADS:
+        row = step.propose({"n": 0}, {"title": "before"})
+        assert confirm.restate(row, payload, card) and not confirm.restate(row, {"n": 9}, {"title": "late"})
+        now = confirm.get(row["id"], step.user)
+        assert (now["payload"], now["card"], now["version"]) == (payload, card, confirm.version_of(payload, card))
+        assert now["version"] != row["version"] and confirm.cancel(row["id"], step.user)
+        assert not confirm.restate(now, {"n": 9}, {"title": "over"})
+
+
+@pytest.mark.parametrize("project,left", [("p", 0), ("q", 1)])
+def test_a_deleted_project_takes_its_waiting_cards(step, project, left):
+    row = step.propose()
+    assert confirm.forget_project(project) == 1 - left
+    assert len(confirm.listing(step.user, "ws-p-1")) == left and _empty(row, step.user) is not bool(left)
+
+
 @pytest.mark.parametrize("switch", ["true", "false"])
 def test_the_clean_up_closes_what_is_over_and_nothing_else(step, monkeypatch, switch):
     old, stuck, fresh = step.propose(), step.propose(), step.propose()

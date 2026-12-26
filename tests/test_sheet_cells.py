@@ -70,22 +70,47 @@ def test_a_tab_opens_the_way_its_letters_run(words, right):
 @pytest.mark.parametrize("figures,places,want", [
     # one figure printed twice and stored twice: each its own cell, in order
     (["5 m", "5 m"], [("Table 1", "A2", ["5 m"]), ("Table 1", "B3", ["5 m"])], [("Table 1", "A2"), ("Table 1", "B3")]),
-    # stored more often than printed: the last cell is named again
+    # stored more often than printed, all of one source: the last cell is named again
     (["7 m", "7 m"], [("Message", "A4", ["7 m"])], [("Message", "A4"), ("Message", "A4")]),
     # stored and not printed in the text: no cell is made up
     (["9 m", "7 m"], [("Message", "A4", ["7 m"])], [("", ""), ("Message", "A4")])])
 def test_each_stored_figure_names_the_cell_it_is_in(figures, places, want):
     wb = Workbook()
-    sheet_cells.add_sources(wb, [{"figure": f} for f in figures], places, lambda e: ("s " + e["figure"], ""), [])
+    sheet_cells.add_sources(wb, [([{"figure": f} for f in figures], places)], lambda e: ("s " + e["figure"], ""), [])
     ws = wb[sheet_cells.SOURCES_TAB]
     rows = [tuple(v or "" for v in r) for r in ws.iter_rows(min_row=2, max_col=4, values_only=True)]
     assert rows == [(*w, f, "s " + f) for w, f in zip(want, figures)]
 
 
+@pytest.mark.parametrize("said,cells,want", [
+    # stored three times and printed twice, by two sources: which is which is not known
+    ("ABB", ["A4", "A5"], ["", "", ""]), ("AB", ["A4"], ["", ""]),
+    # printed more often than stored
+    ("AB", ["A4", "A5", "A6"], ["", ""]),
+    # as often as printed, or all of one source: known
+    ("AB", ["A4", "A5"], ["A4", "A5"]), ("AAA", ["A4", "A5"], ["A4", "A5", "A5"]), ("A", ["A4", "A5"], ["A4"])])
+def test_a_cell_is_left_empty_when_its_source_is_not_surely_known(said, cells, want):
+    wb = Workbook()
+    figures = [{"figure": "3 m", "by": s} for s in said]
+    sheet_cells.add_sources(wb, [(figures, [("Message", c, ["3 m"]) for c in cells])], lambda e: (e["by"], ""), [])
+    rows = list(wb[sheet_cells.SOURCES_TAB].iter_rows(min_row=2, max_col=4, values_only=True))
+    assert [(r[1] or "", r[3]) for r in rows] == list(zip(want, said))
+
+
+def test_two_answers_in_one_workbook_do_not_take_each_others_cells():
+    wb = Workbook()
+    parts = [([], [("Message", "A5", ["3 m"])]), ([{"figure": "3 m"}], [("Message", "A7", ["3 m"])])]
+    for order in (parts, parts[::-1]):
+        sheet_cells.add_sources(wb, order, lambda _e: ("s", ""), [])
+        ws = wb[sheet_cells.SOURCES_TAB]
+        assert [c.value for c in ws[2]][:3] == ["Message", "A7", "3 m"] and ws.max_row == 2
+        wb.remove(ws)
+
+
 @pytest.mark.parametrize("cited", [["=HYPERLINK(1)", "Notes.pdf"], ["+1"]])
 def test_a_document_name_is_never_a_formula(cited):
     wb = Workbook()
-    sheet_cells.add_sources(wb, [{"figure": "=2"}], [], lambda _e: ("=3", "=4"), cited)
+    sheet_cells.add_sources(wb, [([{"figure": "=2"}], [])], lambda _e: ("=3", "=4"), cited)
     ws = wb[sheet_cells.SOURCES_TAB]
     assert all(c.data_type != "f" for r in ws.iter_rows() for c in r)
     assert [c.value for c in ws["A"][-len(cited):]] == cited
