@@ -336,6 +336,14 @@ risk_register_auto_populate:
     auto_risks: Risks found in documents (rows of the same shape)
     default_owner: Default risk owner
 
+qa_qc_inspection:
+  produces: A quality inspection of one site photo, listing the defects seen on it
+  use_when: The user asks to check a site photo for defects in concrete, masonry, steel or finishes
+  needs: One site photo file
+  inputs:
+    file_path: Photo file
+    type: "What is inspected: concrete, masonry, steel, finish or general"
+
 safety_compliance_audit:
   produces: A safety compliance audit of site photos, listing the hazards found
   use_when: The user asks to check site photos for safety hazards or compliance

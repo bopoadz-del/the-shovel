@@ -313,6 +313,28 @@ def workspace_id_binds(conversation_id: str, project_id: str) -> bool:
     return conversation_id == legacy or conversation_id.startswith(f"{legacy}-")
 
 
+def project_conversation_ids(project_id: str) -> List[str]:
+    """Every user's chats on the project: the rows that name it, and the older
+    rows that name no project but whose ``ws-`` id is this project's and not a
+    longer-named neighbour's."""
+    from app.core.models import Project
+
+    _ensure_db()
+    with SessionLocal() as session:
+        named = session.scalars(
+            select(Conversation.id).where(Conversation.project_id == project_id)).all()
+        unnamed = session.scalars(select(Conversation.id).where(
+            Conversation.project_id.is_(None),
+            Conversation.id.like(f"ws-{_like_literal(project_id)}%", escape="\\"))).all()
+        neighbours = session.scalars(select(Project.id).where(
+            Project.id.like(f"{_like_literal(project_id)}-%", escape="\\"))).all()
+    return list(named) + [
+        c for c in unnamed
+        if workspace_id_binds(c, project_id)
+        and not any(workspace_id_binds(c, n) for n in neighbours)
+    ]
+
+
 def _like_literal(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 

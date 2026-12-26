@@ -129,4 +129,12 @@ def flush(timeout: float = 5.0) -> bool:
         return False
 
 
+def forget_project(project_id: str) -> int:
+    """Drop the project's rows, the queued ones included. Returns the count."""
+    from app.core.jsonl_events import drop_rows
+
+    flush()
+    return drop_rows(_log_path(), lambda row: row.get("project_id") == project_id)
+
+
 atexit.register(flush, 2.0)

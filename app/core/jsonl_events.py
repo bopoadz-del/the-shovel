@@ -12,9 +12,11 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import threading
+import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -27,7 +29,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _data_dir() -> str:
+def data_dir() -> str:
     return os.getenv("DATA_DIR", "./data")
 
 
@@ -76,6 +78,46 @@ def _append_jsonl(path: str, record: BaseModel) -> None:
             os.fsync(fh.fileno())
 
 
+def drop_rows(path: str, belongs: Callable[[Dict[str, Any]], bool]) -> int:
+    """Rewrite the JSONL file at ``path`` without the rows ``belongs`` accepts.
+    Returns how many went. A line that is not a JSON object is kept.
+
+    Rows another worker appends while the copy is made land in the old file:
+    they are read from it after the swap and carried over.
+    """
+    if not os.path.exists(path):
+        return 0
+    removed = 0
+
+    def kept(line: bytes) -> bool:
+        nonlocal removed
+        try:
+            row = json.loads(line)
+        except ValueError:
+            return True
+        if not isinstance(row, dict) or not belongs(row):
+            return True
+        removed += 1
+        return False
+
+    tmp = f"{path}.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(path, "rb") as src:
+            with open(tmp, "wb") as out:
+                out.writelines(line for line in src if kept(line))
+            if removed:
+                shutil.copymode(path, tmp)
+                os.replace(tmp, path)
+                late = [line for line in src if kept(line)]
+                if late:
+                    with open(path, "ab") as out:
+                        out.writelines(late)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return removed
+
+
 def _emit(path: str, model_cls: type, fields: Dict[str, Any]) -> bool:
     try:
         record = model_cls(**fields)
@@ -87,11 +129,18 @@ def _emit(path: str, model_cls: type, fields: Dict[str, Any]) -> bool:
 
 
 def operator_queue_path() -> str:
-    return os.path.join(_data_dir(), "operator_queue", "unsupported_formula.jsonl")
+    return os.path.join(data_dir(), "operator_queue", "unsupported_formula.jsonl")
+
+
+def forget_project(project_id: str) -> int:
+    """Drop the project's entries from the operator queue. Gate events name
+    no project."""
+    with _lock:
+        return drop_rows(operator_queue_path(), lambda row: row.get("project_id") == project_id)
 
 
 def gate_events_path() -> str:
-    return os.path.join(_data_dir(), "gate_events.jsonl")
+    return os.path.join(data_dir(), "gate_events.jsonl")
 
 
 def record_unsupported_formula(

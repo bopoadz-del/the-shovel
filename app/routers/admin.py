@@ -15,12 +15,13 @@ import json
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional
+import secrets
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.dependencies import require_api_key
 from app.core import file_crypto
@@ -572,6 +573,52 @@ def admin_list_users(
     return {"users": users, "total": total, "limit": limit, "offset": offset}
 
 
+#: One address: something, an @, a domain with a dot, and no spaces.
+_EMAIL_SHAPE = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
+
+
+class AddUserRequest(BaseModel):
+    email: str = Field(max_length=320)
+    display_name: Optional[str] = Field(default=None, max_length=200)
+    role: Literal["user", "admin"] = "user"
+
+
+@router.post("/v1/admin/users", status_code=201)
+async def admin_add_user(body: AddUserRequest, auth: dict = Depends(require_api_key)):
+    """Add an account, whether or not open registration is allowed. The
+    person gets an email with a link to choose a password; no password is
+    typed, returned or logged here. Refused before anything is created when
+    that email cannot be sent, because the account could not be used."""
+    _require_admin(auth)
+    from app.core import audit
+    from app.core import users as _users
+    from app.core.offload import off_loop
+    from app.routers import users as _accounts
+
+    email = body.email.strip().lower()
+    if not _EMAIL_SHAPE.fullmatch(email):
+        raise HTTPException(422, "Enter one full email address.")
+    if not _accounts.can_invite():
+        raise HTTPException(503, "Email delivery is not configured, so the person could not "
+                                 "be sent a link to choose a password. No account was created.")
+    if await off_loop(_users.get_user_by_email, email) is not None:
+        raise HTTPException(409, "This email address already has an account.")
+    try:
+        # The link reaches only this mailbox and the password it replaces is
+        # known to nobody, so whoever signs in has proven the address.
+        user = await off_loop(
+            _users.create_user, email, secrets.token_urlsafe(32),
+            display_name=(body.display_name or "").strip() or None,
+            role=body.role, email_verified=True)
+    except ValueError:  # added by someone else since the read above
+        raise HTTPException(409, "This email address already has an account.")
+    audit.record("user.added", user_id=user["id"], role=user["role"],
+                 actor=str(auth.get("user_id") or auth.get("user") or ""))
+    invited = await _accounts.send_invitation(user["id"])
+    return {"user": {field: user[field] for field in ("id", "email", "display_name", "role")},
+            "invitation_sent": invited}
+
+
 @router.post("/v1/admin/users/{user_id}/role")
 def admin_set_user_role(user_id: str, body: Dict[str, Any] = Body(...),
                         auth: dict = Depends(require_api_key)):
@@ -703,15 +750,27 @@ def admin_supersede_document(
 
 @router.get("/v1/admin/projects/archived")
 def admin_list_archived_projects(auth: dict = Depends(require_api_key)):
-    """List soft-archived (hidden) projects — so an admin can see what junk is
-    eligible for a permanent purge. Read-only."""
+    """List soft-archived (hidden) projects — so an admin can see what is
+    eligible for a permanent purge: each with how many documents would go, and
+    whether the purge refuses it (``protected``). Read-only."""
     _require_admin(auth)
+    from sqlalchemy import func
+
+    from app.core import projects as _projects
     from app.core.db import SessionLocal
-    from app.core.models import Project
+    from app.core.models import Document, Project
     out = []
     with SessionLocal() as s:
-        for p in s.query(Project).filter(Project.status == "archived").all():
-            out.append({"id": p.id, "name": p.name, "status": p.status})
+        rows = (
+            s.query(Project, func.count(Document.id))
+            .outerjoin(Document, Document.project_id == Project.id)
+            .filter(Project.status == "archived")
+            .group_by(Project.id)
+            .order_by(Project.name, Project.id)
+        )
+        for p, documents in rows.all():
+            out.append({"id": p.id, "name": p.name, "status": p.status, "documents": documents,
+                        "protected": _projects.is_purge_protected(p.id)})
     return {"archived": out, "count": len(out)}
 
 
@@ -800,18 +859,24 @@ def admin_restore_archived_project(project_id: str,
 @router.post("/v1/admin/projects/{project_id}/purge")
 def admin_purge_archived_project(project_id: str,
                                  auth: dict = Depends(require_api_key)):
-    """PERMANENTLY purge an ARCHIVED project (its RAG chunks + row).
+    """PERMANENTLY purge an ARCHIVED project: its files on disk, its index and
+    chunks, its chats and its rows. Answers with the counts and with every
+    file that could not be removed.
 
-    Tightly guarded: only works on already-archived projects, and refuses the
-    master corpus / backing / general-knowledge ids — so live RAG can never be
-    destroyed through here (the never-delete-RAG rule still holds).
+    Only an already-archived project can be purged, never the master corpus,
+    its backing project or the general-knowledge library.
     """
     _require_admin(auth)
     from app.core import projects as _projects
-    result = _projects.purge_archived_project(project_id)
+    report: Dict[str, Any] = {}
+    result = _projects.purge_archived_project(project_id, report)
     if result == "purged":
-        return {"status": "purged", "project_id": project_id}
-    code = {"protected": 403, "not_found": 404, "not_archived": 409}.get(result, 400)
+        from app.core import audit
+        audit.record("project.purged", project_id=project_id,
+                     user_id=auth.get("user_id"), **report)
+        return {"status": "purged", "project_id": project_id, **report}
+    code = {"protected": 403, "not_found": 404, "not_archived": 409,
+            "storage_unavailable": 503}.get(result, 400)
     raise HTTPException(code, f"cannot purge '{project_id}': {result}")
 
 
@@ -2066,14 +2131,25 @@ def admin_corpus_delete_docs(
     failed: List[Dict[str, str]] = []
     files_removed = 0
     index_pruned = 0
+    files_not_removed: List[Dict[str, str]] = []
+    derived_deleted: List[str] = []
     for d in in_scope:
+        if d["id"] in derived_deleted:  # went with the document it was made from
+            deleted.append(d["id"])
+            continue
         try:
             # Stored file + row + chunks + index entry (projects.purge_document).
             out = _projects.purge_document(d["id"])
             deleted.append(d["id"])
             files_removed += int(out["file_removed"])
             index_pruned += int(out["index_pruned"])
+            files_not_removed += out.get("files_not_removed", [])
+            derived_deleted += out.get("derived_deleted", [])
         except Exception as exc:  # noqa: BLE001
+            done = getattr(exc, "done", {})
+            files_removed += int(done.get("file_removed", False))
+            files_not_removed += done.get("files_not_removed", [])
+            derived_deleted += done.get("derived_deleted", [])
             failed.append({"id": d["id"], "error": str(exc)})
     return {
         "mode": "delete",
@@ -2081,6 +2157,8 @@ def admin_corpus_delete_docs(
         "requested": len(req.doc_ids),
         "deleted": len(deleted),
         "files_removed": files_removed,
+        "files_not_removed": files_not_removed,
+        "derived_deleted": derived_deleted,
         "index_pruned": index_pruned,
         "failed": failed,
         "not_found": not_found,

@@ -262,8 +262,23 @@
 }
 .admin-corpus__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   justify-content: flex-end;
+}
+.admin-corpus__confirm-input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  max-width: 200px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  font: inherit;
+}
+@media (max-width: 600px) {
+  .admin-corpus th, .admin-corpus td { padding: 8px 4px; }
+  .admin-corpus th { letter-spacing: 0; }
 }
 
 /* Detected from Drive — cascaded folder tree. */

@@ -194,6 +194,7 @@ _PUBLIC_ROUTES = {
     ("GET", "/v1/upload-limits"),
     ("GET", "/metrics"),
     ("GET", "/v1/users/verify-email"),
+    ("GET", "/v1/users/registration"),  # says only whether registration is open
     ("POST", "/v1/users/register"),
     ("POST", "/v1/users/login"),
     # A locked-out user cannot sign in: asking for a reset link and setting

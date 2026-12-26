@@ -216,3 +216,20 @@ def test_a_turn_that_fails_before_its_stream_starts_frees_its_slot_and_leaves_th
     assert r.status_code == 500
     assert freed == ["slot"]
     assert turn_gate.in_flight(key) is None
+
+
+@pytest.mark.parametrize("question", ["How many tower cranes?", "Prepare the schedule"])
+def test_a_send_that_is_refused_at_the_door_leaves_no_turn_behind(client, world, monkeypatch, question):
+    """``chat_stream_v1`` with no chat to run: refused, and nothing is in
+    flight. The time the caller's check took is on record all the same."""
+    from app.core import turn_timing
+
+    noted = []
+    real = turn_timing.record
+    monkeypatch.setattr(turn_timing, "record", lambda stage, *rest: noted.append(stage) or real(stage, *rest))
+    monkeypatch.setattr(chat, "BLOCK_REGISTRY", {})
+    r = client.post("/v1/chat/stream", headers=_h(world["owner"]),
+                    json={"message": question, "conversation_id": world["conv"]})
+    assert r.status_code == 500 and "Chat block not available" in r.text
+    assert noted == ["auth"]
+    assert turn_gate.in_flight(_stop_key(world["owner"]["id"], world["conv"])) is None

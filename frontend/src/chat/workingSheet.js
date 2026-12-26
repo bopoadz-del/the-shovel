@@ -227,12 +227,14 @@ export function workingView(rawSheet) {
   return { givens, steps, missing, done: sheet.done, unchecked }
 }
 
-/** The closing line's words for how the turn ended (trace/1 `ended`). */
+/** The closing line's words for how the turn ended: trace/1 `ended`, or the
+ *  page's own 'stopped' for a turn the user stopped. */
 export function endingWords(ended) {
   if (ended === 'answer') return 'answered'
   if (ended === 'asked_input') return 'asked you for an input'
   if (ended === 'ceiling') return 'safety ceiling reached'
   if (ended === 'withheld') return 'did not complete: the reply was withheld'
+  if (ended === 'stopped') return 'stopped by you'
   return ''
 }
 

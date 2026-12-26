@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import ThemeToggle from '../theme/ThemeToggle'
 import BrandMark from './BrandMark'
@@ -32,6 +33,11 @@ export default function AppHeader({ breadcrumb }: AppHeaderProps) {
           {user && (
             <>
               <span className="app-header__email">{user.email}</span>
+              {user.role === 'admin' && (
+                <Link to="/admin" className="app-header__logout app-header__admin">
+                  Admin
+                </Link>
+              )}
               <button
                 className="app-header__logout"
                 onClick={logout}

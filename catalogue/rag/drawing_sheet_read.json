@@ -1,0 +1,73 @@
+{
+  "schema": "catalogue-file/1",
+  "id": "tool:drawing_sheet_read",
+  "kind": "rag",
+  "facts": {
+    "name": "Drawing sheet read",
+    "described_as": "Reads one page of a .pdf drawing of this project as facts: every text on the page with where it sits (page points, 1/72 inch), the closed shapes with their position and size in points, whether the page has a text layer at all (a scanned sheet has none), and the scale the sheet prints checked against its own dimension strings: confirmed when every dimension agrees with the edge it sits on within the stated tolerance, else unconfirmed, with the figures. The unit of the dimension strings is an input; without it the scale is not checked and the reply says so. When the deploy sets a vision model, a zone of the page (or the whole page) is also read as an image, and every number that read returns is marked confirmed (the page's text layer holds it), unconfirmed, or unread. No area or figure is worked out here.",
+    "inputs": [
+      {
+        "name": "document_id",
+        "label": "document id",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": true,
+        "basis": "",
+        "described_as": "The document: one the project holds or one the user attached to this message, by the id given for it (a search, the document list or the attached-documents note) or its file name."
+      },
+      {
+        "name": "sheet_page",
+        "label": "page of the PDF",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Which page of the PDF, from 1."
+      },
+      {
+        "name": "dimension_unit",
+        "label": "unit of the dimension strings",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "choices": [
+          "cm",
+          "m",
+          "mm"
+        ],
+        "described_as": "The unit the sheet's dimension strings are written in, as the sheet's notes state it."
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "unit": "",
+        "kind": "search"
+      }
+    ],
+    "call": {
+      "tool": "drawing_sheet_read",
+      "arguments": {}
+    },
+    "cites": {
+      "result": "search",
+      "passages_are_sources": true,
+      "reason_codes": []
+    },
+    "source": {
+      "registry": "tool",
+      "owner": "base",
+      "file": "app/agents/base/project_files.py"
+    }
+  },
+  "hints": {
+    "approved": false,
+    "purpose": "",
+    "not_to_be_confused_with": [],
+    "question_kinds": []
+  }
+}

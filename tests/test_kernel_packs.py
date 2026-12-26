@@ -164,11 +164,13 @@ APPROVED_LINES = {
         # is back on the owner's word, 22 Dec; check_review_timeline stays off.
         "formulas": {"formula:bim_clash_tolerance", "formula:compaction_control",
             "formula:concrete_curing_time", "formula:concrete_cylinders",
-            "formula:concrete_maturity_strength", "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
+            "formula:concrete_maturity_strength", "formula:concrete_shrinkage",
+            "formula:concrete_thermal_cracking_check", "formula:fineness_modulus",
             "formula:formwork_striking_time", "formula:grout_pressure_calc", "formula:laser_scan_accuracy",
             "formula:validate_design_status"},
         "knowledge": {"knowledge:compaction.aashto_t180_ref", "knowledge:compaction.acceptance",
-            "knowledge:compaction.field_density", "knowledge:concrete.target_mean_strength",
+            "knowledge:compaction.field_density", "knowledge:concrete.modulus_of_rupture_beam",
+            "knowledge:concrete.split_cylinder_tensile", "knowledge:concrete.target_mean_strength",
             "knowledge:concrete.workability_water", "knowledge:design_review_procedure",
             "knowledge:earthworks.dry_density", "knowledge:earthworks.moisture_content",
             "knowledge:earthworks.sand_bulk_density", "knowledge:earthworks.sand_cone_hole_volume",
@@ -207,16 +209,23 @@ APPROVED_LINES = {
                      "formula:beam_deflection_cantilever_udl",
                      "formula:beam_deflection_ss_point_load_midspan", "formula:beam_deflection_ss_udl",
                      "formula:beam_moment_fixed_udl", "formula:beam_moment_point_load",
-                     "formula:carbon_footprint_concrete"},
+                     "formula:carbon_footprint_concrete",
+                     # Back on the owner's word, 26 Dec ("switch all the formulas on"): the lines
+                     # whose words are still what the calculator does.
+                     "formula:beam_moment_simple", "formula:beam_shear_simple",
+                     "formula:concrete_mix_design_sg", "formula:concrete_mix_slip_form",
+                     "formula:dewatering_well_point_spacing", "formula:shear_stress_check",
+                     "formula:unit_weight_concrete"},
         "knowledge": {"knowledge:aci_318_metric_design_values", "knowledge:columns.coupler_rule",
             "knowledge:columns.high_strength", "knowledge:columns.value_engineering_grade_up",
-            "knowledge:concrete.grade_selection",
+            "knowledge:concrete.equivalent_temperature_drop", "knowledge:concrete.grade_selection",
             "knowledge:dewatering.method_selection", "knowledge:enabling.tech_limits",
             "knowledge:eu_eurocodes_basis_and_actions", "knowledge:eu_eurocodes_concrete_steel_composite",
             "knowledge:eu_eurocodes_geotechnical_seismic",
             "knowledge:eu_eurocodes_timber_masonry_aluminium", "knowledge:facade.sealant_joint_rules",
-            "knowledge:foundation.floor_counterweight",
-            "knowledge:foundation.shrinkage_strip_1200mm", "knowledge:foundation.uplift_pressure",
+            "knowledge:foundation.dewatering_stop_floors", "knowledge:foundation.floor_counterweight",
+            "knowledge:foundation.shrinkage_strip_1200mm", "knowledge:foundation.uplift_fos",
+            "knowledge:foundation.uplift_pressure",
             "knowledge:foundation.uplift_remediation_tension_piles",
             "knowledge:ground_improvement.dynamic_compaction", "knowledge:ground_improvement.taxonomy",
             "knowledge:highrise.definition_contextual", "knowledge:iso_bim_information_management",
@@ -233,7 +242,7 @@ APPROVED_LINES = {
             "knowledge:wbdg_building_systems", "knowledge:wbdg_building_types_civilian",
             "knowledge:wbdg_design_objectives"},
         "skills": set(),
-        "chains": {"poured_volume_to_embodied_carbon"},
+        "chains": {"poured_volume_to_embodied_carbon", "support_shear_to_section_shear_stress"},
     },
     "kernel:quantities": {
         "formulas": {"formula:concrete_mix_proportions", "formula:cost_buildup_concrete",
@@ -1845,11 +1854,8 @@ def test_qaqc_lines_other_than_formulas_are_switched_on_with_how_they_were_verif
     assert all(line.get("verified_by") in ("run", "read") for line in qaqc[part])
     # a chain is on when every step is on: only one with a step that is off is off
     formulas_off = {line["id"] for line in qaqc["formulas"] if not line["approved"]}
-    # off since 26 Dec: the figures behind these two were repaired, their words wait for the owner
-    repaired = {"knowledge:concrete.modulus_of_rupture_beam", "knowledge:concrete.split_cylinder_tensile"}
     for line in qaqc[part]:
-        waits = line["id"] in repaired or (
-            part == "chains" and any(step.get("formula") in formulas_off for step in line["steps"]))
+        waits = part == "chains" and any(step.get("formula") in formulas_off for step in line["steps"])
         assert line["approved"] is not waits, line["id"]
 
 

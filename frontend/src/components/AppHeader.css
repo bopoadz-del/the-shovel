@@ -75,6 +75,10 @@
   background: var(--surface-2);
 }
 
+.app-header__admin {
+  text-decoration: none;
+}
+
 /* Mobile (spec 2026-07-24-mobile-ui-design): the header row never wraps —
  * breadcrumb text truncates, brand wordmark drops on narrow phones. */
 @media (max-width: 768px) {
@@ -90,6 +94,10 @@
   }
 }
 @media (max-width: 480px) {
+  /* The buttons stay on screen; the address gives way to them. */
+  .app-header__email {
+    display: none;
+  }
   .brand-name {
     display: none;
   }

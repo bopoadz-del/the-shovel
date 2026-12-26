@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { apiPost } from '../lib/api'
 import { getRememberedEmail } from '../lib/token'
 import { passwordAutoComplete } from '../lib/passwordField'
+import { useRegistrationOpen } from '../lib/registration'
 import BrandMark from '../components/BrandMark'
 import './pages.css'
 import './auth.css'
@@ -20,10 +21,13 @@ export default function Login() {
     () => new URLSearchParams(window.location.search).get('reset'),
   )
   // The front page's "Create an account" opens the form on registration.
-  const [mode, setMode] = useState<Mode>(() => {
+  const [asked, setMode] = useState<Mode>(() => {
     if (resetToken) return 'reset'
     return new URLSearchParams(window.location.search).get('mode') === 'register' ? 'register' : 'signin'
   })
+  // The registration form shows only while this server takes registrations.
+  const registrationOpen = useRegistrationOpen()
+  const mode: Mode = asked === 'register' && !registrationOpen ? 'signin' : asked
   // Pre-fill from the last "Remember me" sign-in. Only ever the address --
   // the password is the browser password manager's job, never ours.
   const [email, setEmail] = useState(() => getRememberedEmail() ?? '')
@@ -380,7 +384,9 @@ export default function Login() {
         {/* Toggle */}
         {mode !== 'reset' && (
         <div className="auth-toggle">
-          {mode === 'signin' ? (
+          {!registrationOpen ? (
+            'An administrator creates accounts. Ask yours to add you.'
+          ) : mode === 'signin' ? (
             <>
               Don&apos;t have an account?{' '}
               <button

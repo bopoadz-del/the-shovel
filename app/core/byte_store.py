@@ -476,6 +476,16 @@ def _store_blocks_absence_checks() -> ByteInspection | None:
     return None
 
 
+def require_available() -> None:
+    """Raise ``StoreUnavailable`` when a file missing from the store would not
+    prove the file is gone. A permanent delete calls this first, so it never
+    drops the record of a file it could not see."""
+    ensure_root()
+    blocked = _store_blocks_absence_checks()
+    if blocked is not None:
+        raise StoreUnavailable(f"document store is not usable ({blocked.detail or blocked.reason})")
+
+
 def inspect_path(path: str) -> ByteInspection:
     """Classify ``path`` without reading or decrypting it.
 

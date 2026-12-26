@@ -231,6 +231,20 @@ class LearningEngineBlock(UniversalBlock):
                 "Exception", exc_info=True,
             )
 
+    def forget_project(self, project_id: str) -> int:
+        """Drop the patterns learned from the project, held and stored. Returns
+        how many. The stored file is rewritten even while learning is switched
+        off, with nothing else changed in it; one that cannot be written raises
+        ``OSError``."""
+        with self._state_lock:
+            held = (self._state.get("patterns") or {}).pop(project_id, None)
+            on_disk = self._load_state()
+            stored = (on_disk.get("patterns") or {}).pop(project_id, None)
+            if stored:
+                with open(self.config.get("storage_path", _storage_path()), "w") as f:
+                    json.dump(on_disk, f, indent=2)
+        return sum(len(rows) for rows in (held or stored or {}).values())
+
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
         params = params or {}
         data = input_data if isinstance(input_data, dict) else {}

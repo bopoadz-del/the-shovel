@@ -5,7 +5,7 @@ export declare function brokenOffBubble(
   bubble: { content?: string; error?: boolean; brokeOff?: string },
   message: string,
 ): { content?: string; error?: boolean; brokeOff?: string }
-export declare function isUnstoredBrokenAnswer(bubble: { brokeOff?: string; storedId?: string }): boolean
+export declare function isUnstoredBrokenAnswer(bubble: { brokeOff?: string; ended?: string; storedId?: string }): boolean
 export declare function isInterruptedStream(streamEnded: boolean, content: string): boolean
 export declare function answerFollowsLastUserRow(rows: ReadonlyArray<{ role: string }> | null | undefined, minUserRows?: number): boolean
 export declare const STORED_ANSWER_POLL_MS: number

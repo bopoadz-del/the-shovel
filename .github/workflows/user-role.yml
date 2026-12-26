@@ -1,0 +1,90 @@
+name: user-role
+
+# Who is an admin on live, and one account's role. The Admin page changes a
+# role too, but only for someone who is already an admin; this is the way in
+# when nobody who can sign in is one.
+#
+#   1. Every run lists the accounts by id. execute=false writes nothing.
+#   2. execute=true sets the role of the one account whose id was given, by the
+#      app's own audit-logged route, and fails unless the read-back holds it.
+# PUBLIC repository: the run log is a public page. scripts/user_role.py prints
+# no address and no name, and no input takes one. Nothing is uploaded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      user_id:
+        description: "Account id from an earlier listing. PUBLIC: visible on the run page; never an email address"
+        required: false
+        default: ""
+      role:
+        description: "Role the account gets with execute=true"
+        type: choice
+        options: [user, admin]
+        default: user
+      execute:
+        description: "false = list only (default). true = write the role"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: user-role
+  cancel-in-progress: false
+
+jobs:
+  role:
+    name: User role (live)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_URL: ${{ vars.SHOVEL_BASE_URL || 'https://theshovel.ai' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/ops_public_view.py
+            scripts/user_role.py
+          sparse-checkout-cone-mode: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-west-2
+
+      - name: Resolve CEREBRUM_MASTER_KEY from the live task definition
+        run: |
+          td=$(aws ecs describe-services --cluster cerebrum --services the-fork --query 'services[0].taskDefinition' --output text)
+          val=$(aws ecs describe-task-definition --task-definition "$td" --query "taskDefinition.containerDefinitions[0].environment[?name=='CEREBRUM_MASTER_KEY'].value | [0]" --output text)
+          if [ -z "$val" ] || [ "$val" = "None" ]; then
+            ref=$(aws ecs describe-task-definition --task-definition "$td" --query "taskDefinition.containerDefinitions[0].secrets[?name=='CEREBRUM_MASTER_KEY'].valueFrom | [0]" --output text)
+            case "$ref" in
+              arn:aws:secretsmanager:*)
+                secret_id=$(printf '%s' "$ref" | cut -d: -f1-7)
+                json_key=$(printf '%s' "$ref" | cut -d: -f8)
+                secret_json=$(aws secretsmanager get-secret-value --secret-id "$secret_id" --query SecretString --output text)
+                if [ -n "$json_key" ]; then
+                  val=$(printf '%s' "$secret_json" | JSON_KEY="$json_key" python3 -c "import os,sys,json;print(json.load(sys.stdin).get(os.environ['JSON_KEY'],''))")
+                else
+                  val=$secret_json
+                fi
+                ;;
+              arn:aws:ssm:*|/*) val=$(aws ssm get-parameter --with-decryption --name "${ref##*parameter}" --query Parameter.Value --output text) ;;
+            esac
+          fi
+          [ -n "$val" ] && [ "$val" != "None" ] || { echo "::error::CEREBRUM_MASTER_KEY is not configured on the live the-fork task definition"; exit 1; }
+          echo "::add-mask::$val"; echo "CEREBRUM_MASTER_KEY=$val" >> "$GITHUB_ENV"
+
+      - name: List the accounts
+        if: ${{ !inputs.execute }}
+        run: python3 scripts/user_role.py
+
+      - name: Write the role, then list the accounts
+        if: ${{ inputs.execute }}
+        env:
+          USER_ID: ${{ inputs.user_id }}
+          ROLE: ${{ inputs.role }}
+        run: python3 scripts/user_role.py --user-id "$USER_ID" --role "$ROLE" --execute

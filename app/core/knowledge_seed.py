@@ -118,7 +118,7 @@ def seed_knowledge() -> None:
                 for d in store.list_documents(gk, all_sessions=True):
                     if (d.get("original_name") or d.get("name")) == name:
                         try:
-                            store.delete_document(d["id"])
+                            store.purge_document(d["id"])
                         except Exception:  # noqa: BLE001
                             logger.warning(
                                 "swallowed %s in seed_knowledge() — continuing",

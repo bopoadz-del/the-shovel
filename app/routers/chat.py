@@ -967,11 +967,12 @@ async def _predispatch_concurrent_body(
     from app.agents import get_agent
     from app.agents.runtime import select_agent_for_message
     from app.core import projects as projects_store
-    from app.core import turn_timing
+    from app.core import turn_gate, turn_timing
     from app.core.rag.inject import retrieve_first_ctx
     # understand_intent is the chat module global (line ~22) so test monkeypatches
     # of chat.understand_intent take effect; do NOT shadow it with a local import.
 
+    door = turn_gate.at_door(_stop_key(user_id, conversation_id))
     agent = get_agent("project-assistant")
     if agent is None:
         yield f"data: {json.dumps({'type': 'error', 'message': 'The assistant is temporarily unavailable. Please try again.', 'request_id': rid})}\n\n"
@@ -1055,6 +1056,7 @@ async def _predispatch_concurrent_body(
         # CancelledError without a silent except/pass (S110 ratchet).
         spec_task.cancel()
         await asyncio.gather(spec_task, return_exceptions=True)
+        await _off_loop(turn_gate.start_again, door)
         if intent.get("action") in _predefined_workflows():
             merged = dict(intent.get("params") or {})
             for k in ("target_count", "project_type", "start_date", "day_rate"):
@@ -1121,6 +1123,7 @@ async def _predispatch_concurrent_body(
     if routing.get("retrieve_first"):
         spec_task.cancel()
         await asyncio.gather(spec_task, return_exceptions=True)
+        await _off_loop(turn_gate.start_again, door)
         retrieve_first_ctx.set(True)
         try:
             async for evt in agent.chat_stream(
@@ -1331,9 +1334,42 @@ async def chat_v1(request: ChatRequest, auth: dict = Depends(require_user)):
 
 def _stop_key(user_id: Optional[str], conversation_id: Optional[str]):
     """Who may stop a running turn, and which: its own user, in its conversation."""
-    if not user_id or not conversation_id:
+    from app.core import turn_gate
+
+    return turn_gate.turn_key(user_id, conversation_id)
+
+
+#: What a stopped answer says under its words. The page writes the same line
+#: when Stop is pressed (``STOPPED_MESSAGE`` in frontend/src/lib/streamOutcome.js),
+#: so a reopened conversation reads as it did on the screen.
+STOPPED_MESSAGE = "You stopped this answer."
+
+
+def _stopped_answer(words: List[str]) -> str:
+    """A stopped answer as it is stored: the words that were out, then the
+    line that says the user stopped it; the line alone when none were."""
+    said = "".join(words).rstrip()
+    return f"{said}\n\n_{STOPPED_MESSAGE}_" if said else STOPPED_MESSAGE
+
+
+def _keep_stopped_answer(door: Any, conversation_id: str, words: List[str]) -> Optional[dict]:
+    """Store a stopped answer; its row, or None when there is none to store
+    (``turn_gate.store_stopped``). The turn has ended whatever the store does,
+    so a failure is logged and the Stop still answers."""
+    from app.core import agent_memory, turn_gate
+
+    try:
+        return turn_gate.store_stopped(door, agent_memory.append_message, conversation_id,
+                                       "assistant", _stopped_answer(words), [])
+    except Exception:  # noqa: BLE001 -- logged; the turn is stopped all the same
+        logger.exception("chat.stop: the stopped answer was not stored conversation=%s", conversation_id)
         return None
-    return ("chat-turn", user_id, conversation_id)
+
+
+def _refuse_if_stopped(door: Any) -> None:
+    """A turn stopped before it started does not start (409)."""
+    if door is not None and door.stopped:
+        raise HTTPException(status_code=409, detail=STOPPED_MESSAGE)
 
 
 @router.post("/v1/chat/stop")
@@ -1342,7 +1378,10 @@ async def chat_stop_v1(request: Request, auth: dict = Depends(require_user)):
 
     The one end of a turn that is not run to its end. The turn's slot is freed
     at once. ``stopped`` is false when no turn of this user runs there (it had
-    already ended, or never started), so the page can say which it was.
+    already ended, or never started), so the page can say which it was. The
+    words that were out are stored with a line that says the user stopped the
+    answer, and ``message_id`` names that row; it is absent when none was
+    stored (no question to put it under, or the answer was stored first).
     """
     from app.core import turn_gate
     from app.routers.agents import _enforce_conversation_access
@@ -1356,9 +1395,15 @@ async def chat_stop_v1(request: Request, auth: dict = Depends(require_user)):
         raise HTTPException(status_code=422, detail="conversation_id is required")
     await _off_loop(_enforce_conversation_access, conversation_id, auth)
     key = _stop_key(auth.get("user_id"), conversation_id)
+    door = turn_gate.at_door(key)  # taken first: a stopped turn leaves the door
     stopped = bool(key) and turn_gate.stop(key)
     logger.info("chat.stop conversation=%s stopped=%s", conversation_id, stopped)
-    return {"conversation_id": conversation_id, "stopped": stopped}
+    reply = {"conversation_id": conversation_id, "stopped": stopped}
+    if stopped and door is not None:
+        row = await _off_loop(_keep_stopped_answer, door, conversation_id, list(door.words))
+        if row:
+            reply["message_id"] = row["id"]
+    return reply
 
 
 def _stamp_before_auth(request: Request) -> None:
@@ -1551,6 +1596,7 @@ async def chat_stream_v1(
     from app.core import turn_gate, turn_progress
     _turn_key = _stop_key(user_id, conversation_id)
     _leave_door = turn_gate.arrive(_turn_key, prompt)
+    _door = turn_gate.at_door(_turn_key)
     try:
         with turn_timing.stage("queue"):
             _free_slot = await turn_gate.acquire()
@@ -1560,6 +1606,9 @@ async def chat_stream_v1(
 
     try:
         _identity = await _turn_identity(project_id)
+        # Stop may have been pressed while the turn waited for its slot or
+        # just now; from ``hold_until_done`` on, it cancels the turn.
+        _refuse_if_stopped(_door)
     except BaseException:
         # Nothing owns the turn yet: end it here, or its slot and its record
         # at the door would outlive it.

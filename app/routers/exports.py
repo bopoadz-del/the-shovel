@@ -45,6 +45,20 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+class _RenderedFile(FileResponse):
+    """A file rendered into the temp folder for one download. It is removed
+    once the download has been sent, or broken off: nothing else would."""
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            try:
+                os.remove(self.path)
+            except OSError:
+                logger.warning("rendered export %s not removed", self.path, exc_info=True)
+
+
 def _public_base_url() -> str:
     """The deployment's public URL for client-facing export footers.
 
@@ -689,7 +703,7 @@ async def export_schedule(
         raise HTTPException(400, f"Unsupported format '{format}'. Use xlsx, docx, or pdf.")
 
     download_name = f"{name.replace(' ', '_')}_schedule.{ext}"
-    return FileResponse(path, media_type=media, filename=download_name)
+    return _RenderedFile(path, media_type=media, filename=download_name)
 
 
 @router.post("/v1/projects/{project_id}/export/cost-boq")
@@ -755,7 +769,7 @@ async def export_cost_boq(
                 "cost-boq RAG ingest failed for project %s; download still served",
                 project_id, exc_info=True)
 
-    return FileResponse(
+    return _RenderedFile(
         path,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         filename=f"{name.replace(' ', '_')}_cost_BOQ.xlsx",
@@ -1026,7 +1040,7 @@ async def price_boq(
     if req.ingest and privileges.caller_may_add_to_project_rag(auth.get("role")):
         _persist_and_index(project_id, name, path, background_tasks)
 
-    return FileResponse(
+    return _RenderedFile(
         path,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         filename=f"{name.replace(' ', '_')}_priced_BOQ_ESTIMATED.xlsx",
@@ -1066,7 +1080,7 @@ async def export_cost_schedule(
     wb = generate_cost_loaded_schedule(meta, activities)
     fd, path = tempfile.mkstemp(prefix="cost_sched_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(path, media_type=_XLSX_MEDIA,
+    return _RenderedFile(path, media_type=_XLSX_MEDIA,
                         filename=f"{name.replace(' ', '_')}_cost_loaded_schedule.xlsx")
 
 
@@ -1180,7 +1194,7 @@ async def export_schedule_from_brief(
         )
         fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
         wb.save(path)
-        return FileResponse(
+        return _RenderedFile(
             path, media_type=_XLSX_MEDIA,
             filename=f"{name.replace(' ', '_')}_schedule.xlsx",
             headers={"X-Activities": str(len(acts)), "X-WBS-Source": "conversation"},
@@ -1217,7 +1231,7 @@ async def export_schedule_from_brief(
     )
     fd, path = tempfile.mkstemp(prefix="sched_brief_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(path, media_type=_XLSX_MEDIA,
+    return _RenderedFile(path, media_type=_XLSX_MEDIA,
                         filename=f"{name.replace(' ', '_')}_schedule.xlsx")
 
 
@@ -1288,7 +1302,7 @@ async def export_schedule_from_document(
     wb = generate_cost_loaded_schedule(meta, bridged)
     fd, path = tempfile.mkstemp(prefix="sched_doc_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(
+    return _RenderedFile(
         path, media_type=_XLSX_MEDIA,
         filename=f"{name.replace(' ', '_')}_schedule.xlsx",
         headers={"X-Procurement-Items": str(len(lead_times)),
@@ -1313,7 +1327,7 @@ async def export_evm(
         {"project": name, "currency": req.currency, "bac": req.bac}, req.periods)
     fd, path = tempfile.mkstemp(prefix="evm_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(path, media_type=_XLSX_MEDIA,
+    return _RenderedFile(path, media_type=_XLSX_MEDIA,
                         filename=f"{name.replace(' ', '_')}_EVM.xlsx")
 
 
@@ -1819,7 +1833,7 @@ async def export_conversation_schedule(
         project_id, conversation_id, auth["user_id"], path, download_name,
         source={"render": "schedule_workbook", "project": name,
                 "staged": staged})
-    return FileResponse(
+    return _RenderedFile(
         path, media_type=_XLSX_MEDIA,
         filename=download_name,
         headers={"X-Activities": str(len(acts)), "X-WBS-Source": "conversation"},
@@ -1929,7 +1943,7 @@ async def export_conversation_message(
             project_id, conversation_id, auth["user_id"], path, download_name,
             source={"render": "answers", "format": ext, "project": project_name,
                     "heading": heading, "pairs": pairs})
-        return FileResponse(path, media_type=media, filename=download_name)
+        return _RenderedFile(path, media_type=media, filename=download_name)
 
     if message_id:
         # The answer named by the id it was stored under: the same answer
@@ -2017,7 +2031,7 @@ async def export_conversation_message(
     _save_produced_to_session(
         project_id, conversation_id, auth["user_id"], path, download_name,
         source=render_source)
-    return FileResponse(path, media_type=media, filename=download_name)
+    return _RenderedFile(path, media_type=media, filename=download_name)
 
 
 @router.post("/v1/projects/{project_id}/export/schedule-from-boq")
@@ -2095,7 +2109,7 @@ async def export_schedule_from_boq(
     wb = generate_cost_loaded_schedule(meta, bridged)
     fd, path = tempfile.mkstemp(prefix="sched_boq_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(
+    return _RenderedFile(
         path, media_type=_XLSX_MEDIA,
         filename=f"{name.replace(' ', '_')}_BOQ_schedule.xlsx",
         headers={

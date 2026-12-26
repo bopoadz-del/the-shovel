@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Render-side RAG cleanup: remove unsupported zero-chunk document rows.
 
-Reads a JSON list of target doc_ids from a local path, deletes matching
-documents from the documents table for the given project, and reports counts.
-No chunks are deleted because the targets are zero-chunk docs.
+Reads a JSON list of target doc_ids from a local path, deletes the matching
+documents of the given project with their stored files, and reports counts.
 
 Usage (on Render worker):
     python scripts/rag_cleanup_unsupported.py \
@@ -14,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
@@ -22,8 +20,7 @@ from typing import Any, Dict, List
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from app.core.db import get_engine  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+from app.core import projects  # noqa: E402
 
 
 def load_targets(path: str) -> List[Dict[str, Any]]:
@@ -32,50 +29,31 @@ def load_targets(path: str) -> List[Dict[str, Any]]:
         return json.loads(f.read())
 
 
-def cleanup(project_id: str, targets: List[Dict[str, Any]], dry_run: bool = False) -> Dict[str, int]:
-    doc_ids = [t["doc_id"] for t in targets]
-    engine = get_engine()
-    namespace = os.getenv("RAG_VECTOR_NAMESPACE", "v2")
-    chunks_table = f"chunks_{namespace}"
-
-    results = {"documents_before": 0, "chunks_before": 0, "documents_deleted": 0, "chunks_deleted": 0}
-
-    with engine.connect() as conn:
-        # Counts before
-        results["documents_before"] = conn.execute(
-            text("SELECT COUNT(*) FROM documents WHERE project_id = :pid"),
-            {"pid": project_id},
-        ).scalar() or 0
-        results["chunks_before"] = conn.execute(
-            text(f"SELECT COUNT(*) FROM {chunks_table} WHERE project_id = :pid"),
-            {"pid": project_id},
-        ).scalar() or 0
-
+def cleanup(project_id: str, targets: List[Dict[str, Any]], dry_run: bool = False) -> Dict[str, Any]:
+    """Delete the target documents of ``project_id`` the way the app deletes a
+    document: row, chunks, index entry, stored file and copies, and the
+    documents the platform made out of it, which ``derived_deleted`` names (in
+    a dry run too). A target that is not in the project is left alone."""
+    out: Dict[str, Any] = {"documents_deleted": 0, "files_removed": 0, "files_not_removed": [],
+                           "files_kept_in_use": 0, "derived_deleted": [], "not_in_project": []}
+    for target in targets:
+        if target["doc_id"] in out["derived_deleted"]:
+            continue
+        doc = projects.get_document(target["doc_id"])
+        if not doc or doc.get("project_id") != project_id:
+            out["not_in_project"].append(target["doc_id"])
+            continue
         if dry_run:
-            results["documents_deleted"] = len(doc_ids)
-            results["chunks_deleted"] = conn.execute(
-                text(f"SELECT COUNT(*) FROM {chunks_table} WHERE project_id = :pid AND doc_id = ANY(:doc_ids)"),
-                {"pid": project_id, "doc_ids": doc_ids},
-            ).scalar() or 0
-            return results
-
-        # Delete chunks first (should be zero, but keep FK order clean)
-        chunk_del = conn.execute(
-            text(f"DELETE FROM {chunks_table} WHERE project_id = :pid AND doc_id = ANY(:doc_ids)"),
-            {"pid": project_id, "doc_ids": doc_ids},
-        )
-        results["chunks_deleted"] = chunk_del.rowcount or 0
-
-        # Delete documents
-        doc_del = conn.execute(
-            text("DELETE FROM documents WHERE project_id = :pid AND id = ANY(:doc_ids)"),
-            {"pid": project_id, "doc_ids": doc_ids},
-        )
-        results["documents_deleted"] = doc_del.rowcount or 0
-
-        conn.commit()
-
-    return results
+            made = [d["id"] for d in projects.documents_derived_from(doc["id"])]
+            purged = {"file_removed": False, "derived_deleted": made}
+        else:
+            purged = projects.purge_document(doc["id"])
+        out["documents_deleted"] += 1
+        out["files_removed"] += int(purged["file_removed"])
+        out["files_kept_in_use"] += purged.get("files_kept_in_use", 0)
+        for key in ("files_not_removed", "derived_deleted"):
+            out[key] += purged.get(key, [])
+    return out
 
 
 def main() -> int:
@@ -90,10 +68,8 @@ def main() -> int:
     print(f"[cleanup] dry_run={args.dry_run}")
 
     results = cleanup(args.project_id, targets, dry_run=args.dry_run)
-    print(f"[cleanup] documents before: {results['documents_before']}")
-    print(f"[cleanup] chunks before: {results['chunks_before']}")
-    print(f"[cleanup] documents deleted: {results['documents_deleted']}")
-    print(f"[cleanup] chunks deleted: {results['chunks_deleted']}")
+    for name, value in results.items():
+        print(f"[cleanup] {name.replace('_', ' ')}: {value}")
     return 0
 
 
