@@ -1071,6 +1071,11 @@ def wbs_tree_from_activities(
     return tree
 
 
+#: What the workbook and the answer say about the order of these activities.
+BILL_ORDER = ("The order of work is assumed: each activity follows the one before it in the bill, "
+              "one at a time. Nobody gave this order.")
+
+
 def activities_from_boq_scope_outline(
     items: Iterable[Dict[str, Any]],
     *,
@@ -1104,6 +1109,7 @@ def activities_from_boq_scope_outline(
             "duration_basis": basis,
             **duration_badge(duration_env),
             "predecessors": [prev] if prev else [],
+            "order_basis": BILL_ORDER,
             "resources": [trade],
             "wbs": act_id,
             "wbs_code": act_id,

@@ -110,6 +110,17 @@ async def test_every_supplied_delay_event_is_classified(container, baseline):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("events", [DELAY_EVENTS, [{"description": "late access", "delay_days": 14, "compensable": True}]])
+async def test_no_claim_value_is_put_on_the_days(container, baseline, events):
+    """Nobody gave a sum of money, so the analysis states days and no money."""
+    from app.containers.construction.schedule import ConstructionScheduleMixin
+    result = await ConstructionScheduleMixin.forensic_delay_analysis(
+        container, {"baseline_file": str(baseline), "updated_file": str(baseline), "delay_events": events}, {})
+    assert result["status"] == "success", result
+    assert "recommended_claim_value" not in result and "5000" not in str(result)
+
+
+@pytest.mark.asyncio
 async def test_expert_report_sections_are_produced(container, baseline):
     result = await container.forensic_delay_analysis(
         {"baseline_file": str(baseline), "updated_file": str(baseline),

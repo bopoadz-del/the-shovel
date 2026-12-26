@@ -8,8 +8,7 @@ Regression test for the cost-fabrication incident:
 
 from __future__ import annotations
 
-import pytest
-
+from app.core import drawing_chunk_classifier
 from app.core.drawing_chunk_classifier import (
     TAGGING_ENABLED,
     _looks_like_dimension_table,
@@ -99,9 +98,8 @@ class TestCostTableNotTagged:
 class TestClassifierOutput:
     """classify_chunk returns correct structure."""
 
-    def test_dimension_table_classified_when_enabled(self):
-        if not TAGGING_ENABLED:
-            pytest.skip("TAGGING_ENABLED is False -- detection logic tested via _looks_like_dimension_table")
+    def test_dimension_table_classified_when_enabled(self, monkeypatch):
+        monkeypatch.setattr(drawing_chunk_classifier, "TAGGING_ENABLED", True)
         result = classify_chunk(DIM_TABLE_1)
         assert result["is_drawing_dimension_table"] is True
         assert result["exclude_from_cost_grounding"] is True
@@ -148,10 +146,8 @@ class TestChunkTagging:
 class TestCostGroundingFilter:
     """filter_cost_grounding_chunks removes dimension-table chunks."""
 
-    def test_filters_dimension_chunks(self):
-        if not TAGGING_ENABLED:
-            pytest.skip("TAGGING_ENABLED is False")
-
+    def test_filters_dimension_chunks(self, monkeypatch):
+        monkeypatch.setattr(drawing_chunk_classifier, "TAGGING_ENABLED", True)
         chunks = [
             {"text": DIM_TABLE_1, "chunk_id": "c1",
              "_classifier": {"exclude_from_cost_grounding": True}},

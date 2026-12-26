@@ -24,8 +24,30 @@
         "type": "text",
         "unit": "",
         "range": null,
-        "required": false,
-        "basis": ""
+        "required": true,
+        "basis": "",
+        "choices": [
+          {
+            "value": "simply_supported",
+            "means": "simply supported at both ends"
+          },
+          {
+            "value": "fixed_fixed",
+            "means": "fixed at both ends"
+          },
+          {
+            "value": "cantilever",
+            "means": "fixed at one end and free at the other"
+          },
+          {
+            "value": "propped_cantilever",
+            "means": "fixed at one end, simply supported at the other"
+          },
+          {
+            "value": "overhang",
+            "means": "two supports inside the length, one or both ends free"
+          }
+        ]
       },
       {
         "name": "loads",
@@ -33,6 +55,18 @@
         "type": "table",
         "unit": "",
         "range": null,
+        "required": false,
+        "basis": ""
+      },
+      {
+        "name": "support_positions_m",
+        "label": "positions of the two supports of an overhang, from the left end",
+        "type": "series",
+        "unit": "m",
+        "range": [
+          0,
+          200
+        ],
         "required": false,
         "basis": ""
       }

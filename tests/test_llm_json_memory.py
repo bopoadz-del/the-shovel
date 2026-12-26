@@ -386,8 +386,12 @@ def test_a_read_note_is_labelled_with_its_own_date(written_at):
     from app.agents.base import memory
     for review, words in (("", "not verified by the owner"), ("kept", "kept by the owner (verified)")):
         for told, by in ((True, "told by the user"), (False, "not marked as told by the user")):
-            label = memory._label(written_at, review, told)
-            assert label == f"Your own note, written {written_at[:10]}, {by}, {words}."
+            record = f"Your own note, written {written_at[:10]}, {by}, {words}."
+            unasked = (" Nothing in it shows the user asked to keep it: it may be one earlier question's own figure."
+                       if told else "")
+            asked = ' Kept because the user wrote: "keep this".' if told else ""
+            assert memory._label(written_at, review, told) == record + unasked
+            assert memory._label(written_at, review, told, ["keep this"]) == record + asked
 
 
 @pytest.mark.parametrize("name,data", NOTES)
@@ -594,13 +598,13 @@ def test_a_write_that_loses_the_insert_race_replaces_the_winners_note(monkeypatc
     real = llm_memory.write
     calls = []
 
-    def racing(project_id, name, data, turn="", told_from=()):
+    def racing(project_id, name, data, turn="", told_from=(), asked=False):
         calls.append(turn)
         if len(calls) == 1:
             # Another writer stores the same new note first; this insert collides.
             real(project_id, name, json.dumps(first), "other#1")
             raise IntegrityError("INSERT", {}, Exception("duplicate key"))
-        return real(project_id, name, data, turn, told_from)
+        return real(project_id, name, data, turn, told_from, asked)
 
     monkeypatch.setattr(llm_memory, "write", racing)
     done = llm_memory.write_retrying(pid, "race", json.dumps(second), "mine#2")
@@ -1046,8 +1050,8 @@ def test_write_takes_the_new_note_lock_for_a_new_note_and_not_for_a_replace(monk
 # -- one place, and it comes back (order 27 Nov 15:22Z) ----------------------
 
 TOLD = [
-    ("site", {"datum": "+2.35 m", "told_by_user": True}),
-    ("week", {"working_week": "Saturday to Thursday", "told_by_user": True}),
+    ("site", {"datum": "+2.35 m", "told_by_user": True, "user_asked": "Remember this"}),
+    ("week", {"working_week": "Saturday to Thursday", "told_by_user": True, "user_asked": "Remember this"}),
 ]
 
 
@@ -1239,7 +1243,8 @@ def test_a_read_returns_the_owners_mark_and_the_told_mark_in_its_label(decision,
     assert llm_memory.read(pid, "n")["review"] == ("kept" if decision else "")
     got = asyncio.run(memory.handle_read_memory(_toolcall("read_memory", {"name": "n"}, pid)))
     assert got["result"]["told_by_user"] is told
-    assert got["result"]["note"].endswith(f", {words}.")
+    assert f", {words}." in got["result"]["note"]
+    assert ("Nothing in it shows the user asked to keep it" in got["result"]["note"]) is told
     assert (", told by the user," in got["result"]["note"]) is told
 
 
@@ -1267,7 +1272,8 @@ def test_a_figure_the_user_told_comes_back_with_its_source_in_a_new_chat(client,
                                                                          words):
     h = _user(client, "told")
     pid = _project(client, h, f"Recall {uuid.uuid4().hex[:6]}")
-    done, _ = _run_one(client, monkeypatch, h, pid, "write_memory", {"name": "site", "data": json.dumps(told)},
+    kept = {**told, "user_asked": "Remember this"}
+    done, _ = _run_one(client, monkeypatch, h, pid, "write_memory", {"name": "site", "data": json.dumps(kept)},
                        message=f"Remember this: {told}")
     assert done["ok"] is True, done
     seen = []
@@ -1533,8 +1539,8 @@ def test_only_the_users_own_words_back_a_told_figure(figure):
     from app.agents.base import memory
     from app.agents.core.tool_registry import ToolCall
 
-    data = json.dumps({"level": f"{figure} m", "told_by_user": True})
-    words = f"The level is {figure} m."
+    words = f"Keep this for the project: the level is {figure} m."
+    data = json.dumps({"level": f"{figure} m", "told_by_user": True, "user_asked": words})
 
     def write(pid, **said):
         return asyncio.run(memory.handle_write_memory(ToolCall(
@@ -1783,15 +1789,18 @@ def test_the_facts_tool_stays_on_a_turn_that_is_not_driven_and_goes_on_one_that_
         names = [t["function"]["name"] for t in sub.tool_definitions(pid)]
         return names, asyncio.run(sub._run_tool_call(call, project_id=pid))
 
-    names, got = contextvars.copy_context().run(run)
-    assert "remember_fact" in names and got["ok"] is True and len(stored) == 1
-
-    def driven():
-        driver.mark_request({driver.REQUEST_HEADER: "on"})
+    def asked(header):
+        if header is not None:
+            driver.mark_request({driver.REQUEST_HEADER: header})
         return run()
 
-    names, got = contextvars.copy_context().run(driven)
-    assert "remember_fact" not in names and got["ok"] is False and len(stored) == 1
+    # A context of its own: a mark an earlier test left is not this turn's.
+    names, got = contextvars.Context().run(asked, driver.OFF)
+    assert "remember_fact" in names and got["ok"] is True and len(stored) == 1
+
+    for header in ("on", "", None):  # no header, or a turn no door marked, is a driven turn
+        names, got = contextvars.Context().run(asked, header)
+        assert "remember_fact" not in names and got["ok"] is False and len(stored) == 1
 
 
 @pytest.mark.parametrize("answer", ["I will keep these 2 facts in my notes instead.", "I found 3 items to note."])
@@ -1869,8 +1878,8 @@ def test_the_delegated_refusal_holds_at_every_depth_and_the_top_turn_can_do_what
     from app.agents.base import memory
 
     pid = f"mem-deep-{uuid.uuid4().hex[:8]}"
-    data = json.dumps({**note, "told_by_user": True})
     said = "Keep these as mine: " + ", ".join(figures)
+    data = json.dumps({**note, "told_by_user": True, "user_asked": said})
     for depth in (3, 2, 1):
         call = ToolCall(agent=None, name="write_memory", project_id=pid, depth=depth, user_message=said,
                         args={"name": "site", "data": data})
@@ -2018,3 +2027,87 @@ def test_the_encoded_rules_a_turn_ran_share_one_credit_line_by_title(count, time
     # A rule the file does not hold still leaves the tool's own name.
     unknown = tool_credit_lines([(KNOWLEDGE_LOOKUP, {"rule_id": "zz.none", "values": {"a": 1}})])
     assert unknown.startswith("Calculated with: ") and "zz.none" not in unknown
+
+
+# -- a figure given for one question is not kept for the next (25 Dec): a told
+# -- note carries the user's own words asking to keep it, and shows them ------
+
+def _write(pid, said, note, depth=0, history=(), name="site"):
+    import asyncio
+
+    from app.agents.base import memory
+    from app.agents.core.tool_registry import ToolCall
+    return asyncio.run(memory.handle_write_memory(ToolCall(
+        agent=None, name="write_memory", project_id=pid, conversation_id="conv-a", depth=depth, user_message=said,
+        history=list(history), args={"name": name, "data": json.dumps({"told_by_user": True, **note})})))
+
+
+def _read(pid, name="site"):
+    import asyncio
+
+    from app.agents.base import memory
+    return asyncio.run(memory.handle_read_memory(_toolcall("read_memory", {"name": name}, pid)))["result"]
+
+
+@pytest.mark.parametrize("said,note", [
+    ("We work 7 hours a day. How many loaders do I need?", {"hours_per_day": 7}),
+    ("With a Monday to Friday week, when does it end?", {"working_week": "Monday to Friday"}),
+])
+@pytest.mark.parametrize("asked", [None, "", [], "7", 7, "The user wants this kept"])
+def test_what_a_question_gave_is_not_kept_without_the_users_request(said, note, asked):
+    pid = f"mem-ask-{uuid.uuid4().hex[:8]}"
+    got = _write(pid, said, {**note, **({} if asked is None else {"user_asked": asked})})
+    assert got["ok"] is False
+    assert "nothing was written" in got["result"]["error"]
+    assert llm_memory.listing(pid) == []
+
+
+@pytest.mark.parametrize("said,copied,note", [
+    ("We ordered 31 m3. Keep that for next time.", "Keep that for next time.", {"ordered_m3": 31}),
+    ("Remember,\n  it\u2019s a 6 day week.", "remember, it's a 6 day week", {"days": 6}),
+])
+def test_a_note_the_user_asked_for_is_kept_and_read_back_with_their_words(said, copied, note):
+    pid = f"mem-kept-{uuid.uuid4().hex[:8]}"
+    assert _write(pid, said, {**note, "user_asked": copied})["ok"] is True
+    got = _read(pid)
+    assert got["data"] == {"told_by_user": True, **note, "user_asked": copied}
+    assert got["note"].endswith(f'Kept because the user wrote: "{copied}".')
+    # Asked for in an earlier message of the same chat counts as well; the model's own text does not.
+    for role, ok in (("user", True), ("assistant", False)):
+        other = f"mem-kept-{role}-{uuid.uuid4().hex[:8]}"
+        history = [{"role": role, "content": said}, {"role": "user", "content": str(note)}]
+        assert _write(other, "Go on.", {**note, "user_asked": copied}, history=history)["ok"] is ok
+
+
+@pytest.mark.parametrize("first,second", [
+    ("Keep this: the crane lifts 12 t.", "Also remember the boom is 48 m."),
+    ("Note for later: 5 floors.", "And keep 3.4 m a floor."),
+])
+def test_a_later_chat_adds_to_a_kept_note_and_its_first_request_still_counts(first, second):
+    pid = f"mem-add-{uuid.uuid4().hex[:8]}"
+    assert _write(pid, first, {"first": first, "user_asked": first})["ok"] is True
+    both = {"first": first, "second": second, "user_asked": [first, second]}
+    assert _write(pid, second, both)["ok"] is True
+    assert _read(pid)["note"].endswith(f'"{first}"; "{second}".')
+    # Words nobody wrote beside words that were written are refused, and the kept note stands.
+    assert _write(pid, "Go on.", {**both, "user_asked": [first, "Keep everything."]})["ok"] is False
+    assert _read(pid)["data"]["user_asked"] == [first, second]
+
+
+@pytest.mark.parametrize("figure", [7, 9.5])
+def test_a_told_note_from_before_says_nothing_shows_it_was_asked_for(figure):
+    pid = f"mem-old-{uuid.uuid4().hex[:8]}"
+    llm_memory.write(pid, "site", json.dumps({"hours": figure, "told_by_user": True}), "c#1", told_from=[str(figure)])
+    assert _read(pid)["note"].endswith("it may be one earlier question's own figure.")
+    # Its figures were checked then, but a rewrite still needs the request.
+    assert _write(pid, "Go on.", {"hours": figure})["ok"] is False
+    assert _write(pid, "Yes, keep the hours.", {"hours": figure, "user_asked": "keep the hours"})["ok"] is True
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_a_delegated_turn_keeps_nothing_as_told_and_says_which_turn_can(depth):
+    pid = f"mem-asked-deep-{uuid.uuid4().hex[:8]}"
+    said = "Keep this: north gate only."
+    got = _write(pid, said, {"gate": "north", "user_asked": said}, depth=depth)
+    assert got["ok"] is False and "only the turn the user wrote to" in got["result"]["error"]
+    assert llm_memory.listing(pid) == []

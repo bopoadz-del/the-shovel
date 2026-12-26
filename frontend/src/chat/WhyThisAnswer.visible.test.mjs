@@ -121,6 +121,24 @@ for (const c of CALC_CASES) {
   })
 }
 
+// The weakest source of a chain is said on the figure, whatever the calculation it
+// went through after was; the machine value never shows.
+for (const [source, label, other] of [['own_working', 'Own working', 'Assumption'], ['assumption', 'Assumption', 'Own working']]) {
+  for (const [figure, step] of [['SAR 7,600', 's4'], ['1,170 m3', undefined]]) {
+    test(`a figure that rests on ${source} says "${label}" (${figure})`, () => {
+      const text = visibleText(render([{
+        figure, source, step, flag: `traces to ${step ?? 'own working'}`,
+        formula: step ? 'arithmetic_step' : undefined, provenance: 'kernel', certified: true,
+        inputs: [{ name: 'rate', value: 3, source }],
+      }]))
+      assert.ok(text.includes(figure) && text.includes(label) && !text.includes(other))
+      assert.ok(text.includes(`rate : 3 · ${label.toLowerCase()}`) || text.includes(`rate: 3 · ${label.toLowerCase()}`), text)
+      assert.doesNotMatch(text, SNAKE)
+      assert.doesNotMatch(text, /certified/i)
+    })
+  }
+}
+
 // S-12b: each input names WHERE its value came from, in plain words.
 test('each input shows its source in plain words; unresolved is plain; absent shows nothing', () => {
   const html = render([{
@@ -198,7 +216,7 @@ test('a user figure reads "From your message", a document figure names the file'
   assert.doesNotMatch(text, KEY_VALUE)
 })
 
-test('a document figure shows its credited tier, sentence, and competing figures when present', () => {
+test('a document figure shows its credited tier, page, sentence, and who else holds the figure', () => {
   const html = render([
     {
       figure: '28 days',
@@ -206,13 +224,18 @@ test('a document figure shows its credited tier, sentence, and competing figures
       doc_name: 'FIDIC Red Book.pdf',
       page_or_section: 'cl. 8.1',
       sentence: 'The commencement deadline is 28 days.',
-      competing: ['42 days', '7 days'],
+      also: [
+        { id: 'g2', source: 'user_input' },
+        { id: 'g3', source: 'user_input' },
+        { id: 's4', source: 'calculator', step: 's4' },
+        { id: 'g5', source: 'project_corpus', doc_id: 'd_7', doc_name: 'Appendix A.pdf', page: 4 },
+      ],
     },
     {
       figure: '7 days',
       source: 'general_knowledge',
-      doc_name: 'DD-2023-118.pdf',
-      page_or_section: 'p. 2',
+      doc_name: 'Site handbook.pdf',
+      page: 2,
       sentence: 'The notice deadline is 7 days.',
     },
   ])
@@ -225,9 +248,10 @@ test('a document figure shows its credited tier, sentence, and competing figures
   // The chunk's own sentence is shown for each figure.
   assert.match(text, /The commencement deadline is 28 days\./)
   assert.match(text, /The notice deadline is 7 days\./)
-  // Competing figures are listed only for the entry that carries them.
-  assert.equal(text.split('Also in this source').length, 2)
-  assert.match(text, /Also in this source: 42 days, 7 days/)
+  assert.match(text, /Site handbook\.pdf · p\. 2/)
+  // The other holders are named once each, only for the entry that carries them.
+  assert.equal(text.split('Also:').length, 2)
+  assert.match(text, /Also: your words; a calculation; Appendix A\.pdf, p\. 4/)
   assert.doesNotMatch(text, SNAKE)
   assert.doesNotMatch(text, KEY_VALUE)
 })
@@ -305,9 +329,77 @@ test('a figure shows the step it traces to, or that no step result holds it', ()
   const html = renderToStaticMarkup(React.createElement(WhyThisAnswer, { entries: [
     { figure: '79.87 m per week', source: 'calculator', formula: 'arithmetic_step', inputs: {},
       step: 's3', traces_to: 's3', flag: 'traces to s3' },
-    { figure: '412 m', source: null, traces_to: null, flag: 'no step result holds this figure' },
+    { figure: '412 m', source: null, traces_to: null, flag: 'no source found' },
     { figure: '9 m', source: null },
   ] }))
-  assert.match(html, /79\.87 m per week[\s\S]*traces to s3[\s\S]*412 m[\s\S]*no step result holds this figure/)
+  assert.match(html, /79\.87 m per week[\s\S]*traces to s3[\s\S]*412 m[\s\S]*no source found/)
   assert.ok(!html.includes('9 m<')) // an older stored entry with neither is left out
 })
+
+test('a figure the user gave in words says so; one the working misplaces says what it names', () => {
+  const words = 'from your message, not written there in these digits'
+  const text = visibleText(render([
+    { figure: '0.5 m', source: 'user_input', flag: words },
+    { figure: '2.57 m', source: null, traces_to: null, flag: 'the working says: bill p. 9; not found there' },
+  ]))
+  assert.match(text, /0\.5 m[\s\S]*from your message, not written there in these digits/)
+  assert.doesNotMatch(text, /From your message/)
+  assert.match(text, /2\.57 m[\s\S]*the working says: bill p\. 9; not found there/)
+})
+
+// A figure no source of this turn holds, said in one of the user's earlier
+// chats: the panel says which day, that it was not checked, and opens the chat.
+const SAID_CASES = [
+  { chat: 'ws-p1-1700000000001', on: '2026-12-03', day: '3 December 2026', figure: '18.5 m' },
+  { chat: 'ws-p2-1700000000002', on: '2025-11-19', day: '19 November 2025', figure: '2400 mm' },
+]
+
+for (const c of SAID_CASES) {
+  test(`a figure said in the chat of ${c.on} reads as said then, not checked, and opens that chat`, async () => {
+    const opened = []
+    const entry = { figure: c.figure, source: null, traces_to: null, flag: 'no source found',
+      said_in: { chat: c.chat, on: c.on } }
+    const ui = await mount({ entries: [entry], onOpenChat: (id) => opened.push(id) })
+    const words = `From your chat of ${c.day.replace(` ${new Date().getFullYear()}`, '')}, not checked in this answer`
+    const link = ui.q('.why-row__srclink')
+    assert.ok(link, 'the earlier chat renders as a link')
+    assert.equal(link.textContent, words)
+    assert.ok(ui.container.textContent.includes('no source found')) // still unsourced
+    assert.ok(!ui.container.textContent.includes(c.chat)) // the id is never shown
+    await ui.click(link)
+    assert.deepEqual(opened, [c.chat])
+    ui.unmount()
+
+    // The same figure with no earlier chat: no such line, no link.
+    const plain = await mount({ entries: [{ ...entry, said_in: undefined }], onOpenChat: () => {} })
+    assert.equal(plain.q('.why-row__srclink'), null)
+    assert.ok(!plain.container.textContent.includes('From your chat'))
+    plain.unmount()
+  })
+
+  test(`the user's own words of the chat of ${c.on} are not "from your message"`, () => {
+    const text = visibleText(render([{ figure: c.figure, source: 'user_input', flag: '',
+      said_in: { chat: c.chat, on: c.on } }]))
+    assert.match(text, /From your chat of \d+ \w+( \d{4})?, not checked in this answer/)
+    assert.doesNotMatch(text, /From your message/)
+    assert.ok(!text.includes(c.chat))
+    assert.match(visibleText(render([{ figure: c.figure, source: 'user_input', flag: '' }])), /From your message/)
+  })
+
+  test(`a calculator input said in the chat of ${c.on} is named and dated under the result`, async () => {
+    const opened = []
+    const entry = { figure: '55.5 m3', source: 'calculator', formula: 'excavation_volume', inputs: [
+      { name: 'length', value: 18.5, unit: 'm', source: 'unresolved', said_in: { chat: c.chat, on: c.on } },
+      { name: 'width', value: 3, unit: 'm', source: 'user_text' },
+    ] }
+    const ui = await mount({ entries: [entry], onOpenChat: (id) => opened.push(id) })
+    await ui.click(ui.q('.why-row__toggle'))
+    const links = [...ui.container.querySelectorAll('.why-row__srclink')]
+    assert.equal(links.length, 1) // only the input that was said before
+    assert.match(links[0].textContent, /^from your chat of \d+ \w+( \d{4})?, not checked$/)
+    assert.ok(ui.container.textContent.includes('unresolved'))
+    await ui.click(links[0])
+    assert.deepEqual(opened, [c.chat])
+    ui.unmount()
+  })
+}

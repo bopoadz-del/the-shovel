@@ -228,10 +228,8 @@ def _normalise_boq_lists(payload: dict) -> None:
             label="project budget", kind="number", unit="currency",
             lo=0, hi=1e12, required=False,
         ),
-        "location": Param(label="site location", kind="text", required=False),
-        "project_type": Param(label="project type", kind="text", required=False),
         "schedule_start_date": Param(
-            label="schedule start", kind="text", required=False,
+            label="date the items are needed", kind="text", required=False,
         ),
     },
 )

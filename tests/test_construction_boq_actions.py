@@ -82,41 +82,36 @@ class TestProcurementItemFields:
          ("Steelwork", 10, "Fabricator")),
     ])
     def test_reads_the_callers_fields(self, container, src, expected):
-        assert container._procurement_item_fields(src) == expected
+        row = container._procurement_item(src, None)
+        assert (row["category"], row["lead_time_weeks"], row["supplier"]) == expected
 
     def test_absent_fields_are_none_not_guessed(self, container):
         # "panel" in the name must NOT make this Electrical.
-        cat, lead, supplier = container._procurement_item_fields({"description": "Precast panels"})
-        assert cat is None and lead is None and supplier is None
+        row = container._procurement_item({"description": "Precast panels"}, None)
+        assert {row[k] for k in ("category", "lead_time_weeks", "supplier")} == {"not given"}
 
 
 class TestGenerateProcurementRecommendations:
     def test_critical_long_lead_and_spend(self, container):
-        items = [
-            {"priority": "critical", "category": "Mechanical / HVAC", "total_cost": 6_000_000, "lead_time_weeks": 16},
-            {"priority": "normal", "category": "Electrical", "total_cost": 200_000, "lead_time_weeks": 8},
-        ]
-        recs = container._generate_procurement_recommendations(items)
-        assert any("Immediate action" in r for r in recs)
-        assert any("combined MEP package" in r for r in recs)
-        assert any("Spend > $5M" in r for r in recs)
+        # The rows are the caller's; nothing advises on them or ranks them "critical".
+        row = container._procurement_item(
+            {"description": "Chillers", "total": 6_000_000, "quantity": 4, "lead_time_weeks": 16,
+             "required_date": "2026-06-01", "grade": "N+1"}, None)
+        assert row["unit_cost"] == 1_500_000 and row["order_by"] == "2026-02-09"
+        assert row["grade"] == "N+1" and "priority" not in row
 
 
 class TestCalculateCoCostImpact:
     def test_scope_addition(self, container):
-        analysis = {"category": "scope_addition", "complexity": "medium"}
-        result = container._calculate_co_cost_impact(100_000, analysis)
-        assert result["direct_cost"] == 100_000.0
-        assert result["overhead"] == 20_000.0
-        assert result["profit"] == 10_000.0
-        assert result["risk_allowance"] == 10_000.0
+        result = container._calculate_co_cost_impact(
+            100_000, {"overhead_percent": 20, "profit_percent": 10, "risk_percent": 10})
+        assert (result["overhead"], result["profit"], result["risk_allowance"]) == (20_000.0, 10_000.0, 10_000.0)
         assert result["total"] == 140_000.0
 
     def test_omission_no_profit(self, container):
-        analysis = {"category": "scope_omission", "complexity": "low"}
-        result = container._calculate_co_cost_impact(50_000, analysis)
-        assert result["profit"] == 0.0
-        assert result["total"] == 50_000.0 + 10_000.0 + 2_500.0  # direct + overhead + risk
+        result = container._calculate_co_cost_impact(50_000, {"profit_percent": 0})
+        assert result["profit"] == 0.0 and result["total"] == 50_000.0
+        assert result["not_added_because_not_given"] == ["overhead_percent", "risk_percent"]
 
 
 class TestCategorizeVariation:
@@ -269,27 +264,24 @@ class TestPaymentCertificate:
         assert result["deductions"]["retention_held"] == 37_500.0
         assert result["payment"]["net_due_this_period"] == 712_500.0
 
-    @pytest.mark.asyncio
     async def test_cash_flow_figures_from_message_with_m_suffix(self, container):
-        """2026-07-24 battery FAIL repro: 'SAR 60M, 18-month project' errored
-        with 'contract_value required' — figures lived only in the message."""
+        """The value and the months are read from the message; how much falls in
+        each month is asked for, never drawn from a fixed curve."""
         result = await container.cash_flow_forecast(
             {"message": "build a cash flow forecast with an S-curve for a SAR 60M, 18-month project"},
             {},
         )
-        assert result["status"] == "success"
-        assert result["project_parameters"]["contract_value"] == 60_000_000.0
-        assert len(result["s_curve_data"]) == 18
+        assert result["status"] == "error"
+        assert "18 months" in result["error"] and "monthly_values" in result["error"]
 
-    @pytest.mark.asyncio
     async def test_cash_flow_plain_amount_from_message(self, container):
         result = await container.cash_flow_forecast(
             {"message": "cash flow please, contract value SAR 24,000,000 over a 12-month duration"},
-            {},
+            {"cumulative_progress_percent": [25, 100]},
         )
         assert result["status"] == "success"
         assert result["project_parameters"]["contract_value"] == 24_000_000.0
-        assert len(result["s_curve_data"]) == 12
+        assert [m["monthly_value"] for m in result["s_curve_data"]] == [6_000_000.0, 18_000_000.0]
 
     @pytest.mark.asyncio
     async def test_cash_flow_still_refuses_without_figures(self, container):
@@ -300,15 +292,14 @@ class TestPaymentCertificate:
         assert result["status"] == "error"
         assert "contract_value" in result["error"]
 
-    @pytest.mark.asyncio
     async def test_cash_flow_explicit_params_beat_message(self, container):
         result = await container.cash_flow_forecast(
             {"contract_value": 10_000_000, "message": "for a SAR 99M project"},
-            {"duration_months": 6},
+            {"monthly_values": [4_000_000, 5_000_000]},
         )
         assert result["status"] == "success"
         assert result["project_parameters"]["contract_value"] == 10_000_000
-        assert len(result["s_curve_data"]) == 6
+        assert result["summary_metrics"]["contract_value_in_no_month"] == 1_000_000
 
     @pytest.mark.asyncio
     async def test_payment_certificate_remaining_balance_no_double_retention(self, container):
@@ -339,33 +330,22 @@ class TestPaymentCertificate:
 
 
 class TestCashFlowForecast:
-    @pytest.mark.asyncio
     async def test_cash_flow_forecast_shape_and_retention(self, container):
         result = await container.cash_flow_forecast(
             {"contract_value": 2_400_000},
             {
-                "duration_months": 12,
+                "monthly_values": [600_000, 1_200_000, 600_000],
                 "project_start_date": "2026-01-15",
-                "payment_terms": {
-                    "advance_payment": 0.10,
-                    "retention": 0.10,
-                    "payment_delay_days": 30,
-                    "mobilization_duration": 2,
-                },
+                "payment_terms": {"advance_payment": "10%", "advance_recovery": 10, "advance_month": 1,
+                                  "retention": 0.05, "retention_release": {3: 50}},
             },
         )
         assert result["status"] == "success"
-        assert result["action"] == "cash_flow_forecast"
-        forecast = result["s_curve_data"]
-        assert len(forecast) == 12
-        assert forecast[0]["month"] == 1
-        # Advance paid in month 0 and recovered over first ~80% of duration.
-        assert forecast[0]["net_cash_in"] > 0
-        assert result["summary_metrics"]["total_planned_revenue"] > 0
-        assert result["summary_metrics"]["peak_month"] is not None
-        # Retention should be released exactly once when progress crosses 95%.
-        releases = [m["retention_release"] for m in forecast if m["retention_release"] > 0]
-        assert len(releases) == 1
+        months = result["s_curve_data"]
+        # 600,000 - 5% - 10% + advance 240,000; 1,200,000 - 15%; 600,000 - 15% + half of 120,000 held.
+        assert [m["net_cash_in"] for m in months] == [750_000.0, 1_020_000.0, 570_000.0]
+        assert result["summary_metrics"]["peak_month"] == 2
+        assert result["not_given"] == ["when the retention is released: 60000.0 is still held after the last month"]
 
     @pytest.mark.asyncio
     async def test_cash_flow_forecast_requires_contract_value(self, container):
@@ -415,7 +395,8 @@ class TestRiskRegisterAutoPopulate:
         assert result["action"] == "risk_register"
         assert result["total_risks"] == 2
         assert result["high_risks"] == 1
-        assert all(r["id"].startswith("RISK-") for r in result["risk_register"])
+        assert [r["id"] for r in result["risk_register"]] == [1, 2]
+        assert [r["mitigation"] for r in result["risk_register"]] == ["Guardrails", "not given"]
         assert result["risk_register"][0]["risk_score"] >= result["risk_register"][-1]["risk_score"]
 
 
@@ -437,12 +418,10 @@ class TestSubmittalLogGenerator:
         assert result["status"] == "success"
         assert result["action"] == "submittal_log"
         assert result["project"] == "Test Tower"
-        assert result["total_submittals"] > 0
-        assert "Material Submittal" in result["by_type"]
-        assert "Shop Drawing" in result["by_type"]
-        # Ref numbers must be deterministic for the same description.
-        refs = [s["ref"] for s in result["submittal_register"]]
-        assert len(refs) == len(set(refs))
+        # One row for each thing asked for, with no kind, number or date guessed.
+        assert result["total_submittals"] == 4 == result["rows_missing"]["type"]
+        assert {s["ref"] for s in result["submittal_register"]} == {"not given"}
+        assert result["submittal_register"][2]["quantity"] == 50
 
 
 class TestRFIGenerator:
@@ -461,8 +440,8 @@ class TestRFIGenerator:
         assert result["status"] == "success"
         assert result["action"] == "rfi_generator"
         assert result["total_rfis"] == 2
-        assert result["rfis"][0]["rfi_number"] == "RFI-0001"
-        assert "Structural" in result["rfis"][0]["discipline"]
+        assert result["rfis"][0]["rfi_number"] == "DRAFT-RFI"
+        assert result["rfis"][0]["discipline"] == "not given" and result["rfis"][0]["type"] == "structural"
         assert result["rfis"][0]["priority"] == "high"
 
     @pytest.mark.asyncio
@@ -483,9 +462,10 @@ class TestChangeOrderImpact:
         assert result["status"] == "success"
         assert result["action"] == "change_order_analysis"
         assert result["change_type"] == "additional excavation work"
-        assert result["category"] == "scope_addition"
-        assert result["cost_impact"]["total"] > 50_000
-        assert result["schedule_impact_days"] >= 0
+        # No percentage and no time effect given: none is added, each is named.
+        assert result["cost_impact"]["total"] == 50_000
+        assert "profit_percent" in result["cost_impact"]["not_added_because_not_given"]
+        assert result["schedule_impact_days"] == "not given"
 
 
 class TestValueEngineering:
@@ -501,10 +481,9 @@ class TestValueEngineering:
         )
         assert result["status"] == "success"
         assert result["action"] == "value_engineering_analysis"
-        assert result["alternatives_identified"] > 0
-        assert "scenarios" in result
-        assert "recommended_scenario" in result
-        assert result["impact_summary"]["cost_savings"] >= 0
+        assert {a["applies_to_boq_item"] for a in result["alternatives"]} == {"C-01", "S-01"}
+        assert result["alternatives"][0]["cost_delta_amount"] == -7_500
+        assert not {"scenarios", "recommended_scenario", "impact_summary"} & set(result)
 
 
 class TestTenderBidAnalysis:
@@ -532,8 +511,12 @@ class TestTenderBidAnalysis:
         result = await container.tender_bid_analysis({"bids": bids}, {})
         assert result["status"] == "success"
         assert result["bids_received"] == 2
-        # A has higher weighted score (better non-price factors) despite higher price.
-        assert result["ranking"]["first"]["contractor"] == "A"
+        # No weights given: ranked on price alone, and it says so.
+        assert result["recommendation"] == {"ranked_first": "B", "ranked_on": "price alone"}
+        # With the tender's weights A leads: 0.4 x 95 + 0.6 x 88 against 0.4 x 100 + 0.6 x 82.
+        weighted = await container.tender_bid_analysis({"bids": bids}, {"weights": {"price": 40, "quality": 60}})
+        assert [r["weighted_score"] for r in weighted["bid_comparison_matrix"]] == [90.8, 89.2]
+        assert weighted["recommendation"]["ranked_first"] == "A"
         assert result["price_analysis"]["lowest_bid"] == 950_000
 
 
@@ -561,7 +544,8 @@ class TestVariationOrderManager:
         assert result["vo_number"] == "VO-001"
         assert result["category"] == "scope_addition"
         assert result["cumulative_impact"]["cumulative_value"] == 50_000.0 + result["pricing"]["total_value"]
-        assert result["approval_workflow"]["level"] in {"project_manager", "contracts_manager", "director", "board_client"}
+        assert result["approval_workflow"]["required_approvers"].startswith("not given")
+        assert result["approval_workflow"]["estimated_approval_days"].startswith("not given")
 
 
 class TestProcurementOptimizer:
@@ -599,8 +583,9 @@ class TestProcurementOptimizer:
         assert result["status"] == "success"
         assert result["action"] == "procurement_optimization"
         assert result["suppliers_evaluated"] == 2
-        assert len(result["procurement_plan"]["plan"]) == 2
-        assert result["procurement_plan"]["critical_path_items"] == 1
+        plan = result["procurement_plan"]
+        assert [r["first_on_the_scores_given"] for r in plan] == ["Steel-R-Us", "Conco"]
+        assert [r["order_date"] for r in plan] == ["2026-04-06", "2026-04-03"]  # 8 and 4 weeks earlier
 
 
 class TestESGSustainabilityReport:
@@ -627,13 +612,14 @@ class TestESGSustainabilityReport:
         assert result["status"] == "success"
         assert result["action"] == "esg_sustainability_report"
         assert result["reporting_period"] == "annual"
-        assert "esg_scores" in result
+        assert "esg_scores" not in result
         assert "environmental" in result
         assert "social" in result
         assert "governance" in result
         # Carbon is computed from the BOQ's material/quantity/unit lines.
         assert result["environmental"]["carbon_emissions_tons"] is not None
-        assert result["esg_scores"]["rating"] in {"A", "B", "C", "D"}
+        assert result["social"]["safety_incidents"] == "not given"  # no records is no count
+        assert "environmental: water usage m3" in result["not_given"]
 
 
 class TestProcurementListGenerator:
@@ -651,7 +637,7 @@ class TestProcurementListGenerator:
         assert result["action"] == "procurement_list"
         assert result["total_items"] == 2
         assert result["total_procurement_cost"] == 140_000.0
-        assert result["budget_variance"] == 60_000.0
+        assert result["budget_left_after_the_priced_items"] == 60_000.0
         # The category is the caller's, carried through verbatim.
         assert any(i["category"] == "Concrete" for i in result["procurement_list"])
 
@@ -669,10 +655,11 @@ class TestProcurementListGenerator:
         )
         assert result["status"] == "success"
         assert result["total_items"] == 2
-        assert result["total_procurement_cost"] > 0
-        # No lead time was supplied with the quantities, so it is "not stated"
-        # (None) — not a keyword-guessed number.
-        assert all(i["lead_time_weeks"] is None for i in result["procurement_list"])
+        # Neither a price nor a lead time came with the quantities: both are
+        # named, none is looked up or guessed.
+        assert result["total_procurement_cost"] == "not given"
+        assert result["items_not_priced"] == ["concrete", "steel"]
+        assert all(i["lead_time_weeks"] == "not given" for i in result["procurement_list"])
 
 
 class TestProcurementAnalysis:
@@ -803,37 +790,27 @@ class TestEsgAvailabilityGatedScoring:
 
     _BOQ = [{"description": "Concrete", "total_cost": 1_000_000, "quantity": 500, "unit": "m3"}]
 
-    @pytest.mark.asyncio
     async def test_no_data_yields_no_score_no_rating(self, container):
         r = await container.esg_sustainability_report({}, {})
-        s = r["esg_scores"]
-        assert s["overall"] is None
-        assert s["rating"] is None
-        assert s["social"] is None and s["governance"] is None
-        assert set(s["data_status"]["pillars_missing_data"]) == {
-            "environmental", "social", "governance"}
-        assert s["data_status"]["complete"] is False
+        assert not {"esg_scores", "recommendations"} & set(r)
+        for pillar in ("environmental", "social", "governance"):
+            assert set(r[pillar].values()) == {"not given"}
+        assert len(r["not_given"]) == sum(len(r[p]) for p in ("environmental", "social", "governance"))
 
-    @pytest.mark.asyncio
     async def test_env_only_is_honest_partial(self, container):
         r = await container.esg_sustainability_report({"boq": self._BOQ}, {})
-        s = r["esg_scores"]
-        assert s["environmental"] is not None
-        assert s["social"] is None and s["governance"] is None
-        # Overall reflects the single assessed pillar; rating is a labelled partial.
-        assert s["overall"] == s["environmental"]
-        assert s["rating"].startswith("partial")
-        assert "environmental" in s["rating"]
+        assert r["environmental"]["carbon_emissions_tons"] == 125.0  # 500 m3 x 250 kg
+        assert "environmental: carbon emissions tons" not in r["not_given"]
+        assert set(r["social"].values()) == set(r["governance"].values()) == {"not given"}
 
-    @pytest.mark.asyncio
     async def test_all_pillars_present_gives_full_letter_rating(self, container):
         r = await container.esg_sustainability_report({
             "boq": self._BOQ,
             "manpower": {"total_workers": 200, "local_percent": 85},
             "safety_records": [{"type": "near_miss"}],
-            "project_data": {"anti_corruption": True, "ethics_training": 95},
+            "project_data": {"anti_corruption": True, "ethics_training": 95, "esg_ratings": "client's own: B"},
         }, {})
-        s = r["esg_scores"]
-        assert s["data_status"]["complete"] is True
-        assert all(s[p] is not None for p in ("environmental", "social", "governance"))
-        assert s["rating"] in ("A", "B", "C", "D")
+        # The figures are printed; the only rating is the one that was given.
+        assert r["social"]["total_workforce"] == 200 and r["social"]["safety_incidents"] == 1
+        assert r["governance"]["ethics_training_compliance"] == 95
+        assert r["ratings_and_certificates"] == "client's own: B"

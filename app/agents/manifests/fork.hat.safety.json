@@ -99,6 +99,7 @@
  ],
  "allowed_actions": [
   "construction_calc:fall_arrest_force",
+  "construction_calc:fall_clearance",
   "construction_calc:case_rate_per_hours_worked",
   "construction_calc:scaffold_load_capacity",
   "construction_calc:guardrail_top_rail_height",
@@ -147,6 +148,13 @@
     "id": "fall_arrest_force",
     "description": "Fall-arrest impact force on anchorage",
     "implemented_by": "app.lib.construction_formulas.fall_arrest_force",
+    "domain": "safety",
+    "tier": "operational"
+   },
+   {
+    "id": "fall_clearance",
+    "description": "Clearance left under a worker's feet when a lanyard stops the fall",
+    "implemented_by": "app.lib.construction_formulas.fall_clearance",
     "domain": "safety",
     "tier": "operational"
    },

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pytest
 
+import app.containers.construction.schedule as schedule
 from app.containers.construction import ConstructionContainer
 from tests.conftest import requires_construction_kit
 
@@ -247,22 +248,16 @@ async def test_warranty_maintenance_schedule_custom_systems(container):
     assert len(register) == 2
     assert register[0]["system"] == "HVAC System"
     assert register[0]["warranty_months"] == 24
-    assert register[0]["warranty_expiry"] == "2026-12-22"
-    assert register[0]["dlp_expiry"] == "2025-12-27"  # 12 months * 30 days
+    assert register[0]["warranty_expiry"] == "2027-01-01"  # 24 calendar months
+    assert register[0]["defects_liability_ends"] == "2026-01-01"
 
     assert register[1]["system"] == "Electrical Distribution"
     assert register[1]["warranty_months"] == 12
-    assert register[1]["warranty_expiry"] == "2025-12-27"
+    assert register[1]["warranty_expiry"] == "2026-01-01"
 
-    maintenance = result["maintenance_schedule"]
-    assert len(maintenance) == 5  # 3 mechanical + 2 electrical
-    assert all("next_due" in m for m in maintenance)
-
-    early = result["early_expiries"]
-    assert len(early) == 1
-    assert early[0]["system"] == "Electrical Distribution"
-
-    assert any("2025-12-27" in r for r in result["recommendations"])
+    # No task was given, so none is written and both systems are named.
+    assert result["maintenance_schedule"] == []
+    assert result["no_maintenance_tasks_given_for"] == ["HVAC System", "Electrical Distribution"]
 
 
 @requires_construction_kit
@@ -290,7 +285,7 @@ async def test_warranty_maintenance_schedule_respects_input_data(container):
     assert result["project"] == "From Input"
     assert result["handover_date"] == "2025-06-15"
     assert result["defects_liability_period_months"] == 18
-    assert result["warranty_register"][0]["dlp_expiry"] == "2026-12-07"  # 18 months * 30 days
+    assert result["warranty_register"][0]["defects_liability_ends"] == "2026-12-15"  # 18 calendar months
 
 
 @requires_construction_kit
@@ -318,33 +313,13 @@ async def test_commissioning_checklist_default_systems(container):
     )
     assert result["status"] == "success"
     assert result["action"] == "commissioning_checklist_generated"
-    assert result["project_phase"] == "pre_handover"
-    assert result["substantial_completion_target"] == "2025-01-01"
-
-    # 5 systems * 2 weeks + 0 extra equipment (2 // 10 == 0) = 10 weeks
-    assert result["commissioning_period_weeks"] == 10
-    assert result["completion_target"] == "2025-03-12T00:00:00"
-
-    summary = result["summary"]
-    assert summary["systems_covered"] == 5
-    assert summary["total_tests"] > 0
-    assert summary["passed"] == 0
-    assert summary["failed"] == 0
-    assert summary["pending"] == summary["total_tests"]
-    assert summary["percent_complete"] == 0.0
-
-    assert set(result["checklists_by_system"].keys()) == {
+    assert result["substantial_completion_date"] == "2025-01-01"
+    assert {t["system"] for t in result["tests"]} == {
         "electrical", "hvac", "fire_protection", "elevators", "building_envelope"
     }
-    assert len(result["master_test_schedule"]) == summary["total_tests"]
-    assert len(result["witness_required"]) > 0
-    assert len(result["third_party_testing"]) > 0  # fire smoke detector sensitivity
-    assert len(result["documentation_required"]) == 5
-    assert len(result["training_requirements"]) == 5
-
-    sign_off = result["final_sign_off"]
-    assert sign_off["mechanical_contractor"] == "pending"
-    assert sign_off["commissioning_authority"] == "pending"
+    assert len(result["tests"]) == result["total_tests"] == 24
+    assert result["sign_off_parties"] == "not given"
+    assert [e["description"] for e in result["equipment"]] == ["chiller", "ups"]
 
 
 @requires_construction_kit
@@ -360,16 +335,11 @@ async def test_commissioning_checklist_custom_systems(container):
             "substantial_completion_date": "2025-06-01",
         },
     )
-    summary = result["summary"]
-    assert summary["systems_covered"] == 3
-    assert summary["total_tests"] == 20  # 7 electrical + 7 hvac + 6 fire_protection
-
-    # 3 systems * 2 weeks + 15 // 10 = 6 + 1 = 7 weeks
-    assert result["commissioning_period_weeks"] == 7
-    assert result["completion_target"] == "2025-07-20T00:00:00"
-
-    assert len(result["witness_required"]) == 12
-    assert len(result["third_party_testing"]) == 1
+    assert result["systems_from_the_general_list"] == ["electrical", "hvac", "fire_protection"]
+    assert result["total_tests"] == 20  # 7 electrical + 7 hvac + 6 fire_protection
+    # Who witnesses, the limit and how long it takes are the project's.
+    assert {(t["witness"], t["acceptance_criteria"]) for t in result["tests"]} == {("not given", "not given")}
+    assert "commissioning_period_weeks" not in result
 
 
 @requires_construction_kit
@@ -384,10 +354,8 @@ async def test_commissioning_checklist_respects_input_data(container):
         },
         params={},
     )
-    assert result["summary"]["systems_covered"] == 1
-    assert result["substantial_completion_target"] == "2025-09-01"
-    assert result["commissioning_period_weeks"] == 2
-    assert result["completion_target"] == "2025-09-15T00:00:00"
+    assert result["systems_from_the_general_list"] == ["electrical"]
+    assert result["substantial_completion_date"] == "2025-09-01"
 
 
 class TestClaimsBuilderHonestGate:
@@ -423,6 +391,85 @@ class TestClaimsBuilderHonestGate:
         err = (result.get("error") or "").lower()
         assert "contract data" in err
         assert "do not require" in err
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event, told, days, money", [
+        ({"description": "Late access to Zone 3", "delay_days": 21, "responsibility": "contractor", "date": None},
+         "1. description: Late access to Zone 3; delay days: 21; responsibility: contractor\n\n"
+         "Sum of the delay days given: 21 days (1 of 1 events)", 21, None),
+        ({"event_id": "DE-07", "description": "Late drawings", "delay_days": 9, "cause": "late issue", "clause": "8.5",
+          "affected_activity": "piling", "mitigation": "second rig", "concurrent": False, "compensable": False,
+          "evidence": ["letter 14"], "cost_impact": 84000},
+         "1. event id: DE-07; description: Late drawings; delay days: 9; cause: late issue; clause: 8.5; "
+         "affected activity: piling; mitigation: second rig; concurrent: False; compensable: False; "
+         "evidence: ['letter 14']; cost impact: 84000\n\nSum of the delay days given: 9 days (1 of 1 events)", 9, 84000),
+        ({"event": "Permit", "days": 45, "cost_impact": ""}, "1. event: Permit; days: 45", None, None),
+    ])
+    async def test_a_claim_states_what_was_given_and_nothing_else(self, container, event, told, days, money):
+        """Every value in the answer is the caller's or a sum of the caller's,
+        read here as the model reads it, off the rendered page."""
+        from app.core.predefined_reasoning import _render_container_result
+        out = await container.claims_builder({"delay_events": [event]}, {})
+        assert out["claim_narrative"]["full_narrative"] == "DELAY CLAIM\n\nDelay events:\n" + told
+        assert out["cause_and_effect"] == [{k: v for k, v in event.items() if v not in (None, "")}]
+        assert out["delay_summary"] == {"delay_events_count": 1, **({"total_delay_days": days} if days else {})}
+        assert out["quantum_calculation"].get("total_claim") == money
+        assert set(out) == {"status", "action", "delay_summary", "cause_and_effect", "claim_narrative",
+                            "quantum_calculation", "submission_package"}
+        page = _render_container_result("claims_builder", await container.execute(
+            {"action": "claims_builder", "delay_events": [event]}, {"action": "claims_builder"}))
+        page = page[page.index("## Result"):page.index("## Metadata") if "## Metadata" in page else None]
+        assert all(str(value) in page for value in event.values() if value not in (None, ""))
+        assert "None" not in page
+        for made_up in ("Employer Risk", "critical path", "entitle", "None possible", "breakdown", "EOT-", "settlement"):
+            assert made_up not in page
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("given, line", [
+        ([10, 10, None], "Sum of the delay days given: 20 days (2 of 3 events)"), ([None, None], None), ([0], "Sum of the "
+         "delay days given: 0 days (1 of 1 events)")])
+    async def test_the_sum_of_days_says_how_many_events_it_covers(self, container, given, line):
+        events = [{"description": f"E{n}", "delay_days": d} for n, d in enumerate(given)]
+        out = await container.claims_builder({"delay_events": events}, {})
+        text = out["claim_narrative"]["full_narrative"]
+        assert text.endswith(line) if line else "Sum of" not in text
+
+    @pytest.mark.parametrize("events, days_line, told", [
+        ([], "Delay between the two programmes: 12 days", "DELAY CLAIM\n\nDelay between the two programmes: 12 days"),
+        ([{"description": "A"}, {"description": "B"}], "",
+         "DELAY CLAIM\n\nDelay events:\n1. description: A\n2. description: B"),
+    ])
+    def test_the_claim_text_holds_the_events_and_the_days_line(self, events, days_line, told):
+        assert schedule._claim_text(events, days_line) == told
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("claim_type, date", [("disruption", "2026-03-20"), ("eot", "2026-04-01")])
+    @pytest.mark.parametrize("door", ["input", "params"])
+    async def test_a_given_type_and_date_are_kept_from_either_door(self, container, claim_type, date, door):
+        said = {"claim_type": claim_type, "notification_date": date}
+        events = {"delay_events": [{"description": "Late access", "delay_days": 3}]}
+        out = await (container.claims_builder({**events, **said}, {}) if door == "input"
+                     else container.claims_builder(events, said))
+        assert (out["claim_type"], out["notification_date"]) == (claim_type, date)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("ask", [
+        "Draft the delay notice. We must give notice within 28 calendar days. The performance bond is 10% of the "
+        "Contract Price. We do not use Aconex. The permit under Clause 4.2 came 45 days late.",
+        "Draft a delay claim notice: access was given 28 calendar days after the instructed date.",
+    ])
+    async def test_no_notice_is_written_out_of_the_words_of_the_message(self, container, ask):
+        out = await container.claims_builder({"message": ask}, {"user_message": ask})
+        assert (out["status"], set(out)) == ("error", {"status", "action", "error"})
+        assert "delay_events" in out["error"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("contract", ["c.pdf", "conditions.pdf"])
+    async def test_a_contract_file_is_not_called_checked(self, container, contract):
+        out = await container.claims_builder(
+            {"contract_file": contract, "delay_events": [{"description": "Late access", "delay_days": 3}]}, {})
+        assert out["entitlement_analysis"]["status"] == "not_checked"
+        assert "did not check entitlement" in out["entitlement_analysis"]["reason"]
 
 
 # ---------------------------------------------------------------------------
@@ -583,7 +630,7 @@ class TestDailySiteReportLocation:
         result = await container.daily_site_report(
             {"location": "Riyadh", "date": "2026-07-10"}, {})
         assert seen.get("location") == "Riyadh"
-        w = result["report_metadata"]["weather_conditions"]
+        w = result["report_metadata"]["weather"]
         assert w["status"] == "success"
         assert w["location"] == "Riyadh"
 
@@ -593,7 +640,7 @@ class TestDailySiteReportLocation:
             raise AssertionError("_fetch_weather called without a location")
         monkeypatch.setattr(container, "_fetch_weather", fake_fetch)
         result = await container.daily_site_report({"date": "2026-07-10"}, {})
-        assert result["report_metadata"]["weather_conditions"] == {}
+        assert result["report_metadata"]["weather"] == "not given"
 
 
 class TestResourceHistogramRealOrHonest:
@@ -604,8 +651,7 @@ class TestResourceHistogramRealOrHonest:
     @pytest.mark.asyncio
     async def test_real_taskrsrc_produces_nonzero_histogram(self, container):
         import os
-        if not os.path.exists(_RESLOADED_XER):
-            pytest.skip("resource-loaded fixture missing")
+        assert os.path.exists(_RESLOADED_XER)
         r = await container.resource_histogram({}, {"schedule_file": _RESLOADED_XER, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         # Real man-hours from TASKRSRC target_qty (200+400+100), not zero.
@@ -625,8 +671,7 @@ class TestResourceHistogramRealOrHonest:
         # count man-hours from labor ONLY — never sum the material quantity.
         import os
         fx = "tests/fixtures/resource_loaded_mixed.xer"
-        if not os.path.exists(fx):
-            pytest.skip("mixed-resource fixture missing")
+        assert os.path.exists(fx)
         r = await container.resource_histogram({}, {"schedule_file": fx, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         assert r["resource_types_included"] == "RT_Labor"
@@ -640,8 +685,7 @@ class TestResourceHistogramRealOrHonest:
     @pytest.mark.asyncio
     async def test_xer_without_resources_activity_count_histogram(self, container):
         import os
-        if not os.path.exists(_NORSRC_XER):
-            pytest.skip("no-resource fixture missing")
+        assert os.path.exists(_NORSRC_XER)
         r = await container.resource_histogram({}, {"schedule_file": _NORSRC_XER, "work_weekdays": SUN_THU})
         assert r["status"] == "success"
         assert r["histogram_kind"] == "activity_count"
@@ -658,8 +702,7 @@ class TestResourceHistogramRealOrHonest:
     @pytest.mark.asyncio
     async def test_no_declared_week_asks_for_it(self, container, unit):
         import os
-        if not os.path.exists(_RESLOADED_XER):
-            pytest.skip("resource-loaded fixture missing")
+        assert os.path.exists(_RESLOADED_XER)
         r = await container.resource_histogram(
             {}, {"schedule_file": _RESLOADED_XER, "period_unit": unit})
         assert r["status"] == "error"

@@ -10,6 +10,7 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
+import { fetchBlocksOn, zoneToSend } from '../chat/blocks'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
@@ -67,6 +68,8 @@ interface ProjectDetail extends Project {
   held_document_count?: number | null
   /** Documents project search reaches; null when the index is unavailable. */
   searchable_document_count?: number | null
+  /** False when this user cannot add to or replace the project's documents. */
+  may_add_documents?: boolean
 }
 
 /** A document pinned to the next question ("Ask about this document"). */
@@ -405,6 +408,8 @@ interface DocumentsPanelProps {
   onAsk: (doc: DocumentRecord) => void
   /** Ids of the documents pinned to the next question. */
   pinnedIds: string[]
+  /** False hides "+ Add to project" and Re-upload: the server refuses both. */
+  mayAdd: boolean
 }
 
 // Cap how many document rows we render at once. The master-corpus alias backs
@@ -422,6 +427,7 @@ export function DocumentsPanel({
   onDocumentReplaced,
   onAsk,
   pinnedIds,
+  mayAdd,
 }: DocumentsPanelProps) {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -574,7 +580,7 @@ export function DocumentsPanel({
                       {formatRelativeDate(doc.uploaded_at)}
                     </span>
                   )}
-                  {indexNote?.status === 'bytes_missing' && (
+                  {mayAdd && indexNote?.status === 'bytes_missing' && (
                     <button
                       type="button"
                       className="btn btn--ghost"
@@ -633,14 +639,16 @@ export function DocumentsPanel({
           disabled={uploading}
           aria-label="Choose file to upload"
         />
-        <input
-          type="file"
-          id="doc-project-file-input"
-          className="docs-upload__input"
-          onChange={(e) => void handleFileChange(e, 'project')}
-          disabled={uploading}
-          aria-label="Choose file to add to the project"
-        />
+        {mayAdd && (
+          <input
+            type="file"
+            id="doc-project-file-input"
+            className="docs-upload__input"
+            onChange={(e) => void handleFileChange(e, 'project')}
+            disabled={uploading}
+            aria-label="Choose file to add to the project"
+          />
+        )}
         <label
           htmlFor="doc-file-input"
           className={`docs-upload__btn btn btn--ghost${uploading ? ' btn--disabled' : ''}`}
@@ -648,14 +656,16 @@ export function DocumentsPanel({
         >
           {uploading ? 'Uploading…' : '+ Upload file'}
         </label>
-        <label
-          htmlFor="doc-project-file-input"
-          className={`docs-upload__btn btn btn--ghost${uploading ? ' btn--disabled' : ''}`}
-          aria-busy={uploading}
-          title="Add a document to the project's files (not only this chat)"
-        >
-          + Add to project
-        </label>
+        {mayAdd && (
+          <label
+            htmlFor="doc-project-file-input"
+            className={`docs-upload__btn btn btn--ghost${uploading ? ' btn--disabled' : ''}`}
+            aria-busy={uploading}
+            title="Add a document to the project's files (not only this chat)"
+          >
+            + Add to project
+          </label>
+        )}
         {uploadError && (
           <p className="docs-upload__error" role="alert">{uploadError}</p>
         )}
@@ -1354,6 +1364,21 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     stopRequestRef.current = request
   }, [])
 
+  // The optional blocks the server lists as on; none until it answers.
+  const [blocksOn, setBlocksOn] = useState<string[]>([])
+  const blocksOnRef = useRef<string[]>([])
+  useEffect(() => {
+    let live = true
+    void fetchBlocksOn(API_BASE, getToken()).then((on) => {
+      if (!live) return
+      blocksOnRef.current = on
+      setBlocksOn(on)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+
   const handleSelectConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
@@ -1557,6 +1582,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           agent: pinnedAgent ?? undefined,
           // S4: real ids for files attached this turn (marker is the fallback).
           document_ids: requestDocumentIds.length ? requestDocumentIds : undefined,
+          // Sent only while a block that says dates in the user's own day is on.
+          time_zone: zoneToSend(blocksOnRef.current),
         }),
         signal: controller.signal,
       }),
@@ -2094,6 +2121,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           onNewConversation={handleNewConversation}
           onRenameConversation={handleRenameConversation}
           onDeleteConversation={handleDeleteConversation}
+          blocksOn={blocksOn}
           onClearConversation={clearConversation}
           sessionDocuments={sessionDocs}
           onRetrySessionDocuments={refreshSessionDocuments}
@@ -2110,6 +2138,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
               onDocumentReplaced={handleDocumentReplaced}
               onAsk={handleAskAboutDocument}
               pinnedIds={pinnedDocs.map((d) => d.id)}
+              mayAdd={project?.may_add_documents !== false}
             />
           }
         />
@@ -2234,6 +2263,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 sources={latestSources}
                 streaming={latestAssistant?.streaming}
                 onOpenSource={openSource}
+                onOpenChat={handleSelectConversation}
               />
             </>
           }

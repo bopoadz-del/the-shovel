@@ -164,8 +164,11 @@ def test_amounts_declare_they_are_totals_to_date(name):
 
 @pytest.mark.parametrize("name", ["retention_percent", "previously_certified"])
 def test_rate_and_earlier_certificates_have_no_default(name):
-    params = fr.parameters(fr.get("interim_payment_to_date"))
-    assert params[name].required, name
+    spec = fr.get("interim_payment_to_date")
+    params = fr.parameters(spec)
+    assert params[name].default is None, name
+    # The earlier certificates are one figure on either basis; one of the two must be given.
+    assert params[name].required or any(name in group for group in spec.required_groups), name
 
 
 def _retention_to_the_cent(work: float, rate: float) -> float:

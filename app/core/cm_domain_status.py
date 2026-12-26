@@ -100,13 +100,6 @@ def panels_to_domain_status(
         elif has_payload:
             if entry["status"] in ("planned",):
                 entry["status"] = "healthy"
-            # Long-lead procurement → warning signal without fabricating items
-            if ptype == "procurement":
-                data = panel.get("data") or {}
-                critical = data.get("critical_long_lead_items") or []
-                if critical and entry["status"] == "healthy":
-                    entry["status"] = "warning"
-                    entry["high_risk"] = max(entry["high_risk"], len(critical))
             if ptype == "risks":
                 risks = panel.get("data") or []
                 if isinstance(risks, list) and len(risks) >= 3:

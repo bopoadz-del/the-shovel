@@ -10,10 +10,8 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
-from app.agents.base.formulas.construction_formulas_shared import (  # noqa: F401
-    _is_aci_code,
-)
+from typing import Any, Dict, List, Optional
+from app.agents.base.formulas.design_code import US, HeldCodes, read_design_code
 
 _SERIES_FIGURE = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 
@@ -45,23 +43,23 @@ def _series_figures(value: Any) -> List[float]:
     return [float(match.group(0)) for match in re.finditer(_SERIES_FIGURE, text)]
 
 
-def _rupture_form(code: Any) -> str:
-    """The ACI form when the code names it; otherwise the default form."""
-    if _is_aci_code(code):
-        return "aci"
-    return "metric_technical"
-
-
 @dataclass
 class FormworkStrikingResult:
     recommended_hours: float
     bs8110_minimum_hours: float
     ciria_minimum_strength_n_mm2: float
     design_required_strength_n_mm2: float
-    actual_early_strength_n_mm2: float
+    actual_early_strength_n_mm2: Optional[float]
     based_on: str
     notes: List[str] = field(default_factory=list)
     verdict: str = ""
+
+#: Declared constants of formwork_striking_time (D1 rule C). Owner, 26 Dec 2026:
+#: 12 h is the minimum; 8 h only after special approval from the Engineer.
+_STRIKING_K = Constants(
+    minimum_hours_with_approval=Constant(8.0, "h", "shortest striking time with the Engineer's special approval"),
+)
+
 
 @formula(
     owner='qaqc',
@@ -73,25 +71,41 @@ class FormworkStrikingResult:
         'ciria_surface_strength': Param('N/mm2', 0, 150, label='CIRIA surface strength'),
         'bs8110_minimum_hours': Param('h', 0, 1000, label='minimum striking time'),
         'proposed_hours': Param('h', 0, 1000, label='proposed striking time'),
+        'engineer_special_approval': Param(label="the Engineer's (site supervision consultant's) special approval of a shorter time, true only when the user or a document states it"),
     },
     outputs={'recommended_hours': 'h', 'bs8110_minimum_hours': 'h', 'ciria_minimum_strength_n_mm2': 'N/mm2', 'design_required_strength_n_mm2': 'N/mm2', 'actual_early_strength_n_mm2': 'N/mm2'},
 )
 @qaqc_calculator
 def formwork_striking_time(
-    concrete_strength_7h: float = 7.0,
+    concrete_strength_7h: Optional[float] = None,
     design_required_strength: float = 0.332,
     ciria_surface_strength: float = 3.0,
     bs8110_minimum_hours: float = 12.0,
-    proposed_hours: float = 8.0,
+    proposed_hours: Optional[float] = None,
+    engineer_special_approval: bool = False,
 ) -> FormworkStrikingResult:
-    """Safe formwork striking per BS 8110 + CIRIA + cube test data."""
+    """Safe formwork striking per BS 8110 + CIRIA + cube test data.
+
+    The minimum time stands unless the Engineer (the site supervision
+    consultant) has given special approval, which lowers it to 8 h. A strength
+    result never lowers it by itself, and one below either minimum keeps it.
+    A strength that was not given is said to be missing, never assumed.
+    """
+    tested = concrete_strength_7h is not None
+    strength_ok = tested and (
+        concrete_strength_7h >= ciria_surface_strength
+        and concrete_strength_7h >= design_required_strength
+    )
     notes = [
-        f"BS 8110 asks for at least {bs8110_minimum_hours} hours for wall formwork.",
+        f"BS 8110 asks for at least {bs8110_minimum_hours} hours before formwork is struck.",
         f"CIRIA asks for a surface strength of at least {ciria_surface_strength} N/mm².",
         f"The design required strength is {design_required_strength} N/mm².",
-        f"The concrete strength at striking is {concrete_strength_7h} N/mm².",
+        (f"The concrete strength at striking is {concrete_strength_7h} N/mm²." if tested
+         else "No concrete strength result at striking was given."),
     ]
-    if concrete_strength_7h >= ciria_surface_strength:
+    if not tested:
+        pass
+    elif concrete_strength_7h >= ciria_surface_strength:
         notes.append(
             f"The concrete strength at striking {concrete_strength_7h} N/mm² meets the CIRIA "
             f"surface minimum of {ciria_surface_strength} N/mm²."
@@ -101,25 +115,32 @@ def formwork_striking_time(
             f"The concrete strength at striking {concrete_strength_7h} N/mm² is below the CIRIA "
             f"surface minimum of {ciria_surface_strength} N/mm²."
         )
-    strength_ok = (
-        concrete_strength_7h >= ciria_surface_strength
-        and concrete_strength_7h >= design_required_strength
+    based_on = "no_test_data" if not tested else "test_data" if strength_ok else "insufficient"
+    approved_minimum = min(_STRIKING_K.minimum_hours_with_approval, bs8110_minimum_hours)
+    approved = engineer_special_approval and (strength_ok or not tested)
+    minimum = approved_minimum if approved else bs8110_minimum_hours
+    recommended_hours = minimum if proposed_hours is None else max(proposed_hours, minimum)
+    strength_words = {
+        "test_data": "the concrete strength at striking meets both minima",
+        "insufficient": "the concrete strength at striking does not yet meet both minima",
+        "no_test_data": "no concrete strength result was given",
+    }[based_on]
+    may = strength_ok or approved
+    verdict = (
+        f"Formwork {'may be struck after' if may else 'should stay in place for'} "
+        f"{recommended_hours} hours; {strength_words}."
     )
-    based_on = "test_data" if strength_ok else "insufficient"
-    recommended_hours = (
-        proposed_hours if strength_ok else max(proposed_hours, bs8110_minimum_hours)
-    )
-    if strength_ok:
-        verdict = (
-            f"Formwork may be struck after {recommended_hours} hours; "
-            "the concrete strength at striking meets both minima."
-        )
-    else:
-        verdict = (
-            f"Formwork should stay in place for {recommended_hours} hours; "
-            "the concrete strength at striking does not yet meet both minima."
-        )
     notes.append(verdict)
+    if approved:
+        notes.append(
+            f"Any time under {bs8110_minimum_hours} hours rests on the special approval of the "
+            "Engineer (the site supervision consultant)."
+        )
+    elif not tested or strength_ok:
+        notes.append(
+            f"A time under {bs8110_minimum_hours} hours, down to {approved_minimum} hours, needs the "
+            "special approval of the Engineer (the site supervision consultant)."
+        )
     return FormworkStrikingResult(
         recommended_hours=recommended_hours,
         bs8110_minimum_hours=bs8110_minimum_hours,
@@ -161,6 +182,12 @@ _RUPTURE_K = Constants(
     split_cylinder_coefficient=Constant(1.78, "sqrt(kg/cm2)", "split-cylinder tensile strength over sqrt(f'c) in kg/cm2"),
 )
 
+#: One kg/cm2 in N/mm2, exact (the kilogram-force is 9.80665 N).
+_N_MM2_PER_KG_CM2 = 0.0980665
+
+#: The two forms of the modulus of rupture.
+_RUPTURE_CODES = HeldCodes("ACI 318-19", metric_technical=True)
+
 
 @formula(
     owner='qaqc',
@@ -168,7 +195,7 @@ _RUPTURE_K = Constants(
     description='Flexural tensile strength (modulus of rupture) of concrete, to the selected code.',
     inputs={
         'fck_n_mm2': Param('N/mm2', 5, 150, label='characteristic concrete strength', grade='concrete'),
-        'code': Param('-', label='design code'),
+        'code': _RUPTURE_CODES.param,
     },
     outputs={'fck_n_mm2': 'N/mm2', 'value': 'N/mm2', 'unit': '-', 'modulus_of_rupture_n_mm2': 'N/mm2', 'split_cylinder_aci_n_mm2': 'N/mm2', 'tensile_pct_of_compressive': '-'},
 )
@@ -177,7 +204,7 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
     """Tensile strength. Two forms, and the caller's code decides which.
 
     * ``metric_technical`` (default, unchanged): fr = 2.4 sqrt(f'c) with f'c
-      in kg/cm2, plus the split-cylinder figure -- for C30 that is 4.157 MPa.
+      in kg/cm2, plus the split-cylinder figure -- for C30 that is 4.117 MPa.
     * ``aci``: ACI 318-19 Eq. 19.2.3.1, fr = 0.62 sqrt(f'c) in MPa (normal
       weight, lambda = 1.0) -- for C30, 3.40 MPa.
 
@@ -187,12 +214,11 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
     this one was left behind, so an ACI question got the metric-technical
     answer with no sign that the code had been ignored.
     """
-    # Not _norm_code: it defaults every unknown string to ACI, which would
-    # silently change this function's default form. An unknown code keeps
-    # the metric-technical form (the signature default).
-    form = _rupture_form(code)
+    form, refused = read_design_code(code, _RUPTURE_CODES)
+    if refused:
+        return refused
     fck = float(fck_n_mm2)
-    if form == "aci":
+    if form == US:
         fr_mpa = round(0.62 * math.sqrt(fck), 3)
         return {
             "fck_n_mm2": fck_n_mm2,
@@ -201,9 +227,9 @@ def modulus_of_rupture(fck_n_mm2: float, code: str = "metric_technical") -> Dict
             "modulus_of_rupture_n_mm2": fr_mpa,
             "standard": "ACI 318-19 Eq. 19.2.3.1: 0.62*sqrt(f'c) MPa, normal weight",
         }
-    fck_kg = fck * 10
-    fr = 2.4 * math.sqrt(fck_kg) / 10
-    ft_aci = _RUPTURE_K.split_cylinder_coefficient * math.sqrt(fck_kg) / 10
+    root_kg = math.sqrt(fck / _N_MM2_PER_KG_CM2)
+    fr = 2.4 * root_kg * _N_MM2_PER_KG_CM2
+    ft_aci = _RUPTURE_K.split_cylinder_coefficient * root_kg * _N_MM2_PER_KG_CM2
     return {
         "fck_n_mm2": fck_n_mm2,
         "value": round(fr, 3),

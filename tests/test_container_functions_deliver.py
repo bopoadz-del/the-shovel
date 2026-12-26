@@ -143,11 +143,9 @@ class TestProcurementListDeliver:
     async def test_from_priced_boq_hand_derived(self, container):
         """100 m3 × 150 + 50 t × 2500 = 15_000 + 125_000 = 140_000.
 
-        Budget 200_000 → variance 60_000.
-        Category, lead time and priority come from the caller's own fields (the
-        keyword classifier was removed): the steel line states lead 16 → critical,
-        the concrete line states lead 2 → normal. Sort is lead descending, so
-        steel is first.
+        Budget 200_000 → 60_000 left.
+        Category and lead time are the caller's own. Longest lead first, so
+        steel leads the list.
         """
         boq = [
             {"item": "Ready-mix concrete", "quantity": 100, "unit": "m3", "adjusted_rate": 150.0,
@@ -159,11 +157,10 @@ class TestProcurementListDeliver:
         assert result["status"] == "success"
         assert result["total_items"] == 2
         assert result["total_procurement_cost"] == 140_000.0
-        assert result["budget_variance"] == 60_000.0
-        assert result["critical_long_lead_items"] == 1
+        assert result["budget_left_after_the_priced_items"] == 60_000.0
         assert result["procurement_list"][0]["item"] == "Structural steel frame"
         assert result["procurement_list"][0]["lead_time_weeks"] == 16
-        assert result["procurement_list"][0]["priority"] == "critical"
+        assert "priority" not in result["procurement_list"][0]
         assert result["procurement_list"][1]["lead_time_weeks"] == 2
 
     @pytest.mark.asyncio
@@ -350,7 +347,7 @@ class TestVariationOrderDeliver:
         overhead = (5_000+750) × 0.10 = 575
         profit = (5_000+750) × 0.08 = 460
         total = 5_000+750+575+460 = 6_785
-        6_785 / 200_000 = 3.3925% → project_manager (<10_000) → approve.
+        No approver, day or recommendation is worked from the amount.
         No contract file → clause / entitlement / notice stay unset (not invented).
         """
         result = await container.variation_order_manager(
@@ -374,12 +371,13 @@ class TestVariationOrderDeliver:
         assert result["pricing"]["overhead"] == 575.0
         assert result["pricing"]["profit"] == 460.0
         assert result["pricing"]["total_value"] == 6_785.0
-        assert result["approval_workflow"]["level"] == "project_manager"
-        assert result["recommended_action"] == "approve"
+        assert "level" not in result["approval_workflow"]
+        assert result["approval_workflow"]["required_approvers"].startswith("not given")
+        assert "recommended_action" not in result
         assert result["contract_compliance"]["variation_clause"] in (None, "")
         assert result["contract_compliance"]["entitlement_clear"] is None
         assert result["contract_compliance"]["notice_requirements_met"] is None
-        assert result["contract_compliance"]["time_bar_risk"]["at_risk"] is None
+        assert result["contract_compliance"]["time_bar_risk"]["days_elapsed"] is None
         assert result["supporting_documents"] == ["priced-breakdown.csv"]
         assert "Clause XX" not in str(result)
 
@@ -470,39 +468,24 @@ class TestCashFlowDeliver:
         assert result["status"] == "error"
         assert "contract_value" in result["error"]
 
-    @pytest.mark.asyncio
     async def test_month_one_s_curve_hand_derived(self, container):
-        """1_200_000 over 12 months, default advance 10%, retention 10%.
-        Month 1 time_percent = 1/12 ≤ 0.25 → progress = (1/12)×0.8 = 1/15
-        monthly_value = 1_200_000 / 15 = 80_000
-        advance paid month 1 = 120_000
-        retention = 8_000
-        recovery window = int(12×0.8) = 9 → recovery = 120_000/9 = 13_333.33…
-        net_cash_in = 80_000 − 8_000 + 120_000 − 13_333.33… = 178_666.67
+        """Two 100-day halves of a 1_200_000 contract from 1 January 2026:
+        6_000 a day, so January (31 days) carries 186_000; retention 10% = 18_600.
         """
         result = await container.cash_flow_forecast(
             {"contract_value": 1_200_000},
             {
-                "duration_months": 12,
-                "project_start_date": "2026-01-01",
-                "payment_terms": {
-                    "advance_payment": 0.10,
-                    "retention": 0.10,
-                    "payment_delay_days": 30,
-                    "mobilization_duration": 2,
-                },
+                "activities": [{"name": "A", "start": "2026-01-01", "finish": "2026-04-10"},
+                               {"name": "B", "start": "2026-04-11", "finish": "2026-07-19"}],
+                "payment_terms": {"retention": "10%"},
             },
         )
         assert result["status"] == "success"
-        assert result["action"] == "cash_flow_forecast"
         curve = result["s_curve_data"]
-        assert len(curve) == 12
-        m1 = curve[0]
-        assert m1["month"] == 1
-        assert m1["monthly_value"] == 80_000.0
-        assert m1["retention_deduction"] == 8_000.0
-        assert m1["advance_recovery"] == pytest.approx(13_333.33, abs=0.02)
-        assert m1["net_cash_in"] == pytest.approx(178_666.67, abs=0.02)
+        assert len(curve) == 7 and curve[0]["period"] == "2026-01"
+        assert (curve[0]["monthly_value"], curve[0]["net_cash_in"]) == (186_000.0, 167_400.0)
+        assert curve[-1]["cumulative_value"] == 1_200_000.0
+        assert "assumed" in result["months_come_from"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -519,7 +502,7 @@ class TestRfiGeneratorDeliver:
 
     @pytest.mark.asyncio
     async def test_two_issues_numbered(self, container):
-        """Two issues → RFI-0001 and RFI-0002. High severity → 14-day reply."""
+        """The register's next number is the caller's; no reply date is invented."""
         result = await container.rfi_generator(
             {
                 "issues": [
@@ -528,13 +511,12 @@ class TestRfiGeneratorDeliver:
                 ],
                 "project_name": "Fixture Tower",
             },
-            {"contractor_name": "Fixture Contractor", "engineer_name": "Fixture Engineer"},
+            {"contractor_name": "Fixture Contractor", "engineer_name": "Fixture Engineer", "start_number": 41},
         )
         assert result["status"] == "success"
         assert result["total_rfis"] == 2
-        assert result["rfis"][0]["rfi_number"] == "RFI-0001"
-        assert result["rfis"][1]["rfi_number"] == "RFI-0002"
-        assert result["rfis"][0]["discipline"] == "Structural"
+        assert [r["rfi_number"] for r in result["rfis"]] == ["RFI-0041", "RFI-0042"]
+        assert result["rfis"][0]["response_required_by"] == "not given"
         assert result["rfis"][0]["priority"] == "high"
         assert result["rfis"][0]["issued_by"] == "Fixture Contractor"
         assert result["rfis"][0]["addressed_to"] == "Fixture Engineer"
@@ -695,8 +677,9 @@ class TestCommissioningChecklistDeliver:
     async def test_named_system_delivers_tests(self, container):
         result = await container.commissioning_checklist({"systems": ["waterproofing"]}, {})
         assert result["status"] == "success"
-        assert result["summary"]["total_tests"] > 0
-        assert "waterproofing" in result["checklists_by_system"]
+        assert result["total_tests"] == 7
+        assert {t["system"] for t in result["tests"]} == {"waterproofing"}
+        assert {t["acceptance_criteria"] for t in result["tests"]} == {"not given"}
 
 
 class TestResourceHistogramDeliver:
@@ -728,10 +711,7 @@ class TestClaimsBuilderDeliver:
 
     @pytest.mark.asyncio
     async def test_quantum_from_event_costs_hand_derived(self, container):
-        """Two events: 10 d / 25_000 + 5 d / 10_000 → delay 15 d, claim 35_000.
-        Breakdown: staff 30% = 10_500, accommodation 20% = 7_000,
-        plant 25% = 8_750, insurances 10% = 3_500, OH 15% = 5_250.
-        """
+        """Two events: 10 d / 25_000 + 5 d / 10_000 → delay 15 d, claim 35_000."""
         result = await container.claims_builder(
             {
                 "delay_events": [
@@ -747,11 +727,6 @@ class TestClaimsBuilderDeliver:
         assert q["calculation_mode"] == "event_sum"
         assert q["prolongation_period_days"] == 15
         assert q["total_claim"] == 35_000.0
-        assert q["breakdown"]["site_staff"] == 10_500.0
-        assert q["breakdown"]["site_accommodation"] == 7_000.0
-        assert q["breakdown"]["plant_standing"] == 8_750.0
-        assert q["breakdown"]["insurances_bonds"] == 3_500.0
-        assert q["breakdown"]["overheads_profit"] == 5_250.0
 
 
 class TestChangeOrderImpactDeliver:
@@ -762,12 +737,10 @@ class TestChangeOrderImpactDeliver:
 
     @pytest.mark.asyncio
     async def test_addition_cost_hand_derived(self, container):
-        """direct 50_000, additional work → overhead 10_000, profit 5_000,
-        complexity low (short text) → risk 2_500, total 67_500.
-        """
+        """direct 50_000, given 20, 10 and 5 percent: 10_000, 5_000 and 2_500, total 67_500."""
         result = await container.change_order_impact(
-            {"change_type": "additional excavation work", "direct_cost": 50_000},
-            {},
+            {"change_type": "additional excavation work", "direct_cost": 50_000, "overhead_percent": 20},
+            {"profit_percent": 10, "risk_percent": 5, "schedule_impact_days": 6},
         )
         assert result["status"] == "success"
         cost = result["cost_impact"]
@@ -776,7 +749,7 @@ class TestChangeOrderImpactDeliver:
         assert cost["profit"] == 5_000.0
         assert cost["risk_allowance"] == 2_500.0
         assert cost["total"] == 67_500.0
-        assert result["category"] == "scope_addition"
+        assert result["schedule_impact_days"] == 6 and result["approvals_required"] == "not given"
 
 
 class TestTenderBidDeliver:
@@ -818,8 +791,7 @@ class TestForensicDelayDeliver:
 class TestWarrantyDeliver:
     @pytest.mark.asyncio
     async def test_named_system_expiry_hand_derived(self, container):
-        """Handover 2026-01-01, mechanical warranty 24 months → expiry 2027-12-24
-        (24 × 30 days = 720 days from 2026-01-01).
+        """Handover 2026-01-01, mechanical warranty 24 calendar months → expiry 2028-01-01.
         """
         result = await container.warranty_maintenance_schedule(
             {
@@ -833,7 +805,7 @@ class TestWarrantyDeliver:
         row = result["warranty_register"][0]
         assert row["system"] == "AHU-1"
         assert row["warranty_months"] == 24
-        assert row["warranty_expiry"] == "2027-12-22"
+        assert row["warranty_expiry"] == "2028-01-01" and row["warranty_months_basis"].startswith("assumed")
 
     @pytest.mark.asyncio
     async def test_empty_systems_is_error(self, container):
@@ -879,7 +851,7 @@ class TestRiskRegisterDeliver:
         assert result["total_risks"] == 2
         assert result["risk_register"][0]["risk_score"] == 56.0
         assert result["risk_register"][1]["risk_score"] == 20.0
-        assert all(r["source"] == "auto" for r in result["risk_register"])
+        assert {r["mitigation"] for r in result["risk_register"]} == {"not given"}
 
     @pytest.mark.asyncio
     async def test_empty_is_error(self, container):
@@ -1042,8 +1014,7 @@ class TestValueEngineeringDeliver:
     @pytest.mark.asyncio
     async def test_ggbs_saving_hand_derived(self, container):
         """concrete 100_000: GGBS −5% = −5_000, fly ash −8% = −8_000;
-        steel 50_000 × 0 = 0. Sum of negative deltas = −13_000.
-        Conservative scenario savings = abs(sum)×0.5 = 6_500.
+        steel 50_000 × 0 = 0. Two options for one item are not added up.
         """
         result = await container.value_engineering(
             {
@@ -1056,9 +1027,8 @@ class TestValueEngineeringDeliver:
         )
         assert result["status"] == "success"
         assert result["current_project_cost"] == 150_000
-        assert result["alternatives_identified"] >= 3
-        cons = result["scenarios"]["conservative"]
-        assert cons["cost_savings"] == 6_500.0
+        assert [a["cost_delta_amount"] for a in result["alternatives"]] == [-5_000, -8_000, 0]
+        assert "scenarios" not in result
 
 
 class TestDailySiteReportDeliver:
@@ -1101,7 +1071,8 @@ class TestOmManualDeliver:
         assert result["status"] == "success"
         blob = str(result)
         assert "AHU-1" in blob
-        assert result.get("sections") or result.get("manual")
+        assert result["systems"] == {"mechanical": ["AHU-1"]}
+        assert "maintenance tasks: not given for AHU-1" in result["data_gaps"]
 
 
 class TestEsgDeliver:
@@ -1117,7 +1088,7 @@ class TestEsgDeliver:
             {"period": "annual"},
         )
         assert result["status"] == "success"
-        assert "esg_scores" in result
+        assert result["social"]["total_workforce"] == 5 and "esg_scores" not in result
 
 
 class TestSafetyAuditDeliver:

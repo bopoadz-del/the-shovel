@@ -16,6 +16,10 @@ from app.agents.core.computed_answer import UNREPORTED_FINISH as UNREPORTED
 DECISION_TEMPERATURE = 0.0
 DECISION_SEED = 7
 
+#: How hard DeepSeek reasons before it replies (``reasoning_effort``), set for
+#: the driver by ``DRIVER_REASONING``. Unset, the request says nothing of it.
+REASONING_LEVELS = ("none", "low", "high", "max")
+
 _LOG = logging.getLogger(__name__)
 #: How much of the provider's own reason for a refusal is logged.
 _REASON_CHARS = 200
@@ -31,6 +35,13 @@ def _unstrict(tool: Dict[str, Any]) -> Dict[str, Any]:
     return {**tool, "function": {k: v for k, v in fn.items() if k != "strict"}}
 
 
+def _reasoning(cfg: Dict[str, Any]) -> str:
+    """The reasoning effort to ask for, "" to ask for none in particular:
+    only DeepSeek takes the field, and only one of its own words is sent."""
+    level = (os.getenv("DRIVER_REASONING") or "").strip().lower()
+    return level if cfg.get("provider") == "deepseek" and level in REASONING_LEVELS else ""
+
+
 def _payload(cfg: Dict[str, Any], agent: Any, messages: List[Dict[str, Any]],
              tools: Optional[List[Dict[str, Any]]], model: str, stream: bool) -> Dict[str, Any]:
     from app.agents.runtime import (
@@ -38,13 +49,16 @@ def _payload(cfg: Dict[str, Any], agent: Any, messages: List[Dict[str, Any]],
         _sanitize_messages_for_provider,
     )
 
+    effort = _reasoning(cfg)
     payload: Dict[str, Any] = {
         "model": model or _resolve_attempt_model(cfg, agent.model),
         "messages": _sanitize_messages_for_provider(messages, cfg.get("sent_back", ())),
         "temperature": _provider_temperature(cfg, DECISION_TEMPERATURE if tools else agent.temperature),
-        "max_tokens": _provider_max_tokens(cfg, agent.max_tokens),
+        "max_tokens": _provider_max_tokens(cfg, agent.max_tokens, effort),
         "stream": stream,
     }
+    if effort:
+        payload["reasoning_effort"] = effort
     if tools:
         payload["tools"] = tools if cfg.get("supports_strict_tools") else [_unstrict(t) for t in tools]
         payload["tool_choice"] = "auto"

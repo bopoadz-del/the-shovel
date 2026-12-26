@@ -137,7 +137,7 @@ class TestInterimPayment:
 
     def test_note_warns_about_cap(self):
         result = calculate_interim_payment(100000, 10)
-        assert "cap" in result["note"].lower()
+        assert "no retention limit is applied" in result["note"].lower()
         assert "default" not in result["note"].lower()
 
 

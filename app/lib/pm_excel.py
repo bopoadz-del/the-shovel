@@ -19,6 +19,7 @@ from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from app.lib.formula_registry import written_in_full
+from app.lib.xlsx_cell_text import as_text, write_formula
 
 _HDR_FILL = PatternFill("solid", fgColor="122B49")
 _HDR_FONT = Font(bold=True, color="FFFFFF")
@@ -108,7 +109,7 @@ def _cpm(activities: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, int]], i
     if not ids:
         return {}, 0, []
     network = [{"id": _activity_id(a), "name": str(a.get("name") or ""),
-                "duration": a.get("duration", 0),
+                "duration": a.get("duration") or 0,
                 "predecessors": activity_links(a)}
                for a in activities]
     envelope = run_calculation("cpm_network", {"activities": network})
@@ -186,6 +187,9 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     calendar = declared_work_calendar(meta.get("working_week"))
     period, period_name = _period_rows(calendar)
     acts = {_activity_id(a): a for a in activities}
+    # An activity nobody gave a duration has none here. While one is open its
+    # own dates, everyone's float and the project's duration are not known.
+    unknown = [i for i in order if acts[i].get("duration") is None]
     ccy = meta.get("currency") or ""
     # Cost is only rendered when a real/indicative figure was supplied — a
     # schedule from a brief has no estimate, so we never show a fabricated
@@ -203,17 +207,20 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     first = r
     for i in order:
         a, c = acts[i], cpm[i]
-        s.cell(r, 1, i); s.cell(r, 2, a.get("wbs", "")); s.cell(r, 3, a.get("name", ""))
-        s.cell(r, 4, a.get("duration", 0)); s.cell(r, 5, _links_label(activity_links(a)))
-        s.cell(r, 6, c["es"]); s.cell(r, 7, c["ef"]); s.cell(r, 8, c["ls"]); s.cell(r, 9, c["lf"])
-        s.cell(r, 10, c["tf"]); s.cell(r, 11, "YES" if c["critical"] else "")
-        cc = s.cell(r, 12, (a.get("cost", 0) if has_cost else None)); cc.font = _INPUT; cc.number_format = _MONEY
+        # What the programme was given is written as words (as_text): an
+        # activity name that starts with "=" is not a formula.
+        as_text(s.cell(r, 1), i); as_text(s.cell(r, 2), a.get("wbs", "")); as_text(s.cell(r, 3), a.get("name", ""))
+        as_text(s.cell(r, 4), a.get("duration")); as_text(s.cell(r, 5), _links_label(activity_links(a)))
+        if not unknown:
+            s.cell(r, 6, c["es"]); s.cell(r, 7, c["ef"]); s.cell(r, 8, c["ls"]); s.cell(r, 9, c["lf"])
+            s.cell(r, 10, c["tf"]); s.cell(r, 11, "YES" if c["critical"] else "")
+        cc = as_text(s.cell(r, 12), (a.get("cost", 0) if has_cost else None)); cc.font = _INPUT; cc.number_format = _MONEY
         r += 1
     s.cell(r, 3, "TOTAL").font = _BOLD
-    tc = s.cell(r, 12, f"=SUM(L{first}:L{r - 1})"); tc.font = _BOLD; tc.number_format = _MONEY
+    tc = write_formula(s.cell(r, 12), f"=SUM(L{first}:L{r - 1})"); tc.font = _BOLD; tc.number_format = _MONEY
     total_cost_row = r
     s.cell(r + 2, 3, "Project Duration (days)").font = _BOLD
-    s.cell(r + 2, 4, proj).font = _BOLD
+    s.cell(r + 2, 4, "not known" if unknown else proj).font = _BOLD
 
     # ── Progress baseline / S-curve (cumulative man-days, time-phased) ───────
     # The honest S-curve for a schedule is cumulative man-days over TIME, not
@@ -233,13 +240,13 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         cl.cell(sr, 2, row["working_days"])
         cl.cell(sr, 3, row["man_days"]).font = _INPUT
         cum = f"=C{sr}" if sr == sfirst else f"=D{sr - 1}+C{sr}"   # live cumulative
-        cl.cell(sr, 4, cum).number_format = "#,##0"
+        write_formula(cl.cell(sr, 4), cum).number_format = "#,##0"
         last_cum = f"$D${sfirst + n_periods - 1}"
-        cl.cell(sr, 5, f"=IF({last_cum}=0,0,D{sr}/{last_cum})").number_format = "0%"
+        write_formula(cl.cell(sr, 5), f"=IF({last_cum}=0,0,D{sr}/{last_cum})").number_format = "0%"
         sr += 1
     slast = sr - 1
     cl.cell(sr, 2, "TOTAL MAN-DAYS").font = _BOLD
-    cl.cell(sr, 3, f"=SUM(C{sfirst}:C{slast})").font = _BOLD
+    write_formula(cl.cell(sr, 3), f"=SUM(C{sfirst}:C{slast})").font = _BOLD
     # S-curve: cumulative man-days vs week — a real time-phased curve.
     scurve = LineChart(); scurve.title = "Progress S-Curve (cumulative man-days)"
     scurve.y_axis.title = "Man-days"; scurve.x_axis.title = period_name
@@ -257,10 +264,10 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         cfirst = chrow + 1
         cr = cfirst
         for idx, i in enumerate(order):
-            cl.cell(cr, 1, i); cl.cell(cr, 2, acts[i].get("name", ""))
-            lk = cl.cell(cr, 3, f"='L2 Schedule'!L{first + idx}"); lk.font = _XREF; lk.number_format = _MONEY
+            as_text(cl.cell(cr, 1), i); as_text(cl.cell(cr, 2), acts[i].get("name", ""))
+            lk = write_formula(cl.cell(cr, 3), f"='L2 Schedule'!L{first + idx}"); lk.font = _XREF; lk.number_format = _MONEY
             cum = f"=C{cfirst}" if cr == cfirst else f"=D{cr - 1}+C{cr}"   # live cumulative
-            cl.cell(cr, 4, cum).number_format = _MONEY
+            write_formula(cl.cell(cr, 4), cum).number_format = _MONEY
             cr += 1
 
     # ── Manpower Histogram (man-days table + time-phased demand + chart) ────
@@ -275,27 +282,31 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
     # man-hours, so template-driven schedules look exactly as before.
     _has_mh = any(isinstance(a.get("manhours"), (int, float)) and a.get("manhours")
                   for a in acts.values())
-    _hours_per_day = float(meta.get("hours_per_day") or 8)
     cols = ["ID", "Activity", "Dur", "Manpower", "Man-days"]
     if _has_mh:
-        cols += ["Planned man-hours", f"Man-hours @ {_hours_per_day:g}h (=Man-days x shift)"]
+        cols += ["Planned man-hours", "Shift (h a day)", "Man-hours (=Man-days x shift)"]
     _header(mp, 3, cols)
     rr = 4
     for i in order:
         a = acts[i]
-        mp.cell(rr, 1, i); mp.cell(rr, 2, a.get("name", ""))
-        mp.cell(rr, 3, a.get("duration", 0)).font = _INPUT
-        mp.cell(rr, 4, a.get("manpower", 0)).font = _INPUT
-        mp.cell(rr, 5, f"=C{rr}*D{rr}").number_format = "#,##0"   # man-days = Dur*Manpower
+        as_text(mp.cell(rr, 1), i); as_text(mp.cell(rr, 2), a.get("name", ""))
+        as_text(mp.cell(rr, 3), a.get("duration")).font = _INPUT
+        as_text(mp.cell(rr, 4), a.get("manpower", 0)).font = _INPUT
+        write_formula(mp.cell(rr, 5), f"=C{rr}*D{rr}").number_format = "#,##0"   # man-days = Dur*Manpower
         if _has_mh:
-            mp.cell(rr, 6, a.get("manhours", 0)).number_format = "#,##0"
-            mp.cell(rr, 7, f"=E{rr}*{written_in_full(_hours_per_day)}").number_format = "#,##0"
+            as_text(mp.cell(rr, 6), a.get("manhours", 0)).number_format = "#,##0"
+            # The shift the activity was planned on, else the programme's; with
+            # neither the cell stays empty and so does the check beside it.
+            shift = a.get("shift_hours") or meta.get("hours_per_day")
+            if shift:
+                mp.cell(rr, 7, float(shift)).font = _INPUT
+                write_formula(mp.cell(rr, 8), f"=E{rr}*G{rr}").number_format = "#,##0"
         rr += 1
     mp.cell(rr, 2, "TOTAL").font = _BOLD
-    mp.cell(rr, 5, f"=SUM(E4:E{rr - 1})").font = _BOLD
+    write_formula(mp.cell(rr, 5), f"=SUM(E4:E{rr - 1})").font = _BOLD
     if _has_mh:
-        mp.cell(rr, 6, f"=SUM(F4:F{rr - 1})").font = _BOLD
-        mp.cell(rr, 7, f"=SUM(G4:G{rr - 1})").font = _BOLD
+        write_formula(mp.cell(rr, 6), f"=SUM(F4:F{rr - 1})").font = _BOLD
+        write_formula(mp.cell(rr, 8), f"=SUM(H4:H{rr - 1})").font = _BOLD
 
     # Time-phased staffing demand: each activity contributes its manpower
     # across its ES->EF window; the sum per row (one project week, or one
@@ -318,12 +329,12 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         pr += 1
     plast = pr - 1
     mp.cell(pr + 1, 1, "Peak Manpower").font = _BOLD
-    mp.cell(pr + 1, 3, f"=MAX(C{pfirst}:C{plast})").font = _BOLD
+    write_formula(mp.cell(pr + 1, 3), f"=MAX(C{pfirst}:C{plast})").font = _BOLD
     hist = BarChart(); hist.type = "col"; hist.title = f"Manpower Histogram (demand per {period_name.lower()})"
     data = Reference(mp, min_col=3, min_row=hrow, max_row=plast)
     cats = Reference(mp, min_col=1, min_row=pfirst, max_row=plast)
     hist.add_data(data, titles_from_data=True); hist.set_categories(cats)
-    mp.add_chart(hist, "G3")
+    mp.add_chart(hist, "J3" if _has_mh else "G3")
 
     # ── Milestones (phase completions + project completion) ──────────────────
     ms = wb.create_sheet("Milestones")
@@ -354,10 +365,14 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         for w, i in phase_end.items()
     ]
     milestones.append(("PROJECT COMPLETION", "", proj, True))
+    if unknown:  # no completion can be dated while a duration is open
+        milestones = []
+        week = f"; {ms['A2'].value}" if ms["A2"].value else ""
+        ms["A2"] = f"Not dated: {len(unknown)} activities have no duration (see Summary)" + week
     milestones.sort(key=lambda m: m[2])
     mrow = 4
     for label, w, ef, crit in milestones:
-        ms.cell(mrow, 1, label); ms.cell(mrow, 2, w); ms.cell(mrow, 3, ef)
+        as_text(ms.cell(mrow, 1), label); as_text(ms.cell(mrow, 2), w); ms.cell(mrow, 3, ef)
         col = 4
         if dated:
             # ef counts the worked days, so the date a reader works until is
@@ -377,22 +392,32 @@ def generate_cost_loaded_schedule(meta: Dict[str, Any], activities: List[Dict[st
         for t in targets:
             nm = t.get("name") or t.get("context") or "Target"
             dt = t.get("target_date") or t.get("date") or t.get("year") or ""
-            ms.cell(tr, 1, str(nm)[:80]); ms.cell(tr, 2, str(dt))
+            as_text(ms.cell(tr, 1), str(nm)[:80]); as_text(ms.cell(tr, 2), str(dt))
             tr += 1
     ms.sheet_view.showGridLines = False
 
     # ── Summary ─────────────────────────────────────────────────────────────
     summ = wb.create_sheet("Summary")
     summ["A1"] = f"SCHEDULE SUMMARY — {meta.get('project', '')}"; summ["A1"].font = _TITLE
-    summ["B3"] = "Project Duration (days)"; summ["C3"] = f"='L2 Schedule'!D{total_cost_row + 2}"
-    summ["B4"] = "Total Man-days"; summ["C4"] = f"='Manpower Histogram'!E{rr}"
-    summ["B5"] = "Peak Manpower"; summ["C5"] = f"='Manpower Histogram'!C{plast + 2}"
-    summ["B6"] = "Critical Activities"; summ["C6"] = sum(1 for i in order if cpm[i]["critical"])
+    summ["B3"] = "Project Duration (days)"; write_formula(summ["C3"], f"='L2 Schedule'!D{total_cost_row + 2}")
+    summ["B4"] = "Total Man-days"; write_formula(summ["C4"], f"='Manpower Histogram'!E{rr}")
+    summ["B5"] = "Peak Manpower"; write_formula(summ["C5"], f"='Manpower Histogram'!C{plast + 2}")
+    summ["B6"] = "Critical Activities"
+    summ["C6"] = "not known" if unknown else sum(1 for i in order if cpm[i]["critical"])
     summ["B7"] = "Milestones"; summ["C7"] = len(milestones)
     if has_cost:
         summ["B8"] = f"Total {cost_label} ({ccy})"
-        tcl = summ["C8"]; tcl.value = f"='L2 Schedule'!L{total_cost_row}"
+        tcl = write_formula(summ["C8"], f"='L2 Schedule'!L{total_cost_row}")
         tcl.font = _XREF; tcl.number_format = _MONEY
+    said = [str(line) for line in meta.get("assumptions") or []]
+    said += list(dict.fromkeys(str(a["order_basis"]) for a in activities if a.get("order_basis")))
+    said += [f"No duration given: {i} {acts[i].get('name', '')}".rstrip() for i in unknown]
+    said += [f"Not in this programme: {rid} ({', '.join(why) or 'not built'})"
+             for rid, why in (meta.get("not_built") or {}).items()]
+    if said:
+        summ["B10"] = "WHAT THIS RESTS ON"; summ["B10"].font = _BOLD
+        for n, line in enumerate(said):
+            as_text(summ.cell(11 + n, 2), line)
     summ.sheet_view.showGridLines = False
     return wb
 
@@ -406,23 +431,23 @@ def generate_evm_workbook(meta: Dict[str, Any], periods: List[Dict[str, Any]]):
     e = wb.active; e.title = "EVM"
     e["A1"] = f"EARNED VALUE MANAGEMENT — {meta.get('project', '')}"; e["A1"].font = _TITLE
     e["A2"] = "BAC (Budget at Completion):"
-    bc = e["B2"]; bc.value = bac; bc.font = _INPUT; bc.number_format = _MONEY
+    bc = as_text(e["B2"], bac); bc.font = _INPUT; bc.number_format = _MONEY
     _header(e, 4, ["Period", f"PV ({ccy})", f"EV ({ccy})", f"AC ({ccy})",
                    "CV (EV-AC)", "SV (EV-PV)", "CPI (EV/AC)", "SPI (EV/PV)",
                    f"EAC ({ccy})", f"ETC ({ccy})", f"VAC ({ccy})"])
     r = 5
     for p in periods:
-        e.cell(r, 1, p.get("period", ""))
-        e.cell(r, 2, p.get("pv", 0)).font = _INPUT
-        e.cell(r, 3, p.get("ev", 0)).font = _INPUT
-        e.cell(r, 4, p.get("ac", 0)).font = _INPUT
-        e.cell(r, 5, f"=C{r}-D{r}").number_format = _MONEY          # CV = EV - AC
-        e.cell(r, 6, f"=C{r}-B{r}").number_format = _MONEY          # SV = EV - PV
-        e.cell(r, 7, f"=C{r}/D{r}").number_format = "0.000"        # CPI = EV / AC
-        e.cell(r, 8, f"=C{r}/B{r}").number_format = "0.000"        # SPI = EV / PV
-        e.cell(r, 9, f"=$B$2/G{r}").number_format = _MONEY          # EAC = BAC / CPI
-        e.cell(r, 10, f"=I{r}-D{r}").number_format = _MONEY         # ETC = EAC - AC
-        e.cell(r, 11, f"=$B$2-I{r}").number_format = _MONEY         # VAC = BAC - EAC
+        as_text(e.cell(r, 1), p.get("period", ""))
+        as_text(e.cell(r, 2), p.get("pv", 0)).font = _INPUT
+        as_text(e.cell(r, 3), p.get("ev", 0)).font = _INPUT
+        as_text(e.cell(r, 4), p.get("ac", 0)).font = _INPUT
+        write_formula(e.cell(r, 5), f"=C{r}-D{r}").number_format = _MONEY          # CV = EV - AC
+        write_formula(e.cell(r, 6), f"=C{r}-B{r}").number_format = _MONEY          # SV = EV - PV
+        write_formula(e.cell(r, 7), f"=C{r}/D{r}").number_format = "0.000"        # CPI = EV / AC
+        write_formula(e.cell(r, 8), f"=C{r}/B{r}").number_format = "0.000"        # SPI = EV / PV
+        write_formula(e.cell(r, 9), f"=$B$2/G{r}").number_format = _MONEY          # EAC = BAC / CPI
+        write_formula(e.cell(r, 10), f"=I{r}-D{r}").number_format = _MONEY         # ETC = EAC - AC
+        write_formula(e.cell(r, 11), f"=$B$2-I{r}").number_format = _MONEY         # VAC = BAC - EAC
         for col in (2, 3, 4):
             e.cell(r, col).number_format = _MONEY
         r += 1

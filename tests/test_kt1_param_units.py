@@ -67,4 +67,4 @@ def test_filled_input_declares_its_unit(formula, param, expected_unit):
 def test_filled_input_is_not_a_schema_gap(formula, param, _unit):
     # The declaration closes the ``:unit`` gap schema_gaps() would otherwise
     # report -- the mechanism the shrunk fixture now relies on.
-    assert f"formula:{formula}.{param}:unit" not in set(fr.schema_gaps())
+    assert not [g for g in fr.schema_gaps() if g.startswith(f"formula:{formula}.{param}:unit")]

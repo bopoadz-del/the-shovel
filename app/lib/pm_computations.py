@@ -729,16 +729,18 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
 
     * ``activities`` — ``List[Activity]`` (same shape as :func:`parse_xer`).
     * ``calendars_parsed`` — ``{clndr_id: {"name": str, "hours_per_day": float}}``
-      from the CALENDAR table. Standard US/EU calendars are 8 h/day; 10-h-shift
-      sites export 10. Used to convert ``*_hr_cnt`` cells to working days
-      *per activity* rather than via a single hardcoded constant.
+      from the CALENDAR table, with ``hours_given`` false where the file
+      states none and 8 is used. Standard US/EU calendars are 8 h/day;
+      10-h-shift sites export 10. Used to convert ``*_hr_cnt`` cells to
+      working days *per activity* rather than via a single hardcoded constant.
     * ``task_resources`` — ``List[Dict]`` of TASKRSRC rows shaped as
-      ``{task_id, rsrc_id, target_qty, remain_qty, start_date, end_date}``.
+      ``{task_id, rsrc_id, target_qty, remain_qty, start_date, end_date,
+      hours_per_day}``.
       Time-phased loading driven by these reflects what P6 actually planned;
       see :func:`histogram_from_taskrsrc`.
 
-    Lag values still convert at 8 h/day (TASKPRED rows do not carry a calendar
-    reference, so the per-activity calendar trick does not apply).
+    A lag is counted on the predecessor's calendar, as P6 schedules it unless
+    told otherwise.
     """
     tables = _tokenize_xer_tables(text)
 
@@ -752,6 +754,7 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
         calendars[cid] = {
             "name": r.get("clndr_name") or "",
             "hours_per_day": hpd if hpd > 0 else float(_HOURS_PER_DAY),
+            "hours_given": hpd > 0,
         }
 
     task_rows = tables.get("TASK", {}).get("rows", [])
@@ -811,9 +814,7 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
             continue
         ptype = _XER_PRED_TYPE.get(r.get("pred_type", "PR_FS"),
                                    DependencyType.FS)
-        # Lag stays at 8 h/day: TASKPRED has no clndr_id, and lag is a logical
-        # offset between activities (potentially on different calendars).
-        lag_days = round(_xer_hours(r.get("lag_hr_cnt")) / _HOURS_PER_DAY)
+        lag_days = round(_xer_hours(r.get("lag_hr_cnt")) / _hpd_for(clndr_by_tid.get(pred_tid)))
         preds_by_tid.setdefault(tid, []).append(Dependency(
             predecessor_id=pred_code, type=ptype, lag=int(lag_days),
         ))
@@ -850,6 +851,7 @@ def parse_xer_full(text: str) -> Dict[str, Any]:
             "end_date": _parse_xer_date(
                 r.get("target_end_date") or r.get("act_end_date")
             ),
+            "hours_per_day": _hpd_for(clndr_by_tid.get(tid)),
         })
 
     return {
@@ -866,7 +868,7 @@ def parse_xer(text: str) -> List[Activity]:
     Backwards-compatible thin wrapper around :func:`parse_xer_full`; existing
     callers that only need activities keep working. Durations are converted
     using the per-activity CALENDAR ``day_hr_cnt`` when available, falling
-    back to 8 h/day. Lag from ``lag_hr_cnt`` still uses 8 h/day.
+    back to 8 h/day.
     """
     return parse_xer_full(text)["activities"]
 
@@ -945,8 +947,9 @@ def histogram_from_taskrsrc(
                 period_loading[p].get(rsrc, 0.0) + per_day * overlap
             )
         # Man-hours -> persons on site: the same quantity over the same span,
-        # divided by the working day the quantity's hours are counted in.
-        persons_per_day = per_day / _HOURS_PER_DAY
+        # divided by the working day the quantity's hours are counted in: the
+        # activity's own calendar day.
+        persons_per_day = per_day / float(tr.get("hours_per_day") or _HOURS_PER_DAY)
         first = int(es)
         stop = int(ef) + (1 if ef > int(ef) else 0)
         for day in range(first, stop):
@@ -1077,6 +1080,8 @@ def select_look_ahead(
         except (TypeError, ValueError):
             remaining = None
         is_critical = raw.get("is_critical")
+        if is_critical is None:
+            is_critical = raw.get("critical")
         if is_critical is None and total_float is not None:
             is_critical = total_float <= 0
         selected.append({
@@ -1088,7 +1093,8 @@ def select_look_ahead(
             "finish": finish.isoformat() if finish else None,
             "remaining_duration_days": remaining,
             "total_float_days": total_float,
-            "is_critical": bool(is_critical) if is_critical is not None else False,
+            # None: neither a mark nor a float was given, so it is not known.
+            "is_critical": bool(is_critical) if is_critical is not None else None,
             "percent_complete": raw.get("percent_complete"),
             "status": raw.get("status") or "",
         })
@@ -1131,6 +1137,7 @@ def write_schedule_excel(
     from app.lib.excel_templates import (
         header_row, paint_gantt_row, write_histogram_block,
     )
+    from app.lib.xlsx_cell_text import as_text
 
     wb = Workbook()
     ws = wb.active
@@ -1154,9 +1161,11 @@ def write_schedule_excel(
         return str(calendar.working_day_before(r.early_finish))
 
     for i, r in enumerate(output.results, start=2):
-        ws.cell(row=i, column=1, value=r.id)
-        ws.cell(row=i, column=2, value=r.name)
-        ws.cell(row=i, column=3, value=r.duration)
+        # An activity's id and name are written as words (as_text): one
+        # that starts with "=" is not a formula.
+        as_text(ws.cell(row=i, column=1), r.id)
+        as_text(ws.cell(row=i, column=2), r.name)
+        as_text(ws.cell(row=i, column=3), r.duration)
         ws.cell(row=i, column=4,
                 value=str(r.early_start) if r.early_start else "")
         ws.cell(row=i, column=5, value=_finish_date(r))

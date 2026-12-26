@@ -61,6 +61,8 @@ READ_SCHEMA = {
             "every row one of whose own cells contains the text (plain containment, "
             "case-insensitive), over the whole bill or one section, with the same "
             "ids the section read prints; no match is an answer, not an error. "
+            "The headings that print the text are named beside the rows with their "
+            "section numbers: read such a section to get its rows. "
             "Without text or section: the bill's sections, one line each (number, "
             "pages, items, the kind of its last line -- a collection or repeat line "
             "carries the section's figure on -- and its heading). With section: that "

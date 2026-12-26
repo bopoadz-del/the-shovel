@@ -9,6 +9,5 @@ from app.agents.hats.design.formulas.construction_formulas_masonry import (  # n
     ADDITIONAL_CALCULATORS,
     _ACI,
     _EC,
-    _norm_code,
     masonry_wall_capacity,
 )

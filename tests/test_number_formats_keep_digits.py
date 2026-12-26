@@ -49,9 +49,6 @@ DISPLAY_ONLY = [
     ('app/containers/construction/documents.py', 'f"({pct:g}%). Not a drawing-to-drawing dimensional comparison."'),
     ('app/containers/construction/documents.py', 'f"As-built volume note from operator figures: planned {p_m3:g} m³ "'),
     ('app/containers/construction/documents.py', 'f"versus poured {a_m3:g} m³ — shortfall {shortfall:g} m³ "'),
-    ('app/containers/construction/schedule.py', 'f"Access was given {days:g} calendar days after the Engineer "'),
-    ('app/containers/construction/schedule.py', 'f"{rate:g}% × Contract Price × {days:g} calendar days. "'),
-    ('app/containers/construction/schedule.py', 'rate_s = f"{rate:g}% of the Contract Price per calendar day" if rate else ('),
     ('app/lib/boq_schedule.py', 'f"{hours_per_day:g} h shift), rounded up to whole working days "'),
     ('app/lib/boq_schedule.py', 'out.append(f"{cat}: {manhours_per_unit[cat]:g} man-hours/unit, crew of {crew}")'),
     ('app/lib/construction_formulas.py', 'f"the request: {quantity:g} × {unit_rate:g} = {total:g}. "'),
@@ -76,7 +73,6 @@ DISPLAY_ONLY = [
     ('app/lib/formula_registry.py', 'span = f"more than {lo:g}" if above_lo else f"at least {lo:g}"'),
     ('app/lib/formula_registry.py', 'span = f"more than {lo:g}, up to {hi:g}" if above_lo else f"{lo:g} to {hi:g}"'),
     ('app/lib/formula_registry.py', 'text = f"{number:.6g}"'),
-    ('app/lib/pm_excel.py', 'cols += ["Planned man-hours", f"Man-hours @ {_hours_per_day:g}h (=Man-days x shift)"]'),
     # Refusal messages and notes of the owner's 12 Dec 2026 policy (percent,
     # factor and margin refusals, working notes): read, none is read back.
     ('app/agents/hats/planning/formulas/project_control.py', 'f"percent: write {float(value) * 100:g} for {float(value) * 100:g} percent.")}'),

@@ -32,9 +32,9 @@
     },
     {
       "id": "formula:calendar_date_step",
-      "fingerprint": "sha256:ed2cc94058b7d7a2",
+      "fingerprint": "sha256:73b52f35cdac2fd9",
       "approved": true,
-      "purpose": "Gives the calendar days between two dates, or the date a whole number of days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date. A duration already known in days is not passed to this calculator at all.",
+      "purpose": "Gives the calendar days between two dates, or the date a whole number of days, working days, weeks, months or years from a start date. The inputs go together in two forms only: start_date with end_date gives the days between them; start_date with a period count AND its period unit gives the end date (working days need weekdays_off). A duration already known in days is passed only for its end date.",
       "not_to_be_confused_with": [],
       "stage": 50,
       "when_not": "When the days a task has between its programme start and finish are wanted, elapsed_days is not the count: both dates are worked, so it is days_counting_both_dates, and with weekdays_off, the weekly days off of the project's working week, working_days. Whether work fits its dates is judged on these.",
@@ -398,6 +398,58 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "base.craft.which_document_and_which_contract_governs",
+      "kind": "note",
+      "text": "Which document and which contract governs. When two project documents differ on the same thing, give both, then look in the contract documents for their stated order of precedence and say which one governs, citing that clause. If they state no order, say so and do not choose; a standard form's usual order is general knowledge and is given only as that. A statement about the item itself comes before a general note that applies unless noted otherwise. A project may hold more than one contract, or earlier editions of one: name the contract a figure comes from by the number and title its own document prints, and take the other figures the answer needs from the same contract. When the question does not say which contract and more than one gives the figure, give each with its contract named and ask which is meant. A blank form or a template is not the project's contract.",
+      "source": "what the platform offers through its own document checks, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.more_than_one_case",
+      "kind": "note",
+      "text": "More than one case. When the documents, the knowledge or a calculator give different answers for different elements, places or stages and the question does not say which is meant, do not pick one: list each case found with its figure and source, then ask in one short question which is meant. Do not ask when the question names the case or wants all of them, or when every case gives the same answer.",
+      "source": "what the platform offers through its own document checks, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.translating_a_document",
+      "kind": "note",
+      "text": "Translating a document. Read the document in full, part by part, and translate only what was read, keeping clause numbers, figures and units as printed. Say which parts were not read, and that the original text governs.",
+      "source": "what the platform offers through its own document tools, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "base.craft.a_real_outcome_the_user_gives",
+      "kind": "note",
+      "text": "A real outcome the user gives. When the user says what a figure given earlier really turned out to be and wants it kept, save it with tool:write_memory as told by the user, with what it was for. Before the same kind of figure is worked again, read that note and show the real outcome beside the new figure, as told by the user.",
+      "source": "what the platform offers through its own project notes, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ],
   "rag": [
@@ -457,10 +509,10 @@
     },
     {
       "id": "tool:list_memory",
-      "fingerprint": "sha256:ea86eea6d8436760",
+      "fingerprint": "sha256:77dfc8755a91062e",
       "stage": 100,
       "approved": true,
-      "purpose": "Lists the names of the working notes kept for this project, with each note's size and the date it was written. The notes hold how to work in the project and what the user told the agent to remember; they belong to this project only, and a note is not verified until the owner keeps it.",
+      "purpose": "Lists the names of the working notes kept for this project, with each note's size and the date it was written. The notes hold how to work in the project, the standing terms its documents set, each with its document and page, and what the user told the agent to remember; they belong to this project only, and a note is not verified until the owner keeps it.",
       "not_to_be_confused_with": [
         {
           "id": "tool:read_memory",
@@ -487,7 +539,7 @@
     },
     {
       "id": "tool:read_memory",
-      "fingerprint": "sha256:386b9dc692b560d7",
+      "fingerprint": "sha256:eb21c3f827778ac3",
       "stage": 100,
       "approved": true,
       "purpose": "Returns the working note named name for this project, with the date it was written. A note is not verified until the owner keeps it: an answer that uses one says it comes from the notes and whether it is verified, and a figure the user told is shown as told by the user. Calculated figures come from the tools at answer time, never from a note.",
@@ -542,7 +594,7 @@
     },
     {
       "id": "tool:set_project_calendar",
-      "fingerprint": "sha256:05e06c182fb0fda8",
+      "fingerprint": "sha256:fcae7238881923fa",
       "stage": 100,
       "approved": true,
       "purpose": "Saves the open project's working calendar: the weekdays worked and the holidays, which its schedules are then dated on. For when the user states the project's working week or its holidays. The two lists replace the saved ones whole, so both are sent: the user's value where they change it, the saved value (in the project profile) where they do not. Only the project's owner or an admin may save.",
@@ -595,7 +647,7 @@
     },
     {
       "id": "tool:write_memory",
-      "fingerprint": "sha256:e94b571f650ac43b",
+      "fingerprint": "sha256:c85d1d18540c7859",
       "stage": 100,
       "approved": true,
       "purpose": "Writes the whole working note named name for this project, as JSON text (an object or an array), replacing any note of that name; to add to a note, read it first. A note of what the user told carries told_by_user true and holds only what the user wrote: a figure the user did not write is refused. Notes belong to this project only.",
@@ -608,7 +660,7 @@
     },
     {
       "id": "workflow:esg_sustainability_report",
-      "fingerprint": "sha256:5f4a7ac54da65850",
+      "fingerprint": "sha256:b12665fd10421359",
       "stage": 100,
       "approved": true,
       "purpose": "Produces an ESG report covering environment, social and governance indicators for a reporting period, run through run_workflow. For when the user asks for an ESG or sustainability report across carbon, waste, water, safety, workforce and governance. Needs the project's ESG data for the period (carbon, waste, water, safety records, manpower). Inputs (run_workflow params): ESG data (project_data), Reporting period (period), Bill of quantities (boq), Safety records (safety_records), Manpower records (manpower).",

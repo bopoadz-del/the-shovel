@@ -58,6 +58,7 @@ _FAMILIES: Dict[str, Dict[str, Any]] = {
     "force": {
         "n": 1.0, "kn": 1e3, "mn": 1e6, "kgf": 9.80665, "tf": 9806.65,
         "lbf": 4.4482216152605, "kip": 4448.2216152605, "kips": 4448.2216152605,
+        "millinewton": 1e-3,
     },
     # Pressure and stress, in kPa. Construction asks for these constantly --
     # concrete grades in MPa and psi, bearing capacity in kg/cm2, a
@@ -72,10 +73,12 @@ _FAMILIES: Dict[str, Dict[str, Any]] = {
         "psi": 6.894757293168361, "lb/in2": 6.894757293168361,
         "psf": 0.04788025898033584, "lb/ft2": 0.04788025898033584,
         "ksi": 6894.757293168361, "kip/in2": 6894.757293168361,
+        "millipascal": 1e-6,
     },
     "mass": {
         "kg": 1.0, "g": 1e-3, "t": 1e3, "tonne": 1e3, "tonnes": 1e3,
         "lb": 0.45359237, "lbs": 0.45359237,
+        "mg": 1e-6, "milligram": 1e-6, "megagram": 1e3,
     },
     "time": {
         "h": 1.0, "hr": 1.0, "hrs": 1.0, "hour": 1.0, "hours": 1.0,
@@ -140,13 +143,20 @@ _OPAQUE = "currency"
 _CURRENCY_CODE_RE = re.compile(r"^[A-Z]{3}$")
 
 
+# The unit symbols whose capitals carry the size: a small m is a thousandth, a
+# capital M a million. Every other spelling ("mpa", "MPA", "Mpa") is read as before.
+_CASED = {"mN": "millinewton", "mPa": "millipascal", "Mg": "megagram"}
+_CASED_RE = re.compile(r"(?<![A-Za-z])(" + "|".join(_CASED) + r")(?![A-Za-z])")
+
+
 def unit_key(token: Any) -> str:
-    """The lookup form of a unit as written: case, spaces, hyphens, dots and
-    superscripts do not distinguish units."""
+    """The lookup form of a unit as written: spaces, hyphens, dots and
+    superscripts do not distinguish units, nor does case, except where it
+    tells a thousandth from a million (``_CASED``)."""
     s = str(token or "").strip()
     s = s.replace("²", "2").replace("³", "3").replace("⁴", "4").replace("^", "")
     s = s.replace("°", "deg").replace("·", "").replace("µ", "u").replace("μ", "u")
-    s = s.lower()
+    s = _CASED_RE.sub(lambda m: _CASED[m.group(1)], s).lower()
     return re.sub(r"[\s_\-.]", "", s)
 
 
@@ -295,6 +305,13 @@ def _uncancelled_needs(
             tuple(n for n in dst_needs if n not in common))
 
 
+def _currencies_named(token: Any) -> List[str]:
+    """The currency codes a unit names, in order ("SAR/m3" -> ["SAR"]). The
+    plain word "currency" names none."""
+    parts = [p.strip() for p in normalise_rate(token).split("/")]
+    return [p.upper() for p in parts if unit_key(p) not in _INDEX and _CURRENCY_CODE_RE.match(p.upper())]
+
+
 def convert_units(value: Any, from_unit: Any, to_unit: Any,
                   **context: Any) -> Dict[str, Any]:
     """``value`` in ``from_unit`` expressed in ``to_unit``.
@@ -309,6 +326,14 @@ def convert_units(value: Any, from_unit: Any, to_unit: Any,
     if src is None or dst is None:
         unknown = from_unit if src is None else to_unit
         return {"error": f"Unknown unit {unknown!r}.", "unknown_unit": str(unknown)}
+    if src.dimension == dst.dimension and _OPAQUE in src.dimension.split("/"):
+        # Every currency sits in the table at one scale, so changing one into
+        # another would only relabel the amount.
+        given, wanted = _currencies_named(from_unit), _currencies_named(to_unit)
+        if given and wanted and given != wanted:
+            return {"error": (f"{', '.join(given)} and {', '.join(wanted)} are different currencies and no exchange "
+                              "rate is given. Multiply the amount by the exchange rate the user or a document states."),
+                    "different_currencies": [given[0], wanted[0]]}
     number = float(value)
     route = src.dimension
     crew: Tuple[str, ...] = ()
@@ -429,6 +454,8 @@ def pe_unit_convert(value: float, from_unit: str, to_unit: str,
                         hours_per_day=hours_per_day, days_per_week=days_per_week)
     if "needs_input" in out:
         return out
+    if "different_currencies" in out:
+        return {"error": out["error"]}
     if "error" in out:
         supported = sorted(_FAMILIES) + ["temperature"]
         failed = {"error": (f"Unsupported conversion {from_unit!r} → {to_unit!r}: {out['error']} "

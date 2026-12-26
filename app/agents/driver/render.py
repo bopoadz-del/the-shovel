@@ -17,7 +17,7 @@ import re
 import string
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from app.lib.source_labels import CALCULATOR_SUFFIX, input_phrase
+from app.lib.source_labels import CALCULATOR_SUFFIX, choice_words, input_phrase
 
 _LOG = logging.getLogger(__name__)
 #: The words a tool result's own ``status`` takes.
@@ -370,6 +370,11 @@ def assumed_defaults(calculation: str, rows: Any) -> List[Dict[str, Any]]:
         if isinstance(row.get("value"), bool) or _states_nothing(row.get("value")):
             continue
         shown = _value(row.get("value"))
+        one_of = declared[str(row.get("parameter"))]
+        if shown is not None and one_of.choices:
+            # What the value stands for, and what else the input can be.
+            shown, others = choice_words(one_of, row.get("value"))
+            shown += f"; it can also be {others}" if others else ""
         if shown is not None:
             label = row.get("label") or input_phrase(str(row.get("parameter") or ""), "").strip()
             out.append({**row, "label": label, "shown": shown})
@@ -381,10 +386,21 @@ def assumed_words(rows: Any) -> str:
     return "; ".join(f"{r['label']} {r['shown']}" for r in rows or [] if isinstance(r, dict) and r.get("shown"))
 
 
-def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+def defaults_taken(envelope: Dict[str, Any]) -> List[Tuple[str, str, Any]]:
+    """The defaults this run says it took, as (calculation, input, value): how
+    every place that tells the user an assumption knows it was told."""
+    calculation = str(envelope.get("calculation") or "")
+    return [(calculation, str(row["parameter"]), row.get("value"))
+            for row in assumed_defaults(calculation, _default_rows(envelope))]
+
+
+def _default_rows(envelope: Dict[str, Any]) -> Any:
     result = envelope.get("result") if isinstance(envelope.get("result"), dict) else {}
-    rows = result.get("defaults_used") or envelope.get("defaults_used") or []
-    words = assumed_words(assumed_defaults(str(envelope.get("calculation") or ""), rows))
+    return result.get("defaults_used") or envelope.get("defaults_used") or []
+
+
+def _defaults_line(envelope: Dict[str, Any]) -> Optional[str]:
+    words = assumed_words(assumed_defaults(str(envelope.get("calculation") or ""), _default_rows(envelope)))
     return ("Assumed, not given: " + words + ".") if words else None
 
 

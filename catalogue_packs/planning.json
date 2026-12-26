@@ -48,7 +48,7 @@
     },
     {
       "id": "formula:crew_sizing",
-      "fingerprint": "sha256:9fdfef2b647276e1",
+      "fingerprint": "sha256:dd57d79eed72f194",
       "approved": true,
       "purpose": "Crews needed to put a quantity in place within a stated duration at a rate per crew-day, rounded up to whole crews, with crew-days, man-hours (crew-days times persons per crew times hours per day) and the duration the fielded crews give. Man-hours need the hours per day and the persons per crew: without them the crews and crew-days are given and man-hours are reported not computed, never 0.",
       "not_to_be_confused_with": [
@@ -259,7 +259,7 @@
     },
     {
       "id": "formula:productivity_manpower_duration",
-      "fingerprint": "sha256:32e775affce31919",
+      "fingerprint": "sha256:b6a0357373c2da0d",
       "approved": true,
       "purpose": "Links quantity, productivity, manpower, man-hours and duration: works out every output whose paired inputs are given and refuses when no pair is given; it never supplies a rate itself.",
       "not_to_be_confused_with": [
@@ -918,7 +918,7 @@
     },
     {
       "id": "crew_plan_to_productivity",
-      "fingerprint": "sha256:c381d1b1eb9fe48c",
+      "fingerprint": "sha256:323859c92b7e7330",
       "approved": true,
       "purpose": "The productivity per man-hour a crew plan implies: size the crews, then divide the quantity by the plan's man-hours.",
       "when_not": "When the productivity is measured on site: use the measured figure. Every input of the crew plan (rate, hours, crew size, duration) is the caller's; none is assumed.",
@@ -972,7 +972,7 @@
     },
     {
       "id": "programme_to_crew_productivity",
-      "fingerprint": "sha256:318f64b40f3cd41b",
+      "fingerprint": "sha256:fbf303f6c45fc610",
       "approved": true,
       "purpose": "The crew plan a programme window implies: run the plumbing programme for the stated floors with the given stage rates and fixed days to get its window in working days, size the crews to deliver the stated quantity inside that window at the given crew-day rate, then read the productivity per man-hour that crew plan implies.",
       "when_not": "When the programme window is already known: size the crews with crew_sizing directly. The stage rates, fixed days, crew rate, hours and crew size are the caller's; none is assumed.",
@@ -1331,15 +1331,28 @@
       "stage": 50,
       "approved": true,
       "verified_by": "run"
+    },
+    {
+      "id": "planning.craft.building_a_programme_from_the_scope",
+      "kind": "note",
+      "text": "Building a programme from the scope. Read the scope from the bill, the brief or the user and write the activities yourself as rows, grouped by the work breakdown, each linked to what must finish before it. Take each duration from the project's programme, or work it from the measured quantity, the production rate, the crew and the working day, each with its source; what no source gives is stated as an assumption with its reason, for the user to change. Send the rows to workflow:generate_wbs for the critical path and the workbook, and name any row it could not build.",
+      "source": "what the platform offers through its own schedule workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ],
   "rag": [
     {
       "id": "tool:generate_wbs",
-      "fingerprint": "sha256:9a911f11e8bd4173",
+      "fingerprint": "sha256:e61312b3df8a0ded",
       "stage": 100,
       "approved": true,
-      "purpose": "Generates a CPM-ready work breakdown structure from a project brief through the construction container: deterministic and template-based by project type, the activity count scaled toward target_count (default 200), each activity carrying CPM early and late dates, total float and a critical flag. Durations are rule-of-thumb working-day defaults; duration overrides the user states are applied before CPM. Given scope rows instead, it schedules those rows, added to the staged rows or started new. Calendar dates come only on the project's declared working week (work_weekdays and holidays, on the call or the project profile); with a start date and no week the activities stay in working days and the answer asks for the week. It returns the counts, summary and a sample of 15 activities, and refuses a Contract Data lookup (time for completion, milestones), which is answered from the contract.",
+      "purpose": "Schedules the activities it is given as rows: it works each duration from the figures in the row, runs the critical path over the links and keeps the programme in the chat for later changes and export. A brief can be given instead. It uses no template, and a row it cannot build comes back by its id with the reason. Calendar dates come only on the project's declared working week (work_weekdays and holidays, on the call or the project profile); with a start date and no week the activities stay in working days and the answer asks for the week. It returns the counts, the summary and a sample of the activities.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:generate_wbs",
@@ -1349,7 +1362,7 @@
     },
     {
       "id": "tool:look_ahead",
-      "fingerprint": "sha256:93cba34b4b5257b3",
+      "fingerprint": "sha256:eec0468d13b8d6d9",
       "stage": 100,
       "approved": true,
       "purpose": "Lists, from activities listed in the call (rows read first from whichever document holds the programme, for a .xer by programme_file_read) or from a Primavera programme file (.xer) passed as a file, not as a document id, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
@@ -1375,17 +1388,17 @@
     },
     {
       "id": "workflow:daily_site_report",
-      "fingerprint": "sha256:6758a5946e0a6fe8",
+      "fingerprint": "sha256:ea0692a43b78bc52",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a daily site report of the day's work, manpower, observations and photos, run through run_workflow. For when the user asks to write up a day on site from notes, voice recordings or photos. Needs the day's notes, voice recordings or site photos. Inputs (run_workflow params): Voice notes (voice_files), Site photos (photos), Report date (date), Site location (location), Supervisor (supervisor)."
     },
     {
       "id": "workflow:generate_wbs",
-      "fingerprint": "sha256:d94fd7c2b6677ce0",
+      "fingerprint": "sha256:8e8d6f94acaab39a",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project described in a brief. Needs a project brief; BOQ items refine it. Inputs (run_workflow params): Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
+      "purpose": "Produces a work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable, run through run_workflow. For when the user asks for a WBS, baseline programme or schedule for a project, or to change a figure in one built in this chat. Needs the activities as rows, each with its duration or the figures it is worked from; or bill items; or a project brief. Inputs (run_workflow params): Activities (rows), Changes (changes), New durations by activity name, not for rows (duration_overrides), Project type (project_type), Start date (start_date), BOQ items (boq_items), Currency (currency).",
       "not_to_be_confused_with": [
         {
           "id": "tool:generate_wbs",
@@ -1395,7 +1408,7 @@
     },
     {
       "id": "workflow:look_ahead",
-      "fingerprint": "sha256:07a81a6bb29a939e",
+      "fingerprint": "sha256:f1995f554fd6deb1",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs the activities passed as rows read from the programme, whichever document holds it (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file; a document id given as the programme file is not opened (each with its name, start and finish dates), and the data date. Inputs (run_workflow params): Programme file (schedule_file), Activities (activities), Window (weeks) (weeks), Data date (data_date).",

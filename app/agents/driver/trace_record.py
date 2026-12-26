@@ -113,6 +113,32 @@ def with_calls(rounds: List[Dict[str, Any]], kept: List[Dict[str, Any]]) -> List
     return out
 
 
+def without_private(rounds: List[Dict[str, Any]], target_calls: List[Dict[str, Any]],
+                    messages: List[Dict[str, Any]], private_tools: Iterable[str],
+                    private_messages: Iterable[str]) -> tuple:
+    """Copies of the turn's ``rounds``, ``target_calls`` and ``messages`` with
+    nothing of a private tool's in them but that it ran: its arguments are
+    emptied and its result is replaced by its length, in the masked rounds, in
+    the model's own calls and in the messages. A message whose text is one of
+    ``private_messages`` (what the platform told the model about the user's
+    own things) is left out. What the answer itself says is not touched."""
+    private, hidden = set(private_tools), set(private_messages)
+    rounds = copy.deepcopy(list(rounds or []))
+    for rnd in rounds:
+        for call in rnd.get("calls") or []:
+            if call.get("tool") in private:
+                call.update(args={}, result="", result_chars=len(str(call.get("result") or "")), private=True)
+    calls = [{"tool": c.get("tool"), "args": {}, "private": True} if c.get("tool") in private
+             else copy.deepcopy(c) for c in target_calls or []]
+    kept = []
+    for msg in messages or []:
+        if str(msg.get("role") or "") == "tool" and msg.get("name") in private:
+            kept.append({**msg, "content": ""})
+        elif str(msg.get("content") or "") not in hidden:
+            kept.append(msg)
+    return rounds, calls, kept
+
+
 def looked_up(rounds: List[Dict[str, Any]]) -> List[str]:
     """The entry ids lookups returned to the model, once each, in order."""
     return list(dict.fromkeys(str(i) for rnd in rounds or [] for call in rnd.get("calls") or []
@@ -129,12 +155,24 @@ def build(*, turn: str, question: str, rounds: List[Dict[str, Any]], final_answe
           sheet: Optional[Dict[str, Any]] = None,
           system: str = "", tools_offered: Optional[List[Dict[str, Any]]] = None,
           messages: Optional[List[Dict[str, Any]]] = None,
-          target_calls: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+          target_calls: Optional[List[Dict[str, Any]]] = None,
+          private_tools: Iterable[str] = (),
+          private_messages: Iterable[str] = ()) -> Dict[str, Any]:
     """The record of one answered turn. Raises ``ValueError`` on an unknown
     ending or question set -- a record whose set is unknown could leak a
     held-back question. ``system``, ``tools_offered``, ``messages`` and
     ``target_calls`` are the full turn kept beside the masked ``rounds``
-    (see ``full_turn``)."""
+    (see ``full_turn``). ``private_tools`` are the tools of the turn whose
+    arguments and results are the user's own, and ``private_messages`` the
+    texts the platform told the model about the user's own things: neither is
+    kept (``without_private``), and the record is marked ``private``, so it
+    never becomes a training row."""
+    private_tools, private_messages = sorted(set(private_tools)), [m for m in private_messages if m]
+    is_private = bool(private_messages) or any(
+        call.get("tool") in private_tools for call in target_calls or [])
+    if is_private:
+        rounds, target_calls, messages = without_private(
+            rounds, target_calls or [], messages or [], private_tools, private_messages)
     if ended not in ENDINGS:
         raise ValueError(f"ended must be one of {ENDINGS}, not {ended!r}")
     if question_set not in QUESTION_SETS + (UNSET,):
@@ -153,6 +191,9 @@ def build(*, turn: str, question: str, rounds: List[Dict[str, Any]], final_answe
         "figures_from_tools": figures_from_tools(figures or []),
         "rounds_used": len(rounds), "seconds": round(float(seconds), 3), "ended": ended,
         "verified": None, "path_right": None,
+        # The turn used the user's own things (an earlier chat): what they
+        # held is not in this record, and the record is never a training row.
+        **({"private": True} if is_private else {}),
         "full": full_turn(system=system, tools=tools_offered or [], messages=messages or [],
                           target_calls=target_calls or [], final_answer=final_answer),
     }
@@ -188,6 +229,8 @@ def gate_failures(record: Dict[str, Any]) -> List[str]:
         fails.append("figures_from_tools")
     if record.get("question_set") not in ("teaching", "frozen"):
         fails.append("question_set")
+    if record.get("private"):
+        fails.append("private")
     return fails
 
 

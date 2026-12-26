@@ -266,14 +266,12 @@ def test_agent_chat_answers_and_keeps_another_sessions_file_out(client, recordin
     assert words["x"] not in seen, seen
 
 
-@pytest.mark.parametrize("switched_on", [True, False])
-def test_agent_chat_stream_honours_the_users_driver_switch(client, monkeypatch, switched_on):
+@pytest.mark.parametrize("asked, driven", [({}, True), ({"X-Fork-Driver": "off"}, False)])
+def test_agent_chat_stream_takes_the_driver_unless_the_request_says_off(client, monkeypatch, asked, driven):
     from app.agents import driver
-    from app.core import users
 
-    headers, _uid = _register(client, f"drv-{int(switched_on)}")
+    headers, _uid = _register(client, f"drv-{int(driven)}")
     monkeypatch.setenv("DRIVER_MODE", "request")
-    monkeypatch.setattr(users, "driver_mode_for", lambda _uid: switched_on)
     seen: list[bool] = []
 
     async def fake_stream(self, *a, **kw):
@@ -283,10 +281,10 @@ def test_agent_chat_stream_honours_the_users_driver_switch(client, monkeypatch, 
 
     monkeypatch.setattr(Agent, "chat_stream", fake_stream)
     path = app.url_path_for(agents_router.agent_chat_stream.__name__, name="project-assistant")
-    with client.stream("POST", path, json={"message": "Hello."}, headers=headers) as res:
+    with client.stream("POST", path, json={"message": "Hello."}, headers={**headers, **asked}) as res:
         assert res.status_code == 200
         list(res.iter_lines())
-    assert seen == [switched_on], seen
+    assert seen == [driven], seen
 
 
 # ── knowledge_seed.seed_knowledge ───────────────────────────────────────────

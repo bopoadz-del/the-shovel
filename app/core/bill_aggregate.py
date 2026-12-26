@@ -686,6 +686,35 @@ def _row_cells(row: SheetRow) -> tuple[str, ...]:
     return (row.ref, row.description, row.unit, row.quantity, row.rate, row.amount)
 
 
+#: The headings a text search names, and the sections listed under each.
+HEADINGS_NAMED, SECTIONS_NAMED = 10, 12
+
+#: The share of a reply the headings named may take, as serialised: the rows
+#: that match are what was asked for, so the headings never push them out.
+HEADINGS_ROOM = (row_ids.PAGE_CHARS - row_ids.RESERVE_CHARS) // 4
+
+
+def _headed_by(secs: Sequence[Section], needle: str, section: int | None) -> dict[str, Any]:
+    """The headings that print ``needle`` and the sections under each. A bill
+    often prints the item in the heading and only its depth or size in the
+    row, so rows alone would read as "the bill does not have it". Facts only:
+    no row is chosen by them; empty when no heading prints the text. As many
+    are named as :data:`HEADINGS_ROOM` holds; ``headings_total`` counts all."""
+    held: dict[str, list[int]] = {}
+    for s, sec in enumerate(secs, start=1):
+        if section is None or s == section:
+            for level in dict.fromkeys(str(h) for h in sec.path):
+                if needle in level.casefold():
+                    held.setdefault(level, []).append(s)
+    if not held:
+        return {}
+    named = [{"heading": _echoed(level), "sections": found[:SECTIONS_NAMED], "sections_total": len(found)}
+             for level, found in list(held.items())[:HEADINGS_NAMED]]
+    while len(named) > 1 and 3 * len(json.dumps(named, default=str)) > HEADINGS_ROOM:
+        named.pop()
+    return {"headings_total": len(held), "headings_with_the_text": named}
+
+
 def find_rows(
     items: Sequence[SheetRow],
     text: str,
@@ -700,7 +729,9 @@ def find_rows(
     :func:`read_section` prints, so the ids go straight to
     :func:`aggregate_ids`. Nothing but containment decides a match: no word
     list, no likeness score. No match is a success with ``matches_total: 0``
-    -- that the bill holds no such row is an answer, not an error."""
+    -- that the bill holds no such row is an answer, not an error. The rows
+    are matched on their own cells; the headings that print the text are named
+    beside them (:func:`_headed_by`)."""
     needle = str(text or "").strip().casefold()
     if not needle:
         return {"status": "error", "error": "text must be words the bill itself prints"}
@@ -717,13 +748,15 @@ def find_rows(
         for n, i in enumerate(sec.rows, start=1)
         if any(needle in str(c).casefold() for c in _row_cells(items[i]) if c)
     ]
-    paged = _row_page(matches, page, [_echoed(text), ROW_COLUMNS], head)
+    headed = _headed_by(secs, needle, section)
+    paged = _row_page(matches, page, [_echoed(text), ROW_COLUMNS, headed], head)
     return {
         "status": "success",
         "bill": fp,
         "text": _echoed(str(text).strip()),
         "section": section,
         "matches_total": len(matches),
+        **headed,
         "columns": ROW_COLUMNS,
         **paged,
         "next": _next_page(paged["page"], paged["pages"], section, "text"),
@@ -949,14 +982,22 @@ def derived_bill_documents(project_id: str, document_id: str | None = None) -> l
     return out
 
 
-def _no_derived_reply(doc: dict[str, Any] | None = None) -> dict[str, Any]:
+#: How many readable bills a refusal names; ``bills_total`` counts them all.
+_BILLS_NAMED = 10
+
+
+def _no_derived_reply(doc: dict[str, Any] | None = None,
+                      readable: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The reply when there is no derived bill row copy to read. It states only
     what the code knows -- that this project, or this named document, has no
     derived bill row copy, and the document's stored type -- and names the tool
     that still reads the document whole (``fetch_document``). It does not call a
     document a bill, or promise a copy: a document the derivation would not take
     (not a bill by its own content) never gets one, so saying "not built yet"
-    of it would be false."""
+    of it would be false. ``readable`` are the bill row copies the same project
+    does hold: they are named by id, so a printed bill whose copy carries no
+    link back to it is a step to the copy and not a dead end; which of them
+    is the document asked for is the caller's to judge."""
     reply: dict[str, Any] = {"status": "error", "reason": NO_DERIVED_SHEET}
     if doc is None:
         reply["message"] = ("No document in this project has a derived bill row copy. "
@@ -970,6 +1011,12 @@ def _no_derived_reply(doc: dict[str, Any] | None = None) -> dict[str, Any]:
     reply["message"] = (f"This document ({name}) has no derived bill row copy"
                         + (f"; it is stored as a {doc_type}" if doc_type else "")
                         + ". Read it whole with fetch_document.")
+    if readable:
+        reply["bills"] = [{"document_id": d.get("id"), "filename": d.get("original_name")}
+                          for d in readable[:_BILLS_NAMED]]
+        reply["bills_total"] = len(readable)
+        reply["message"] += (" The bill row copies this project holds are listed in bills; "
+                             "they are read here by their own document_id.")
     return reply
 
 
@@ -991,7 +1038,7 @@ def _bills_in_scope(
     doc, owner, layer = document_ref.locate(project_id, document_id)
     if doc is not None:
         docs = derived_bill_documents(owner, doc.get("id"))
-        reply = None if docs else _no_derived_reply(doc)
+        reply = None if docs else _no_derived_reply(doc, derived_bill_documents(owner))
         return docs, reply, owner, layer
     # A value that resolves to nothing is still tried as it is, in each place
     # in turn: a derived copy may name a source that has no row of its own.

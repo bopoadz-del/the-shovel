@@ -127,9 +127,7 @@ def sweep_differences(
         if not shared:
             continue
         for s in stated:
-            differing = _competing_figure_sentences(
-                text, s.number, s.unit, frozenset(),
-            )
+            differing = _competing_figure_sentences(text, s.number, s.unit)
             if not differing:
                 continue
             hits.append(SweepHit(

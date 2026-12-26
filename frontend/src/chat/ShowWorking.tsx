@@ -4,9 +4,10 @@
  *
  * One renderer for any sheet (workingSheet.js builds the view): the givens
  * with the check code recorded on each, every plan step with its tool, its
- * inputs (value and unit, resolved from the sheet), its result or that it
- * has none, and the inputs still missing. No figure is shown for a step that
- * did not run to a result; no internal id or backend message is shown. */
+ * inputs (value and unit, resolved from the sheet), its result (or each of
+ * its results by name, when it keeps several) or that it has none, and the
+ * inputs still missing. No figure is shown for a step that did not run to a
+ * result; no internal id or backend message is shown. */
 import { endingWords, quantityText, workingView, type SheetInputView } from './workingSheet'
 import './ShowWorking.css'
 
@@ -79,6 +80,14 @@ export default function ShowWorking({ sheet, ended }: Props) {
                 {s.result && (
                   <div data-testid="sw-result">
                     Result: {quantity(s.result.value, s.result.unit)} <span className="show-working__chip">calculator</span>
+                  </div>
+                )}
+                {s.results.length > 0 && (
+                  <div data-testid="sw-results">
+                    Results: <span className="show-working__chip">calculator</span>
+                    <ul className="show-working__inputs">
+                      {s.results.map((r) => <li key={r.name}>{r.name}: {quantity(r.value, r.unit)}</li>)}
+                    </ul>
                   </div>
                 )}
                 {s.needs.length > 0 && <div data-testid="sw-needs">Waiting for: {s.needs.join(', ')}</div>}

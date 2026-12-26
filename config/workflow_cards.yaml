@@ -36,16 +36,21 @@ carbon_footprint_calculator:
     quantities: Material quantities
 
 cash_flow_forecast:
-  produces: A month-by-month cash flow forecast (S-curve) for a contract
+  produces: A month-by-month cash flow (S-curve) of a contract value, with the retention, the advance and its recovery where their terms are given
   use_when: The user asks how a contract's value will be spent or paid over time
-  needs: The contract value; a duration, programme or BOQ shapes the curve
+  needs: The contract value, and how it falls month by month (the monthly values, the progress at each month end, or the programme's activities with their dates); a contract value and a number of months alone are refused
   inputs:
     contract_value: Contract value
-    duration_months: Duration (months)
-    project_start_date: Start date
-    payment_terms: Payment terms
+    monthly_values: Monthly values, a list with one amount for each month
+    cumulative_progress_percent: Progress at each month end, a list of cumulative percentages
+    activities: "Activities, a list of rows: name, start (YYYY-MM-DD), finish (YYYY-MM-DD) and, where known, value"
     schedule_file: Programme file
-    boq: Bill of quantities
+    project_start_date: Start date
+    payment_terms: >-
+      Payment terms as the contract gives them: retention, advance_payment and
+      advance_recovery (percent), advance_month (the month it is paid),
+      retention_release ({month number: percent of what is held}). A term left out
+      is not applied and is named
 
 cde_post_rfi:
   produces: An RFI already drafted, posted to the project's common data environment (CDE), which numbers it
@@ -55,9 +60,9 @@ cde_post_rfi:
     cde_project_id: CDE project id
 
 change_order_impact:
-  produces: A cost and schedule impact assessment of one proposed change
+  produces: The cost of one proposed change with the percentages given for it, and its time effect and approvers where given
   use_when: The user asks what a change or variation will do to cost and time, before any order is drafted
-  needs: The change's type or description, and its direct cost if known
+  needs: The change's type or description, and its direct cost if known; the days from the programme and the approvers from the contract
   inputs:
     change_type: Change type
     description: Change description
@@ -66,6 +71,8 @@ change_order_impact:
     overhead_percent: Overhead percent of the contract or the user (12 for 12 percent)
     profit_percent: Profit percent of the contract or the user
     risk_percent: Risk allowance percent of the contract or the user
+    schedule_impact_days: Schedule impact in days, worked from the programme
+    approvals_required: Who approves the change, as the contract names them
 
 claims_builder:
   produces: An extension-of-time or delay claim with a narrative, the delay quantified and the contract entitlement checked
@@ -80,22 +87,19 @@ claims_builder:
     notification_date: Notification date
 
 commissioning_checklist:
-  produces: A commissioning checklist and test plan for building systems and equipment
+  produces: A commissioning checklist, the project's own tests as given, or the usual tests by name for each system type held
   use_when: The user asks for commissioning steps, tests or witness points before handover
-  needs: The system(s) to commission, named from the held test types
+  needs: The project's own tests read from its specification or its inspection and test plan, or the system(s) to commission, named from the held test types
   inputs:
     systems: >-
       System(s) to commission. Held test types: electrical, hvac, fire_protection,
       plumbing, elevators, building_envelope, waterproofing, reservoir, bms. A name
       not in this list is reported back as not held, never mapped to a neighbour.
+      The held list gives test names and standards, no pass limits
+    tests: "The project's own tests, a list of rows: system, test, standard, acceptance_criteria, witness, source"
+    sign_off_parties: Who signs off, as the documents name them
     substantial_completion_date: Target substantial completion date
     equipment_list: Equipment to be commissioned
-  needs: The systems or equipment list, or the specification
-  inputs:
-    systems: Systems
-    equipment_list: Equipment list
-    spec_file: Specification file
-    substantial_completion_date: Substantial completion date
 
 compress_schedule:
   produces: The programme run again with the working days the user takes off named activities, the duration before and after and each activity's float after
@@ -109,22 +113,34 @@ compress_schedule:
     start_date: Start date
 
 daily_site_report:
-  produces: A daily site report of the day's work, manpower, observations and photos
+  produces: A daily site report of the day's work, manpower, observations and photos, printing what is given and naming the sections nobody gave
   use_when: The user asks to write up a day on site from notes, voice recordings or photos
-  needs: The day's notes, voice recordings or site photos
+  needs: The day's facts from the user's notes, or voice recordings (they come back written down word for word, to be read and given to the report) or site photos
   inputs:
-    voice_files: Voice notes
-    photos: Site photos
-    date: Report date
+    date: Report date (YYYY-MM-DD)
+    project_name: Project name
     location: Site location
     supervisor: Supervisor
+    report_number: Report number, as the project's register gives it
+    distribution: Who receives it
+    manpower: Manpower, the number present in total and by trade
+    work_completed: "Work completed, a list of rows: description, location, quantity"
+    issues: Issues and delays, a list
+    equipment: Equipment on site
+    materials_delivered: Materials delivered
+    safety_observations: Safety observations
+    quality_observations: Quality observations
+    next_day_plan: Plan for the next day
+    weather: Weather, where the user gives it
+    voice_files: Voice notes
+    photos: Site photos
 
 esg_sustainability_report:
-  produces: An ESG report covering environment, social and governance indicators for a reporting period
+  produces: The sustainability figures of a reporting period (environment, social, governance), with every figure not given named
   use_when: The user asks for an ESG or sustainability report across carbon, waste, water, safety, workforce and governance
-  needs: The project's ESG data for the period (carbon, waste, water, safety records, manpower)
+  needs: The project's ESG data for the period (carbon, waste, water, safety records, manpower); it scores and certifies nothing, a rating comes from the rating scheme's own method
   inputs:
-    project_data: ESG data
+    project_data: ESG data, with esg_targets, esg_benchmarks and esg_ratings where the client or a scheme gives them
     period: Reporting period
     boq: Bill of quantities
     safety_records: Safety records
@@ -152,9 +168,24 @@ forensic_delay_analysis:
 
 generate_wbs:
   produces: A work breakdown structure and cost-loaded baseline schedule for a whole project, as an exportable deliverable
-  use_when: The user asks for a WBS, baseline programme or schedule for a project described in a brief
-  needs: A project brief; BOQ items refine it
+  use_when: The user asks for a WBS, baseline programme or schedule for a project, or to change a figure in one built in this chat
+  needs: The activities as rows, each with its duration or the figures it is worked from; or bill items; or a project brief
   inputs:
+    rows: >-
+      Activities, a list of rows: id, name, wbs (a list of levels), predecessors
+      (a list of {id, type, lag_days, basis}), and either duration_days, or quantity,
+      norm, crew and shift_hours. Each figure is an object with value and basis;
+      basis is {label: where the figure was read} or {assumed: true, reason:
+      why}. norm also takes unit: mh_per_unit, output_per_tradesman_day, or
+      output_per_crew_day with heads (the crew it was measured on)
+    changes: >-
+      Changes to a programme built from rows in this chat, a list: rows (the row
+      ids), figure (the one figure to change: duration_days, quantity, norm, crew
+      or shift_hours), value (the new figure) and label (where it came from)
+    duration_overrides: >-
+      New durations for a programme built from bill items or a brief only, as
+      {words of the activity's name: whole working days}; a programme built from
+      rows takes changes instead
     project_type: Project type
     start_date: Start date
     boq_items: BOQ items
@@ -167,26 +198,46 @@ job_requisition:
   inputs:
     scope: "The works scope, as it is to be written in the document"
     procedure_title: Procedure title
+    requested_by: Requested by
+    required_by: Date the work is required
+    budget: Budget
+    noc: No-objection certificate (NOC) reference
+    noc_expiry: NOC expiry date
+    prequalification: What a contractor must show, from the project's procedure
+    evaluation_criteria: Evaluation criteria and weights, from the project's procedure
 
 look_ahead:
   produces: A three-to-four-week look-ahead of the activities due in the window, with float and critical flags
   use_when: The user asks what work is coming up in the next weeks from the programme
   needs: The programme's activities with their start and finish dates, read from whichever document holds the programme (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file, not as a document id
   inputs:
-    activities: "Activities, a list of rows read from the programme: name, start (YYYY-MM-DD), finish (YYYY-MM-DD)"
+    activities: "Activities, a list of rows read from the programme: name, start (YYYY-MM-DD), finish (YYYY-MM-DD), and where known total_float (days) and critical (true or false); left out, they come back as not known"
     schedule_file: Programme file
     weeks: Window (weeks)
     data_date: Data date
 
 om_manual_generator:
-  produces: An operation and maintenance manual for installed equipment
+  produces: An operation and maintenance manual for installed equipment, item by item, with every part nobody gave named for each item
   use_when: The user asks for an O&M manual or handover documentation for equipment
-  needs: The equipment list (tag, description, system for each item)
+  needs: The equipment list; what each item needs to operate and be maintained comes from the maker's documents
   inputs:
-    equipment_list: Equipment list
-    spec_file: Specification file
+    equipment_list: >-
+      Equipment, a list of rows: tag, description, system_type, manufacturer, model,
+      serial, location, install_date, warranty_years or warranty_expiry,
+      operating_procedures, maintenance_tasks, troubleshooting, spare_parts,
+      supplier_contact, training; each as the maker's document or the record gives
+      it, with its source
+    project_name: Project name
+    document_number: Document number
+    revision: Revision
+    prepared_by: Prepared by
+    approved_by: Approved by
     completion_date: Completion date
     contractor: Contractor
+    emergency_contacts: Emergency contacts
+    test_results: Test results
+    certificates: Certificates
+    spec_file: Specification file
 
 payment_certificate:
   produces: An interim payment certificate with retention, advance recovery and previous certificates deducted
@@ -195,32 +246,45 @@ payment_certificate:
   inputs:
     contract_value: Contract value
     work_done_percent: Work done (%)
-    gross_valuation: Gross valuation
+    gross_valuation: Gross valuation, of this period's work alone or the total to date
     retention_percent: Retention (%)
     advance_percent: Advance payment (%)
     advance_recovery_percent: Advance recovery (%)
-    previous_certified: Previously certified
+    previous_certified: >-
+      Previously certified, taken off the valuation. Give it with a total to date:
+      a contract value with a percentage of work done, or a valuation to date; when
+      neither the documents nor the user give it, ask for it. Leave it out for a
+      valuation of this period's work alone. The user's message is read too: where
+      it gives an earlier amount beside this period's valuation, work the amount
+      due with formula:calculate_interim_payment; where nothing was certified
+      before a valuation to date, with formula:interim_payment_to_date, given the
+      zero
     materials_on_site: Materials on site
+    contractor_name: Contractor, as the user or the contract names it
+    payment_period: Payment period or certificate number, as the user gives it
 
 procurement_list_generator:
-  produces: A prioritised procurement list of the materials to buy, with quantities, values and order dates
+  produces: A procurement list of the materials to buy, the first to be ordered on top, with quantities, prices and order dates where they are given, and the items with no price or lead time named
   use_when: The user asks what to buy or order, and when, from a BOQ or quantities
-  needs: BOQ line items or discrete quantities
+  needs: BOQ line items or discrete quantities; an order date needs each item's lead time and the date it is needed, and takes off its approval, factory test and delivery time where they are given
   inputs:
-    line_items: BOQ line items
+    line_items: "BOQ line items, a list of rows: description, quantity, unit, unit_price, lead_time_weeks (or lead_time_days), approval_days, factory_test_days, delivery_days, required_date, category, supplier"
     quantities: Quantities
-    schedule_start_date: Programme start date
+    schedule_start_date: Date the items are needed, for rows with no date of their own
     budget: Budget
 
 procurement_optimizer:
-  produces: A supplier selection ranked on price, lead time and quality for each material
+  produces: Each material with the suppliers who can supply it, ranked on the scores given, and the latest date to order
   use_when: The user asks which supplier to buy from or how to source materials, given supplier offers
-  needs: The materials required and the suppliers' offers
+  needs: The materials required and the suppliers' offers, each with its lead time in weeks
   inputs:
-    boq: Materials required
-    suppliers: Supplier offers
+    boq: "Materials required, a list of rows: material, quantity, unit, required_date"
+    suppliers: >-
+      Supplier offers, a list of rows: name, lead_time (weeks), capabilities (the
+      materials it supplies), price, and the scores given to it (price_score,
+      delivery_score, quality_score, financial_score, esg_score, support_score)
+    weights: "Weight of each score (price, delivery, quality, financial, sustainability, support); with none given they count equally"
     required_date: Required date
-    constraints: Constraints
 
 resource_histogram:
   produces: A manpower histogram of workers per period, from the activities given or else estimated from a norms-based WBS of a brief
@@ -236,12 +300,18 @@ resource_histogram:
 rfi_generator:
   produces: Requests for information drafted from drawing or specification issues
   use_when: The user asks to write RFIs about unclear, conflicting or missing design information
-  needs: The issues, or a question in the message
+  needs: The issues, or a question in the message; a field nobody gives is printed as not given
   inputs:
-    issues: Issues
+    issues: >-
+      Issues, a list of rows: question, subject, discipline, priority,
+      drawing_reference, response_required_by, and any other fact to print
+    project_name: Project name
     drawing_ref: Drawing reference
     contractor_name: Contractor
     engineer_name: Engineer
+    start_number: First RFI number (a whole number), as the project's register gives the next one
+    date_issued: Date issued
+    response_required_by: Date the answer is needed, from the programme or the contract
 
 rfp_draft:
   produces: A request for proposal or tender invitation to outside bidders for a package of work
@@ -250,13 +320,19 @@ rfp_draft:
   inputs:
     scope: "The works scope, as it is to be written in the document"
     procedure_title: Procedure title
+    prequalification: What bidders must show to qualify, from the project's documents
+    evaluation_method: How offers will be judged, from the project's documents
+    conditions: Conditions of contract
+    key_dates: Key dates
+    submission: What to submit, where and by when
+    references: Documents referred to
 
 risk_register_auto_populate:
-  produces: A risk register with owners, severity and mitigations
+  produces: A risk register, each risk with its category, score, owner, response and status as given
   use_when: The user asks for a risk register from risks found in documents, specifications or the programme
   needs: The risks identified from the documents
   inputs:
-    risks: "Risks, a list of rows: description, severity, likelihood, impact, score, owner, mitigation, each as the document or the user gives it"
+    risks: "Risks, a list of rows: description, category, severity, likelihood, impact, score, owner, mitigation, status, each as the document or the user gives it"
     auto_risks: Risks found in documents (rows of the same shape)
     default_owner: Default risk owner
 
@@ -270,29 +346,31 @@ safety_compliance_audit:
     audit_type: Audit type
 
 submittal_log_generator:
-  produces: A submittal register of the documents and samples the contractor must submit for approval
+  produces: A submittal register, one row for each document, sample or certificate the contractor must submit for approval
   use_when: The user asks for a submittal log or register from the specification or BOQ
-  needs: Specification sections or BOQ items
+  needs: Specification sections or BOQ items, one row for each thing the documents ask to be submitted
   inputs:
-    spec_sections: Specification sections
-    line_items: BOQ items
+    spec_sections: "What the specification asks for, a list of rows: description, submittal_type, ref, clause, due_date, review_days, status"
+    line_items: BOQ items (rows of the same shape)
+    project_name: Project name
     contract_start_date: Contract start date
-    review_days: Engineer review period in days (held default 14 if omitted)
+    review_days: Engineer review period in days, as the contract gives it
 
 tender_bid_analysis:
-  produces: A weighted comparison of tender bids with a recommended bidder
+  produces: The bids side by side, ranked on the weights given, or on price alone where none are given
   use_when: The user asks to compare, evaluate or rank bids received from contractors
-  needs: At least two bids, each naming a contractor_name and, to be scored, a total_price
+  needs: At least two bids, each naming a contractor_name and a total_price; the criteria weights come from the tender documents
   inputs:
     bids: >-
       A list of bids. Each bid is a dict read by these exact field names:
       contractor_name, total_price, duration_days, experience_score,
-      financial_stability, safety_rating, quality_score, innovation_score. A
-      field not given is left unscored; a bid with no price gets no award.
-    weights: Criteria weights
+      financial_stability, safety_rating, quality_score, innovation_score, or
+      scores ({criterion: score}). A bid not scored on every weighted criterion, or
+      with no price, stops anybody being ranked first.
+    weights: "Criteria weights as the tender gives them, {criterion: weight}"
 
 value_engineering:
-  produces: Value-engineering alternatives with savings and their quality and schedule impact
+  produces: Alternatives held for the priced materials, each with its indicative cost and carbon change, and the items with none held
   use_when: The user asks how to reduce the cost of priced work without losing function
   needs: A priced BOQ
   inputs:
@@ -313,22 +391,33 @@ variation_order_manager:
     amount: Variation amount (one priced line)
     contract_value: Contract value
     schedule_impact_days: Schedule impact in days (reported "not given" if omitted)
+    vo_number: The order's number, as the contract or the register gives it (reported "not given" if omitted)
+    required_approvers: Who approves the order, as the contract names them (reported "not given" if omitted)
+    estimated_approval_days: Days for approval, as the contract sets them (reported "not given" if omitted)
 
 warranty_maintenance_schedule:
-  produces: A warranty register and planned maintenance schedule for installed systems
+  produces: A warranty register saying which warranties still run, and the planned maintenance tasks given for each system
   use_when: The user asks when warranties expire or what maintenance falls due after handover
-  needs: The installed systems or equipment
+  needs: The installed systems or equipment, with the handover date; maintenance tasks come from the maker's documents
   inputs:
-    systems: Systems
-    equipment: Equipment
+    systems: "Systems, a list of rows: name, type, supplier, warranty_months or warranty_expiry, warranty_start, maintenance_tasks (rows: task, frequency, next_due, source)"
+    equipment: Equipment (rows of the same shape)
     handover_date: Handover date
     defects_liability_months: Defects liability period (months)
 
 wir_form:
   produces: A work inspection request form for a stated activity and location
   use_when: The user asks to raise an inspection request for completed work to be inspected
-  needs: The activity, location and scope in the message
+  needs: The activity, location and scope; the checks, hold points, notice and signatures come from the project's inspection and test plan
   inputs:
     activity: Activity
     location: Location
+    scope: What is to be inspected
     wir_number: WIR number
+    inspection_date: Inspection date and time
+    checklist: Checks, a list
+    hold_points: Hold points, a list
+    witness_points: Witness points, a list
+    acceptance_criteria: Acceptance criteria
+    notice: Notice period
+    signatories: Who signs, a list

@@ -6,14 +6,17 @@
 // never changes the answer text and it never works a source out again.
 //
 // Who wrote what, and so what the view may claim:
-//   * steps[].result / status / needs -- code (run_step), shown as is;
+//   * steps[].result / results / status / needs -- code (run_step), shown as
+//     is: a step keeps one figure (result) or, when its formula gives several
+//     and the plan named none, each of them by its name (results);
 //     a failed step is shown as not calculated: its `error` is a message to
 //     the model, so it is not put on screen;
 //   * givens -- the model wrote the value; a given's own `source` field is
 //     the model's label, so it is NEVER shown as a source. What is shown is
-//     the given's `checked` mark, which only code writes (sheet.mark_given
-//     with citation_provenance.given_check): who gave that quantity in the
-//     turn. A given with no mark is shown as not checked;
+//     what only code writes (sheet.mark_given): the `origin` its label was
+//     confirmed to be -- the document and page, the user, a step -- else the
+//     `checked` mark, who gave that quantity in the turn. A given with
+//     neither is shown as not checked;
 //   * plan inputs -- references the model wrote; the value shown is resolved
 //     here from the sheet, the same way resolve_inputs does. A literal the
 //     model wrote in the plan is shown as text in each shape the backend
@@ -22,7 +25,8 @@
 //     place in the plan.
 
 const GIVEN_REF = /^g\d+$/
-const STEP_REF = /^s\d+$/
+/** A step, alone or with the name of one of the figures it keeps (s1.<name>). */
+const STEP_REF = /^(s\d+)(?:\.([A-Za-z_]\w*))?$/
 
 /** The step statuses run_step writes; anything else is shown as unknown. */
 export const STEP_STATUSES = ['done', 'failed', 'waiting_input', 'not_run']
@@ -58,18 +62,37 @@ export function readSheet(raw) {
 /** Code's mark on a given (`checked`, written by sheet.mark_given) as words:
  *  who gave the quantity in the turn. '' when code did not mark it. A mark
  *  code wrote without naming who (true, or a kind this view does not know)
- *  is shown as checked, never as a named source. */
+ *  is shown as a checked value, never as a named source. */
 export function checkedWord(checked) {
   if (checked === 'user') return 'your words'
   if (checked === 'calculator') return 'a calculation'
   if (checked === 'passage') return 'a retrieved passage'
-  if (checked === true || (typeof checked === 'string' && checked.trim())) return 'checked'
+  if (checked === 'tool') return 'a platform look-up'
+  if (checked === 'own_working') return 'own working'
+  if (checked === true || (typeof checked === 'string' && checked.trim())) return 'a checked value'
   return ''
 }
 
-/** The source shown for a given: its `checked` mark and nothing else. */
+/** A source code settled (a given's `origin`, a figure's other holder) as
+ *  words: the document and its page by name, else who it was. '' when it was
+ *  not confirmed. An id is never shown. */
+export function originWords(origin) {
+  if (!isObject(origin) || !origin.source) return ''
+  if (origin.source === 'user_input') {
+    return origin.in_words ? 'your words (not written in these digits)' : 'your words'
+  }
+  if (origin.source === 'own_working') return 'own working'
+  if (origin.source === 'assumption') return 'an assumption'
+  if (origin.source === 'calculator') return origin.kind === 'tool' ? 'a platform look-up' : 'a calculation'
+  const page = Number.isInteger(origin.page) ? `p. ${origin.page}` : ''
+  return [String(origin.doc_name ?? '').trim() || 'a retrieved passage', page].filter(Boolean).join(', ')
+}
+
+/** The source shown for a given: its confirmed origin, else its `checked`
+ *  mark; never the label the model wrote. */
 export function givenSource(given) {
-  return isObject(given) ? checkedWord(given.checked) : ''
+  if (!isObject(given)) return ''
+  return originWords(given.origin) || checkedWord(given.checked)
 }
 
 /** A catalogue entry as words: "formula:pile_volume" -> "pile volume". */
@@ -95,6 +118,13 @@ function heldUnit(held) {
   return String(held.unit_shown ?? held.unit ?? '')
 }
 
+/** The figures a done step keeps: its one result, or each of several; none
+ *  for a step in any other state. */
+function keptFigures(step) {
+  if (!step || step.status !== 'done') return []
+  return Array.isArray(step.results) ? list(step.results) : list([step.result])
+}
+
 /** A given as named on screen: what the model said it is. */
 function givenLabel(g) {
   return words(g.what) || 'a given'
@@ -109,13 +139,14 @@ function inputView(sheet, name, ref) {
       ? { name: label, from: givenLabel(g), value: g.value, unit: heldUnit(g) }
       : { name: label, from: '', missing: true }
   }
-  if (typeof ref === 'string' && STEP_REF.test(ref)) {
-    const s = stepOf(sheet, ref)
-    const from = stepLabel(sheet, ref)
-    if (s && s.status === 'done' && isObject(s.result)) {
-      return { name: label, from, value: s.result.value, unit: heldUnit(s.result) }
-    }
-    return { name: label, from, missing: true }
+  const step = typeof ref === 'string' ? STEP_REF.exec(ref) : null
+  if (step) {
+    const [, id, wanted] = step
+    const from = stepLabel(sheet, id)
+    const kept = keptFigures(stepOf(sheet, id)).filter((r) => !wanted || r.name === wanted)
+    // Several figures and none named: which one is not known, so none is shown.
+    if (kept.length !== 1) return { name: label, from, missing: true }
+    return { name: label, from, value: kept[0].value, unit: heldUnit(kept[0]) }
   }
   return { name: label, from: '', ...literalQuantity(ref) }
 }
@@ -175,6 +206,7 @@ export function workingView(rawSheet) {
     const rec = stepOf(sheet, p.id)
     const raw = rec ? String(rec.status ?? '') : 'not_run'
     const status = STEP_STATUSES.includes(raw) ? raw : 'unknown'
+    const kept = keptFigures(rec).map((r) => ({ ...r, unit: heldUnit(r) }))
     const inputs = Object.entries(isObject(p.inputs) ? p.inputs : {}).map(([n, r]) => inputView(sheet, n, r))
     return {
       key: `${i}:${String(p.id ?? '')}`,
@@ -182,7 +214,8 @@ export function workingView(rawSheet) {
       tool: entryWords(p.entry),
       status,
       inputs,
-      result: status === 'done' && rec && isObject(rec.result) ? { ...rec.result, unit: heldUnit(rec.result) } : null,
+      result: kept.length === 1 ? kept[0] : null,
+      results: kept.length > 1 ? kept.map((r) => ({ name: words(r.name), value: r.value, unit: r.unit })) : [],
       needs: status === 'waiting_input' && rec && Array.isArray(rec.needs) ? rec.needs.map(words) : [],
     }
   })

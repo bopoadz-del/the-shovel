@@ -4,6 +4,7 @@ Moved unchanged by scripts/move_formulas.py (F-DRIVER Phase A).
 """
 from __future__ import annotations
 import math
+from decimal import Decimal
 from typing import Optional
 
 from app.lib.formula_registry import Param, formula
@@ -100,6 +101,78 @@ def fall_arrest_force(
             f"{'within' if within else 'above'} the 8 kN limit."
         ),
     }
+
+@formula(
+    owner='safety',
+    display_name='Fall clearance',
+    standard='OSHA 1926.502(d)(16)(iii)',
+    description=('Whether a worker on a lanyard reaches the level below: the height of the '
+                 'anchor above that level against the lanyard, the deceleration distance and '
+                 'the height of the harness ring above the feet, with any harness stretch and '
+                 'safety margin given.'),
+    inputs={
+        'anchor_height_above_lower_level_m': Param(
+            'm', 0, 500, label='height of the anchor above the level below'),
+        'lanyard_length_m': Param('m', 0, 50, label='lanyard length'),
+        'deceleration_distance_m': Param('m', 0, 10, label='deceleration distance'),
+        'harness_ring_height_above_feet_m': Param(
+            'm', 0, 3, label='height of the harness ring above the feet'),
+        'harness_stretch_m': Param('m', 0, 2, label='harness stretch'),
+        'safety_margin_m': Param('m', 0, 10, label='safety margin'),
+    },
+    outputs={'distance_needed_below_anchor_m': 'm', 'clearance_left_m': 'm',
+             'reaches_lower_level': '-', 'working': '-'},
+)
+def fall_clearance(
+    anchor_height_above_lower_level_m: float,
+    lanyard_length_m: float,
+    deceleration_distance_m: float,
+    harness_ring_height_above_feet_m: float,
+    harness_stretch_m: float | None = None,
+    safety_margin_m: float | None = None,
+) -> dict:
+    """Clearance left under the feet when the fall is arrested.
+
+    Everything is measured down from the anchor: at the end of the fall the
+    ring hangs one lanyard and one deceleration distance below it, and the
+    feet hang one ring height below the ring. Where the ring stood before the
+    fall changes the free fall and the force, not this distance, so it is not
+    an input. A stretch or a margin not given is left out and said to be."""
+    given = {
+        'anchor_height_above_lower_level_m': anchor_height_above_lower_level_m,
+        'lanyard_length_m': lanyard_length_m,
+        'deceleration_distance_m': deceleration_distance_m,
+        'harness_ring_height_above_feet_m': harness_ring_height_above_feet_m,
+        'harness_stretch_m': harness_stretch_m or 0.0,
+        'safety_margin_m': safety_margin_m or 0.0,
+    }
+    for name, value in given.items():
+        if float(value) < 0:
+            return {"error": f"{name} must be >= 0."}
+    height, lanyard, stop, ring, stretch, margin = (Decimal(repr(float(v))) for v in given.values())
+    feet = lanyard + stop + stretch + ring
+    left = height - feet - margin
+    said = lambda value: _figure_words(float(value))  # noqa: E731 -- one figure, as it is printed
+    parts = f"lanyard {said(lanyard)} + deceleration {said(stop)}"
+    if harness_stretch_m is not None:
+        parts += f" + harness stretch {said(stretch)}"
+    parts += f" + ring above feet {said(ring)}"
+    not_given = [words for words, value in (("harness stretch", harness_stretch_m),
+                                            ("safety margin", safety_margin_m)) if value is None]
+    working = [f"Feet below the anchor when stopped = {parts} = {said(feet)} m",
+               f"Clearance left = anchor {said(height)} m above the level below - {said(feet)} m"
+               + (f" - safety margin {said(margin)} m" if safety_margin_m is not None else "")
+               + f" = {said(left)} m"]
+    if not_given:
+        working.append("Not given, left out: " + ", ".join(not_given) + ".")
+    return {
+        "distance_needed_below_anchor_m": float(feet + margin),
+        "clearance_left_m": float(left),
+        "reaches_lower_level": feet >= height,
+        "working": working,
+        "standard": "OSHA 1926.502(d)(16)(iii)",
+    }
+
 
 def _figure_words(value: float) -> str:
     """A figure as it was used: thousands separators, and no ".0" on a whole one."""
@@ -257,6 +330,7 @@ def crane_lift_capacity(
 ADDITIONAL_CALCULATORS = {
     "scaffold_load_capacity": scaffold_load_capacity,
     "fall_arrest_force": fall_arrest_force,
+    "fall_clearance": fall_clearance,
     "case_rate_per_hours_worked": case_rate_per_hours_worked,
     "crane_lift_capacity": crane_lift_capacity,
 }

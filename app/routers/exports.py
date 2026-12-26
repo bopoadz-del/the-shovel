@@ -367,9 +367,13 @@ def _require_conversation_in_project(
     stored projects row. Binding is the path aliases plus either the
     ``ws-{{pid}}`` id or the stored conversation ``project_id``.
     A missing conversation row is ad-hoc (xlsx fixtures, WBS staged
-    without a messages row) and is allowed after the path grant.
+    without a messages row) and follows the rule for a row with no
+    recorded writer.
+
+    A project can be shared, so its path is not enough: a conversation is
+    exported by the user who wrote it, the project's owner, or an admin
+    (``_may_export_conversation``). For anyone else it is not there.
     """
-    del auth  # path grant is ``_check_owner``; kept so call sites stay stable
     aliases = _project_aliases(project_id)
     conv = agent_memory.get_conversation(conversation_id)
     if conv is None:
@@ -384,16 +388,39 @@ def _require_conversation_in_project(
                 aliases
             ):
                 raise HTTPException(404, "Conversation not found")
+        # A deleted chat can have left its staged WBS behind; no row says
+        # who wrote it.
+        if not _may_export_conversation(project_id, {"id": conversation_id}, auth):
+            raise HTTPException(404, "Conversation not found")
         return
     stored = conv.get("project_id")
-    if stored is None or stored not in aliases:
+    if (stored is None or stored not in aliases
+            or not _may_export_conversation(project_id, conv, auth)):
         raise HTTPException(404, "Conversation not found")
 
 
-def _require_document_in_project(project_id: str, document_id: str) -> Dict[str, Any]:
-    """Load a document only when it belongs to this project (or its storage alias)."""
+def _may_export_conversation(
+    project_id: str, conv: Dict[str, Any], auth: Dict[str, Any]
+) -> bool:
+    """The reader's rule (``agents._enforce_conversation_access``), plus what
+    the project's owner and an admin may already export. A row with no
+    recorded writer: a workspace chat's stays with the project's owner, any
+    other is read by whoever can open the project."""
+    user_id = auth["user_id"]
+    if auth.get("role") == "admin" or user_id == projects_store.project_owner(
+            projects_store.storage_project_id(project_id)):
+        return True
+    if not conv.get("owner_id"):
+        return not conv["id"].startswith("ws-")
+    return conv["owner_id"] == user_id
+
+
+def _require_document_in_project(project_id: str, document_id: str, user_id: str) -> Dict[str, Any]:
+    """Load a document only when it belongs to this project (or its storage
+    alias) and is the project's own, or a file ``user_id`` attached to a chat
+    of theirs: for anyone else such a file is not there."""
     doc = projects_store.get_document(document_id)
-    if not doc:
+    if not doc or not projects_store.attached_by_or_shared(doc.get("metadata"), user_id):
         raise HTTPException(404, "document not found")
     stored = doc.get("project_id")
     # Test fixtures (and a few in-memory mocks) omit project_id after
@@ -405,10 +432,10 @@ def _require_document_in_project(project_id: str, document_id: str) -> Dict[str,
     return doc
 
 
-def _categories_from_document(project_id: str, document_id: str) -> List[Dict[str, Any]]:
+def _categories_from_document(project_id: str, document_id: str, user_id: str) -> List[Dict[str, Any]]:
     """Derive cost-BOQ categories from an uploaded priced BOQ via boq_processor
     (groups its line items by section). Raises 4xx if no priced items parse."""
-    doc = _require_document_in_project(project_id, document_id)
+    doc = _require_document_in_project(project_id, document_id, user_id)
     if not doc.get("file_path"):
         raise HTTPException(404, "document not found")
     from app.blocks.boq_processor import BOQProcessorBlock
@@ -438,12 +465,14 @@ def _render_xlsx(activities: List[Dict[str, Any]], project_name: str,
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
 
+    from app.lib.xlsx_cell_text import as_text
+
     wb = Workbook()
     ws = wb.active
     ws.title = "Schedule"
 
     # Header banner
-    ws["A1"] = project_name or "Schedule"
+    as_text(ws["A1"], project_name or "Schedule")
     ws["A1"].font = Font(bold=True, size=14)
     ws["A2"] = f"Start: {start_date or ''}    Activities: {len(activities)}"
     ws["A2"].font = Font(italic=True)
@@ -473,7 +502,7 @@ def _render_xlsx(activities: List[Dict[str, Any]], project_name: str,
             ", ".join(a.get("resources") or []),
         ]
         for ci, v in enumerate(row, start=1):
-            cell = ws.cell(row=ri, column=ci, value=v)
+            cell = as_text(ws.cell(row=ri, column=ci), v)
             if critical:
                 cell.fill = crit_fill
 
@@ -485,7 +514,7 @@ def _render_xlsx(activities: List[Dict[str, Any]], project_name: str,
     if notes:
         notes_row = 5 + len(activities) + 2
         ws.cell(row=notes_row, column=1, value="Notes:").font = Font(bold=True)
-        ws.cell(row=notes_row + 1, column=1, value=notes)
+        as_text(ws.cell(row=notes_row + 1, column=1), notes)
 
     fd, path = tempfile.mkstemp(prefix="schedule_", suffix=".xlsx")
     os.close(fd)
@@ -686,7 +715,7 @@ async def export_cost_boq(
             400, "provide `categories` or a `document_id` to derive them from",
         )
     if not categories:
-        categories = _categories_from_document(project_id, req.document_id)
+        categories = _categories_from_document(project_id, req.document_id, auth["user_id"])
     from app.lib.boq_excel import generate_cost_boq
     meta = {
         "title": req.title or f"{name} — Bill of Quantities",
@@ -922,7 +951,7 @@ async def price_boq(
     name = req.project_name or proj.get("name") or "Project"
     # Ownership before asset-type validation so a foreign document_id
     # cannot be distinguished from a missing one via a 400.
-    doc = _require_document_in_project(project_id, req.document_id)
+    doc = _require_document_in_project(project_id, req.document_id, auth["user_id"])
     if not doc.get("file_path"):
         raise HTTPException(404, "document not found")
 
@@ -1053,6 +1082,7 @@ def _workbook_from_wbs_activities(
     wbs_tree: Optional[Dict[str, Any]] = None,
     working_week: Optional[Dict[str, Any]] = None,
     project_profile: Optional[Dict[str, Any]] = None,
+    not_built: Optional[Dict[str, List[str]]] = None,
 ) -> Any:
     """Bridge generate_wbs-style rows and write the cost-loaded workbook.
 
@@ -1076,6 +1106,8 @@ def _workbook_from_wbs_activities(
         meta["cost_basis"] = "Indicative Labor"
     if target_milestones:
         meta["target_milestones"] = target_milestones
+    if not_built:
+        meta["not_built"] = not_built
     wb = generate_cost_loaded_schedule(meta, bridged)
     note = calendar_changed_note(working_week, project_profile)
     if note:
@@ -1143,6 +1175,7 @@ async def export_schedule_from_brief(
             crew_per_trade=req.crew_per_trade,
             target_milestones=staged.get("target_milestones") or None,
             wbs_tree=staged.get("wbs_tree"),
+            not_built=staged.get("refused"),
             working_week=working_week or staged.get("working_week"),
         )
         fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
@@ -1202,7 +1235,7 @@ async def export_schedule_from_document(
     if not req.document_ids:
         raise HTTPException(400, "document_ids is required and must be non-empty")
     for document_id in req.document_ids:
-        _require_document_in_project(project_id, document_id)
+        _require_document_in_project(project_id, document_id, auth["user_id"])
     name = req.project_name or proj.get("name") or "Project"
     working_week = _working_week(req, proj)
     from app.lib.schedule_feed import extract_documents_text, extract_schedule_feed
@@ -1687,6 +1720,7 @@ def _render_message_xlsx(
     from openpyxl.styles import Font
 
     from app.lib.markdown_docx import strip_inline_markdown
+    from app.lib.xlsx_cell_text import as_text
 
     tables, prose = _parse_markdown_tables(assistant_text)
 
@@ -1696,10 +1730,10 @@ def _render_message_xlsx(
     if prose or not tables or title:
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         ws = wb.create_sheet("Message")
-        ws.cell(row=1, column=1, value=title or f"{project_name} - Conversation Excerpt").font = Font(bold=True)
-        ws.cell(
-            row=2, column=1,
-            value=f"{project_name} — {stamp}" if title else stamp,
+        as_text(ws.cell(row=1, column=1), title or f"{project_name} - Conversation Excerpt").font = Font(bold=True)
+        as_text(
+            ws.cell(row=2, column=1),
+            f"{project_name} — {stamp}" if title else stamp,
         ).font = Font(italic=True)
         r = 4
         for line in prose or ([] if tables else [(assistant_text or "").strip()]):
@@ -1707,7 +1741,7 @@ def _render_message_xlsx(
             # stripped rather than rendered. H2 found "**Total activities:**
             # 204" sitting in a cell; either way a reader must never see the
             # asterisks.
-            ws.cell(row=r, column=1, value=strip_inline_markdown(line))
+            as_text(ws.cell(row=r, column=1), strip_inline_markdown(line))
             r += 1
         ws.column_dimensions["A"].width = 100
 
@@ -1715,7 +1749,7 @@ def _render_message_xlsx(
         ws = wb.create_sheet(f"Table {i}")
         for r, row in enumerate(table, start=1):
             for c, cell in enumerate(row, start=1):
-                out = ws.cell(row=r, column=c, value=strip_inline_markdown(cell))
+                out = as_text(ws.cell(row=r, column=c), strip_inline_markdown(cell))
                 if r == 1:
                     out.font = Font(bold=True)
 
@@ -1723,7 +1757,7 @@ def _render_message_xlsx(
         ws = wb.create_sheet("Sources")
         ws.cell(row=1, column=1, value="Sources").font = Font(bold=True)
         for r, line in enumerate(citations or [_NO_SOURCES_LINE], start=2):
-            ws.cell(row=r, column=1, value=line)
+            as_text(ws.cell(row=r, column=1), line)
         ws.column_dimensions["A"].width = 100
 
     with tempfile.NamedTemporaryFile(
@@ -1773,6 +1807,7 @@ async def export_conversation_schedule(
         start_date=staged.get("start_date"),
         target_milestones=staged.get("target_milestones") or None,
         wbs_tree=staged.get("wbs_tree"),
+        not_built=staged.get("refused"),
         # the week the staged dates were made on, else the project profile's
         working_week=staged.get("working_week") or _working_week(_ProjectWorkingWeek(), proj),
         project_profile=proj.get("profile"),
@@ -1949,6 +1984,7 @@ async def export_conversation_message(
                 start_date=staged.get("start_date"),
                 target_milestones=staged.get("target_milestones") or None,
                 wbs_tree=staged.get("wbs_tree"),
+                not_built=staged.get("refused"),
                 # the week the staged dates were made on, else the project profile's
                 working_week=(staged.get("working_week")
                               or _working_week(_ProjectWorkingWeek(), proj)),
@@ -2001,7 +2037,7 @@ async def export_schedule_from_boq(
     workbook writer the template path uses.
     """
     proj = _check_owner(project_id, auth["user_id"])
-    doc = _require_document_in_project(project_id, req.document_id)
+    doc = _require_document_in_project(project_id, req.document_id, auth["user_id"])
     if not doc.get("file_path"):
         raise HTTPException(404, "document not found")
 

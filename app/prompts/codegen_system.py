@@ -22,8 +22,10 @@ HARD RULES:
   - `scipy` is allowed for numeric methods a closed form lacks: root finding \
 and optimisation (`scipy.optimize`), interpolation and curve fits \
 (`scipy.interpolate`), integration and ODE solvers (`scipy.integrate`).
-  - `sympy` is allowed for auditable symbolic formulas; to evaluate one \
-numerically use `sympy.lambdify(symbols, expr, "numpy")`.
+  - `sympy` is allowed for auditable symbolic formulas, built from \
+`sympy.Symbol` objects and numbers, never from a string; to evaluate one \
+numerically use `float(expr.subs({x: 3}))` (the sandbox refuses \
+`sympy.sympify` of a text and `sympy.lambdify`).
   - `pint` is allowed for unit-aware calculations.
 - Return ONLY a single fenced ```python code block — no prose.
 

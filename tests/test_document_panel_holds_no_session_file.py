@@ -146,10 +146,10 @@ def test_a_second_user_sees_the_session_file_nowhere(client, name, body):
     first = _headers(client, f"u1{name[:5]}")
     second = _headers(client, f"u2{name[:5]}")
     pid = _project(client, first, f"Panel-2u-{name[:5]}-{_RUN}")
+    project_doc = _upload(client, first, pid, "gate_hours.txt", b"Gate open 06:00 to 18:00.")
     _share(pid)
     own = f"ws-{pid}-7000"
     session_doc = _upload(client, first, pid, name, body, session_id=own)
-    project_doc = _upload(client, first, pid, "gate_hours.txt", b"Gate open 06:00 to 18:00.")
 
     detail_ids, page_ids = _panel_ids(client, second, pid)
     assert session_doc["id"] not in detail_ids and session_doc["id"] not in page_ids
@@ -211,8 +211,8 @@ def test_a_project_document_is_deleted_by_its_owner_as_before(client, name):
     owner = _headers(client, f"po{name[-5]}")
     other = _headers(client, f"px{name[-5]}")
     pid = _project(client, owner, f"Panel-pd-{name[-5]}-{_RUN}")
-    _share(pid)
     did = _upload(client, owner, pid, name, b"Hard hats at all times.")["id"]
+    _share(pid)
     assert client.delete(_doc_url(pid, did), headers=other).status_code == 404  # owner-only, as before
     res = client.delete(_doc_url(pid, did), headers=owner)
     assert res.status_code == 200, res.text
@@ -259,11 +259,11 @@ def test_a_session_file_is_fetched_by_id_only_from_its_own_chat(client, tail):
     first = _headers(client, f"f1{tail[1:4]}")
     second = _headers(client, f"f2{tail[1:4]}")
     pid = _project(client, first, f"Panel-fetch-{tail[1:4]}-{_RUN}")
+    project_did = _upload(client, first, pid, "access_plan.txt", b"Access from the north gate.")["id"]
     _share(pid)
     own, other = f"ws-{pid}-4400", f"ws-{pid}-5500"
     did = _upload(client, first, pid, "rebar_schedule_s3.txt", b"T16 at 150 c/c both ways.",
                   session_id=own)["id"]
-    project_did = _upload(client, first, pid, "access_plan.txt", b"Access from the north gate.")["id"]
     url = _doc_url(pid, did, tail)
 
     assert client.get(url, headers=first).status_code == 404
@@ -427,16 +427,17 @@ def test_a_session_file_is_updated_only_from_its_own_chat_by_its_maker(client, n
 
 
 @pytest.mark.parametrize("name", ["hoarding_line_a.txt", "hoarding_line_b.txt"])
-def test_a_project_document_is_updated_by_its_owner_as_before(client, name):
+def test_a_project_document_is_updated_by_its_owner_until_the_project_is_shared(client, name):
     owner = _headers(client, f"uo{name[-5]}")
     other = _headers(client, f"ux{name[-5]}")
     pid = _project(client, owner, f"Panel-uo-{name[-5]}-{_RUN}")
-    _share(pid)
     did = _upload(client, owner, pid, name, b"Hoarding 2.4 m high on the north line.")["id"]
-    assert _patch(client, other, pid, did).status_code == 403  # owner or admin only, as before
     res = _patch(client, owner, pid, did)
     assert res.status_code == 200, res.text
     assert (res.json().get("metadata") or {}).get("drive_file_id") == _DRIVE_ID
+    _share(pid)
+    assert _patch(client, other, pid, did).status_code == 403  # owner or admin only, as before
+    assert _patch(client, owner, pid, did).status_code == 404  # an admin's alone once it is shared
 
 
 @pytest.mark.parametrize("bad_id", ["https://drive.example/file/abc", "short"])

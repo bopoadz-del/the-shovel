@@ -24,14 +24,20 @@ from app.core import upload_limits
 ALLOWED_UPLOAD_EXTENSIONS = upload_limits.ALLOWED_UPLOAD_EXTENSIONS
 
 
-def _store_upload(original_name: str, fileobj, max_bytes: int | None = None) -> tuple[str, str, int]:
+def _store_upload(original_name: str, fileobj, max_bytes: int | None = None,
+                  uploader: str = "") -> tuple[str, str, int]:
     """Stream one upload into the document byte store.
+
+    ``uploader`` is named for a file that stays in the store with no document
+    to say whose it is (``byte_store.upload_name``).
 
     Returns ``(stored_as, path, plaintext_size)``. A store that cannot be
     created raises ``StoreUnavailable``; nothing is written to the temp dir.
     """
-    file_id = str(uuid.uuid4())[:8]
-    stored_as = f"{file_id}_{original_name}"
+    if uploader:
+        stored_as = byte_store.upload_name(original_name, uploader)
+    else:
+        stored_as = f"{str(uuid.uuid4())[:8]}_{original_name}"
     path = byte_store.allocate_path(stored_as)
     size = byte_store.write_stream(path, fileobj, max_bytes=max_bytes)
     return stored_as, path, size
@@ -106,7 +112,7 @@ async def upload_v1(
         # in blocks so a large drawing set never sits in memory whole.
         try:
             filename, filepath, file_size = _store_upload(
-                original_name, file.file, max_size,
+                original_name, file.file, max_size, uploader=auth["user_id"],
             )
         except file_crypto.UploadTooLarge as exc:
             raise HTTPException(
@@ -136,7 +142,8 @@ async def upload_v1(
                 from app.core import projects as projects_store
                 from app.core import doc_index
                 proj = projects_store.get_project(project_id, user_id=auth.get("user_id"))
-                if proj is not None:
+                if proj is not None and projects_store.may_change_documents(
+                        project_id, auth.get("user_id"), auth.get("role")):
                     # Persist the file as a project document. Reuses the same
                     # storage path the upload already wrote to, so no copy.
                     doc = projects_store.add_document(

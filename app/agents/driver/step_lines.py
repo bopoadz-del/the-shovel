@@ -41,6 +41,8 @@ def what(name: str, args: Dict[str, Any], work: Optional[Dict[str, Any]]) -> str
     """What the call ``name(args)`` sets out to do; ``work`` is the turn's
     working sheet, which holds the inputs of a step."""
     try:
+        if _private(name):
+            return _shown(source_labels.tool_display_name(name) or "")
         line = _shown(_WHAT.get(name, _tool_line)(name, args, work))
     except Exception:  # noqa: BLE001 -- a line is help, never a failure
         _LOG.warning("step line: what %s does could not be told", name, exc_info=True)
@@ -53,10 +55,21 @@ def what(name: str, args: Dict[str, Any], work: Optional[Dict[str, Any]]) -> str
 def found(name: str, result: Dict[str, Any]) -> str:
     """What the call came back with; "" when there is nothing to show."""
     try:
+        if _private(name):
+            return ""
         return _shown(_FOUND.get(name, _tool_found)(name, result))
     except Exception:  # noqa: BLE001 -- a line is help, never a failure
         _LOG.warning("step line: what %s found could not be told", name, exc_info=True)
         return ""
+
+
+def _private(name: str) -> bool:
+    """A tool whose arguments and result are kept out of the turn's records
+    (``ToolSpec.private``): its row says that it ran, never what it was asked
+    or what it gave back."""
+    from app.agents.core import tool_registry
+
+    return tool_registry.is_private(name)
 
 
 def _shown(line: str) -> str:
@@ -260,11 +273,14 @@ def _step_found(_name: str, result: Dict[str, Any]) -> str:
     step = result.get("step") or {}
     if step.get("needs"):
         return _after("Still needs", ", ".join(map(str, step["needs"])))
-    held = step.get("result")
-    if not isinstance(held, dict):
-        return ""
-    unit = "" if held.get("kind") else str(held.get("unit") or "")
-    return _states(sheet._figure_label(held), held.get("value"), unit)
+    # A step keeps one figure or several (``result`` or ``results``): each is
+    # told by its own name, the first few, and how many more there are.
+    kept = [held for held in sheet._kept(step) if isinstance(held, dict)]
+    told = [_states(render._label_without_unit(str(held.get("name") or ""), str(held.get("unit") or "").strip()),
+                    held.get("value"), "" if held.get("kind") else str(held.get("unit") or ""))
+            for held in kept[:NAMES_SHOWN]]
+    more = len(kept) - NAMES_SHOWN
+    return "; ".join(told) + (f" and {more} more" if more > 0 else "")
 
 
 def _lookup_found(_name: str, result: Dict[str, Any]) -> str:

@@ -3,22 +3,8 @@
 import asyncio
 import logging
 import os
-import sys
-import shutil
 
 logger = logging.getLogger(__name__)
-
-# Force fresh bytecode on deployments (clear stale __pycache__)
-for root, dirs, files in os.walk(os.path.dirname(os.path.abspath(__file__))):
-    for d in dirs:
-        if d == "__pycache__":
-            try:
-                shutil.rmtree(os.path.join(root, d))
-            except Exception:
-                logger.warning(
-                    "swallowed %s in <module>() — continuing",
-                    "Exception", exc_info=True,
-                )
 
 from contextlib import asynccontextmanager
 
@@ -63,6 +49,7 @@ from app.routers import (
     execute,
     feedback as feedback_router,
     health,
+    features as features_router,
     hydration as hydration_router,
     memory,
     mcp,
@@ -988,6 +975,7 @@ mcp.mount_message_endpoint(app)
 app.include_router(drive.router)
 app.include_router(agents_router.router)
 app.include_router(hydration_router.router)
+app.include_router(features_router.router)
 # Debug routes — only in non-production environments. The allow-list lives
 # in app.routers.debug beside the endpoint's own gate, so the mount decision
 # and the payload gate cannot drift apart again.

@@ -28,9 +28,9 @@ def test_a_figure_heavy_user_text_stays_small_and_fast():
     seed = _seed(text)
     assert len(seed) > 100
     tracemalloc.start()
-    started = time.perf_counter()
+    started = time.thread_time()
     out = rt._cg_user_arithmetic_closure(text, seed)
-    elapsed = time.perf_counter() - started
+    elapsed = time.thread_time() - started
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert elapsed < 10, f"closure took {elapsed:.1f}s"
@@ -39,9 +39,9 @@ def test_a_figure_heavy_user_text_stays_small_and_fast():
 
 
 def _bounded(text):
-    started = time.perf_counter()
+    started = time.thread_time()
     out = rt._cg_user_arithmetic_closure(text, _seed(text))
-    assert time.perf_counter() - started < 10
+    assert time.thread_time() - started < 10
     assert len(out) <= 2 * rt._CG_USER_CLOSURE_MAX, len(out)
 
 

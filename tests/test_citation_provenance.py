@@ -712,17 +712,17 @@ def _level_turn(level, rise):
     return messages
 
 
-@pytest.mark.parametrize("level,rise,said", [
-    (-43, 10, "33 m"), (-7, 2.5, "4.5 m"),        # the minus dropped in the reply
-    (43, 10, "-53 m"), (7, 2.5, "-9.5 m"),        # a minus code never wrote
-    (-43, 10, "53 m"), (43, 10, "33 m"),          # the sizes of the givens worked another way
+@pytest.mark.parametrize("level,rise,said,traces_to", [
+    (-43, 10, "33 m", "s1"), (-7, 2.5, "4.5 m", "s1"),      # the minus dropped in the reply
+    (43, 10, "-53 m", "s1"), (7, 2.5, "-9.5 m", "s1"),      # a minus code never wrote
+    (-43, 10, "53 m", None), (43, 10, "33 m", None),        # the sizes of the givens worked another way
 ])
-def test_on_a_sheet_turn_a_step_result_with_its_sign_turned_has_no_source(level, rise, said):
+def test_on_a_sheet_turn_a_step_result_with_its_sign_turned_has_no_source(level, rise, said, traces_to):
     from app.agents.citation_provenance import figure_provenance
 
     messages = _level_turn(level, rise)
     out, entries = figure_provenance(f"The new level is {said}.", None, messages, tool_passages=True)
-    assert said in out and [(e["source"], e["traces_to"]) for e in entries] == [(None, None)]
+    assert said in out and [(e["source"], e["traces_to"]) for e in entries] == [(None, traces_to)]
     _same, record = figure_provenance(f"The new level is {said}.", None, messages, enforce=False,
                                       tool_passages=True)
     assert [e["source"] for e in record] == [None]
@@ -756,8 +756,11 @@ def test_on_a_sheet_turn_a_result_restated_with_its_givens_is_shown_whole(level,
     assert all(not e.get("working") for e in entries)
 
 
-@pytest.mark.parametrize("a,b", [(-5, 5), (12.5, -12.5), (0, 0)])
-def test_on_a_sheet_turn_a_step_result_of_zero_is_credited_to_its_step(a, b):
+@pytest.mark.parametrize("a,b,held", [
+    (-5, 5, ("calculator", "s1", None)), (12.5, -12.5, ("calculator", "s1", None)),
+    (0, 0, ("user_input", None, ["s1"])),  # the user wrote 0 m too: theirs, and the step is named beside it
+])
+def test_on_a_sheet_turn_a_step_result_of_zero_is_credited_to_its_step(a, b, held):
     """Zero is not a negative result: "0 m" carries no minus and is the
     step's own figure."""
     from app.agents.citation_provenance import figure_provenance
@@ -765,15 +768,15 @@ def test_on_a_sheet_turn_a_step_result_of_zero_is_credited_to_its_step(a, b):
     messages = _level_turn(a, b)
     out, entries = figure_provenance("The new level is 0 m.", None, messages, tool_passages=True)
     assert out == "The new level is 0 m."
-    assert [(e["figure"], e["source"], e.get("step")) for e in entries] == [("0 m", "calculator", "s1")]
+    assert [(e["figure"], e["source"], e.get("step"), [o["id"] for o in e.get("also") or []] or None)
+            for e in entries] == [("0 m", *held)]
 
 
 @pytest.mark.parametrize("level,rise,worked", [(43, 10, "430 m"), (7, 2.5, "17.5 m")])
-def test_pairwise_working_is_allowed_only_on_a_turn_without_a_working_sheet(level, rise, worked):
-    """The same workflow result and the same reply, twice: a turn with no
-    sheet credits a product of the user's own numbers as the calculator's
-    working, as it always did; the turn that carries a sheet gives it no
-    source, because there the product would have been a step."""
+def test_a_product_the_reply_works_itself_has_no_source_with_or_without_a_sheet(level, rise, worked):
+    """The same workflow result and the same reply, twice: a product of the
+    user's own numbers that nothing worked out is nobody's figure. Pairing any
+    two numbers of a turn four ways credits almost anything."""
     import json
 
     from app.agents.citation_provenance import figure_provenance
@@ -792,7 +795,7 @@ def test_pairwise_working_is_allowed_only_on_a_turn_without_a_working_sheet(leve
     answer = f"The new level is {level + rise} m. The two multiplied give {worked}."
     out, entries = figure_provenance(answer, None, plain, tool_passages=True)
     assert out == answer
-    assert [(e["figure"], e.get("working")) for e in entries] == [(f"{level + rise} m", None), (worked, True)]
+    assert [(e["figure"], e["source"]) for e in entries] == [(f"{level + rise} m", "calculator"), (worked, None)]
     out, entries = figure_provenance(answer, None, on_sheet, tool_passages=True)
     assert worked in out and f"{level + rise} m" in out
     assert [e["figure"] for e in entries if e["source"]] == [f"{level + rise} m"]

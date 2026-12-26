@@ -511,3 +511,20 @@ def test_what_each_kind_of_result_is_told_as(part, name, result, line):
     (step_lines._inputs, ("none such", {"a": 2}), "")])
 def test_each_part_of_a_line(part, args, expected):
     assert part(*args) == expected
+
+
+@pytest.mark.parametrize("name, args, result", [
+    ("search_earlier_chats", {"query": "the retention the client agreed", "since": "2026-11-01"},
+     {"ok": True, "result": {"results": [{"title": "Retention on the villa", "content": "5% was agreed"}]}}),
+    ("read_earlier_chat", {"chat": "ws-1-1700000000000", "from_message": 4},
+     {"ok": True, "result": {"filename": "Retention on the villa", "messages": [{"content": "5% was agreed"}]}}),
+])
+def test_a_private_tools_row_says_it_ran_and_nothing_of_what_it_was_asked_or_gave_back(name, args, result):
+    from app.agents.core import tool_registry
+
+    assert tool_registry.is_private(name)
+    said = step_lines.what(name, args, None)
+    assert said == tool_registry.get(name).display_name
+    for value in args.values():
+        assert str(value) not in said
+    assert step_lines.found(name, result) == ""

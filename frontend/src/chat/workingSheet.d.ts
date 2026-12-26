@@ -7,6 +7,8 @@ export interface SheetStepView {
   status: string
   inputs: SheetInputView[]
   result: { name?: string; value?: unknown; unit?: string } | null
+  /** Each figure of a step that keeps several; empty when it keeps one or none. */
+  results: Array<{ name: string; value?: unknown; unit?: string }>
   needs: string[]
 }
 export interface SheetView {
@@ -19,6 +21,7 @@ export interface SheetView {
 export declare const STEP_STATUSES: string[]
 export declare function readSheet(raw: unknown): Record<string, unknown> | null
 export declare function checkedWord(checked: unknown): string
+export declare function originWords(origin: unknown): string
 export declare function givenSource(given: unknown): string
 export declare function entryWords(entry: unknown): string
 export declare function workingView(sheet: unknown): SheetView | null

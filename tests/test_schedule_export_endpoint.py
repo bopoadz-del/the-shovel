@@ -49,6 +49,8 @@ def test_schedule_from_brief_returns_valid_workbook(client):
         json={"brief": "high-level WBS for the demolition and site clearance bill of quantities scope",
               "target_count": 40, "start_date": "2026-01-05",
               "work_weekdays": [6, 0, 1, 2, 3],
+              # A completion is dated only when every activity has a duration.
+              "duration_overrides": {"clearance": 5, "trees": 3, "fence": 4},
               "boq_items": [
                   {"item_key": "D110", "description": "General site clearance", "quantity": 1, "unit": "item"},
                   {"item_key": "D290.1", "description": "Removal of trees in existing sidewalks", "quantity": 12, "unit": "nr"},
@@ -314,7 +316,8 @@ def test_schedule_export_dates_follow_the_projects_declared_week(client, profile
     pid = _pid(client)
     set_project_profile(pid, {"working_week": {"work_weekdays": profile_week}})
     body = {"brief": "WBS from the project BOQ scope", "boq_items": _CLEARANCE_BOQ,
-            "target_count": 40, "start_date": "2027-01-03"}
+            "target_count": 40, "start_date": "2027-01-03",
+            "duration_overrides": {"clearance": 5, "fence": 4}}
     if request_week is not None:
         body["work_weekdays"] = request_week
     r = client.post(f"/v1/projects/{pid}/export/schedule-from-brief", json=body, headers=H)

@@ -1,13 +1,15 @@
 """Merge the PostgreSQL shards' measured test durations into one file.
 
-Each shard starts from the committed ``.test_durations`` and pytest-split
+Each shard starts from the ``.test_durations`` of the last run on main and pytest-split
 writes the times it measured for its own tests back into its copy. A test's
-fresh value is the one that differs from (or is missing in) the committed
-file; this keeps those and the committed value for everything else.
+fresh value is the one that differs from (or is missing in) that starting
+file; this keeps those and the starting value for everything else.
 
     python scripts/merge_test_durations.py durations-*.json > test_durations.json
 
-Commit the output as ``.test_durations`` to rebalance the shards.
+``.github/workflows/affected-tests-map.yml`` keeps the output beside the map of
+what each test reaches, and the next run shares its shards by it. It is not
+committed: at 7 MB it is far over what scripts/scan_repo_hygiene.py allows.
 """
 from __future__ import annotations
 

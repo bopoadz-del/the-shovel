@@ -322,9 +322,8 @@ def test_conversation_schedule_export_is_the_staged_f1_wbs(client, tmp_path, mon
     blob = " ".join(n for n, _ in rows)
     assert "D110" in blob and "D290" in blob
     assert "Hall" not in blob and "Superstructure" not in blob
-    durs = [d for _, d in rows]
-    assert 6 in durs
-    assert all(d is not None and d != "" for d in durs)
+    # D110's duration was given; D290's never was, so its cell is empty.
+    assert [d for n, d in rows if "D110" in n] == [6] and [d for n, d in rows if "D290" in n] == [None]
 
 
 @requires_construction_kit

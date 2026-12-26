@@ -309,11 +309,17 @@ def evaluation_refused(result_of_call: Dict[str, Any]) -> bool:
     return isinstance(result, dict) and bool(result.get("evaluation_error"))
 
 
-def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
+def tool_credit_lines(calls: List[Dict[str, Any]], said: str = "") -> str:
     """'Calculated with: <tool's display name> (<inputs>)' for each
     calculation tool run -- the name the tool declares, never its id. The
     encoded rules a turn evaluated share one line that names each rule once
-    by its own title, however many times it ran."""
+    by its own title, however many times it ran. A workflow is credited as
+    'Prepared with: <its name>'. A tool that ``said`` (the
+    answer and its closing notes) already credits by name is not credited
+    again."""
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+    from app.agents.provenance_trail import OWN_LABEL
     from app.blocks import _knowledge
     from app.lib.source_labels import tool_label
 
@@ -325,15 +331,30 @@ def tool_credit_lines(calls: List[Dict[str, Any]]) -> str:
                 titles.append(title)
     lines = []
     for name, args in calls:
-        if (name in RETRIEVAL_TOOLS or name in _NO_CREDIT_LINE or name.startswith("run_workflow")
-                or is_notes(name) or (name == KNOWLEDGE_LOOKUP and not args.get("values"))):
+        tool, _, workflow = name.partition(":")
+        if tool == routes.RUN_WORKFLOW:
+            shown_as = routes.display_name(workflow or str(args.get("workflow") or ""))
+            line = f"Prepared with: {shown_as}"
+            if shown_as and line not in lines and not _credited(shown_as, said):
+                lines.append(line)
+            continue
+        if (name in RETRIEVAL_TOOLS or name in _NO_CREDIT_LINE or is_notes(name) or (name == KNOWLEDGE_LOOKUP and not args.get("values"))):
             continue
         shown = {k: v for k, v in args.items() if k not in ("message", "user_message", "text", "brief", "code")}
         if name == KNOWLEDGE_LOOKUP:
             shown = {}
-        line = "Calculated with: " + tool_label(name, shown)
+        own = getattr(tool_registry.get(name), "own_working", False)
+        line = (OWN_LABEL.capitalize() if own else "Calculated with") + ": " + tool_label(name, shown)
         if name == KNOWLEDGE_LOOKUP and titles:
             line += f" ({'; '.join(titles)})"
-        if line not in lines:
+        if line not in lines and not _credited(tool_label(name, {}), said):
             lines.append(line)
     return "\n".join(lines)
+
+
+def _credited(name: str, said: str) -> bool:
+    """A credit line of ``said`` ("Source: <name> ...", "Calculated with:
+    <name> ...") is this tool's, whatever inputs it lists."""
+    return any(rest == name or rest.startswith(name + " (")
+               for line in said.split("\n")
+               for start, _, rest in [line.strip().partition(": ")] if start in ("Source", "Calculated with", "Prepared with"))

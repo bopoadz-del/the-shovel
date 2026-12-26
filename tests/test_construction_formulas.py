@@ -124,7 +124,8 @@ _SMOKE_INPUTS = {
     "beam_governing_moment": dict(span_m=10, support="cantilever", loads=[{"kind": "udl", "w": 10}]),
     "beam_reactions": dict(span_m=10, support="simply_supported", loads=[{"kind": "udl", "w": 10}]),
     "composite_column_design": dict(axial_load_kn=5000, column_diameter_mm=800,
-                                     steel_area_mm2=12000, rebar_area_mm2=5000),
+                                     steel_area_mm2=12000, rebar_area_mm2=5000, concrete_grade_n_mm2=60,
+                                     steel_fy_mpa=355, rebar_fy_mpa=500),
     "concrete_maturity_strength": dict(temperature_history_c=[20, 22, 25],
                                        time_intervals_hours=[6, 6, 6]),
     "concrete_mix_design_sg": dict(w_c_ratio=0.48),
@@ -171,7 +172,7 @@ _SMOKE_INPUTS = {
     "thermal_shrinkage_equivalence": dict(),
     "unit_weight_concrete": dict(),
     "wind_load_on_formwork": dict(wind_velocity_m_s=30, formwork_area_m2=50,
-                                  formwork_height_m=3, formwork_width_m=8),
+                                  formwork_height_m=5, formwork_width_m=10),
     # Referenced from construction_knowledge (reporting/commercial/procurement/risk).
     "calculate_evm": dict(bac=1_000_000, bcwp=400_000, bcws=500_000, acwp=450_000),
     "calculate_payment": dict(claimed_amount=100_000, certified_amount=90_000,
@@ -262,6 +263,8 @@ _SMOKE_INPUTS = {
     # Additive discipline library — safety.
     "scaffold_load_capacity": dict(platform_area_m2=10, duty="medium"),
     "fall_arrest_force": dict(worker_mass_kg=100, free_fall_m=1.8, deceleration_distance_m=1.0),
+    "fall_clearance": dict(anchor_height_above_lower_level_m=8, lanyard_length_m=1.5,
+                           deceleration_distance_m=1.0, harness_ring_height_above_feet_m=1.5),
     "case_rate_per_hours_worked": dict(cases=3, hours_worked=450_000, base_hours=200_000),
     "crane_lift_capacity": dict(chart_capacity_t=50, deductions_t=3, load_t=38),
     # Additive discipline library — reference tables (cited lookups, not physics).

@@ -34,7 +34,7 @@ def test_given_is_stored_as_number_with_unit(value, unit):
     g = s["givens"][0]
     assert g["value"] == float(str(value).replace(",", ""))
     assert g["unit"] == unit
-    assert g["source"] == "user"
+    assert g["source"] == ""  # nobody said where it came from, so nothing is claimed
 
 
 @pytest.mark.parametrize("bad", [
@@ -235,7 +235,7 @@ def test_previous_turn_givens_carry_over_marked(value, unit):
     s = _sheet_with([{"id": "g1", "value": value, "unit": unit}])
     nxt = ws.new_sheet("t2", "next", previous=s)
     assert nxt["givens"][0]["value"] == value and nxt["givens"][0]["unit"] == unit
-    assert nxt["givens"][0]["source"] == "user"
+    assert nxt["givens"][0]["source"] == ""
     assert nxt["plan"] == [] and nxt["steps"] == []
     fresh = ws.new_sheet("t3", "q", previous=None)
     assert fresh["givens"] == []
@@ -320,8 +320,8 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
                       "inputs": {"operator": "multiply", "a": "g1", "b": "g2"}},
                      {"id": "s2", "entry": "formula:arithmetic_step",
                       "inputs": {"operator": "divide", "a": "s1", "b": "g3"}}])
-    s = ws.run_step(s, "s2", "c0")  # s1 has not run: s2 is not guessed
-    assert s["steps"][0]["status"] == "failed" and "s1" in s["steps"][0]["error"]
+    first = ws.run_step(s, "s2", "c0")  # s1 has not run: it runs first, s2 is not guessed
+    assert [st["id"] for st in first["steps"]] == ["s1", "s2"] and first["done"]
     assert ws.open_steps(s) == ["s1", "s2"]
     s = ws.run_step(ws.run_step(s, "s1", "c1"), "s2", "c2")
     assert ws.open_steps(s) == []
@@ -330,8 +330,8 @@ def test_run_step_chains_a_result_into_the_next_step(a, b):
 
 
 @pytest.mark.parametrize("plan,fragment,status", [
-    ({"id": "s1", "entry": "formula:no_such_formula", "inputs": {}}, "not a registered formula", "failed"),
-    ({"id": "s1", "entry": "arithmetic", "inputs": {}}, "formula:<name>", "failed"),
+    ({"id": "s1", "entry": "formula:no_such_formula", "inputs": {}}, "no_such_formula is not a platform calculator", "failed"),
+    ({"id": "s1", "entry": "arithmetic_step", "inputs": {}}, "formula:<name>", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "zz": 1}},
      "zz", "failed"),
     ({"id": "s1", "entry": "formula:arithmetic_step", "inputs": {"operator": "add", "a": "g1", "b": "g2"}},
@@ -366,7 +366,7 @@ def test_run_step_converts_a_written_unit_to_the_declared_one(dims_mm):
 
 
 @pytest.mark.parametrize("side", [2, 3.5])
-def test_run_step_without_an_output_and_no_main_output_is_failed(side):
+def test_run_step_without_an_output_keeps_every_figure_of_the_formula(side):
     keys = ("length_m", "width_m", "depth_m")
     givens = [{"id": f"g{i + 1}", "value": side, "unit": "m"} for i in range(3)]
     # the bulking factor is given (1.25, never assumed: policy 12 Dec, C3), so
@@ -375,8 +375,11 @@ def test_run_step_without_an_output_and_no_main_output_is_failed(side):
                               "inputs": {**{k: f"g{i + 1}" for i, k in enumerate(keys)},
                                          "bulking_factor": 1.25}}])
     s = ws.run_step(s, "s1", "c1")
-    assert s["steps"][0]["status"] == "failed"
-    assert "names none; set the step's output to one of: bank_volume_m3" in s["steps"][0]["error"]
+    step = s["steps"][0]
+    assert step["status"] == "done" and "error" not in step and s["done"] is True
+    kept = {r["name"]: (r["value"], r["unit"]) for r in step["results"]}
+    assert kept["bank_volume_m3"] == (pytest.approx(side ** 3, abs=0.01), "m3")
+    assert kept["loose_volume_m3"] == (pytest.approx(side ** 3 * 1.25, abs=0.01), "m3")
 
 
 def test_unknown_step_id_is_failed():
@@ -402,11 +405,11 @@ def test_error_status_with_a_number_is_still_failed(payload):
 # --- a carried given keeps where it came from ---------------------------------
 
 @pytest.mark.parametrize("value,unit", [(20, "nr"), (3.5, "m")])
-def test_a_carried_given_without_a_source_is_marked_earlier_turn(value, unit):
+def test_a_carried_given_without_a_source_is_carried_as_it_is(value, unit):
     previous = {"givens": [{"id": "g1", "value": value, "unit": unit}],
                 "missing": [{"for": "s1", "input": "depth", "label": "depth", "asked": True}]}
     nxt = ws.new_sheet("t2", "next", previous=previous)
-    assert nxt["givens"] == [{"id": "g1", "value": value, "unit": unit, "source": "earlier_turn"}]
+    assert nxt["givens"] == [{"id": "g1", "value": value, "unit": unit}]
     assert nxt["missing"][0]["asked"] is True
 
 
@@ -661,14 +664,12 @@ def test_code_marks_a_given_checked_and_only_an_unchanged_one_keeps_the_mark(a, 
     assert [g.get("checked") for g in carried["givens"]] == [True, None]
 
 
-@pytest.mark.parametrize("by,kept", [("user", [40.0]), ("passage", []), (True, [])])
-def test_user_givens_are_the_givens_code_marked_as_the_users_own(by, kept):
+@pytest.mark.parametrize("by", ["user", "passage", True])
+def test_a_given_carries_the_mark_of_who_gave_it_and_the_others_none(by):
     s, _ = ws.apply_update(ws.new_sheet("t1", "q"), {"givens": [{"id": "g1", "value": 40, "unit": "m"},
                                                                 {"id": "g2", "value": 3, "unit": "m"}]})
     marked = ws.mark_given(s, lambda number, unit: by if number == 40.0 else "")
     assert marked["givens"][0].get("checked") == by and marked["givens"][1].get("checked") is None
-    assert ws.user_givens(marked) == kept
-    assert ws.user_givens(None) == [] and ws.user_givens({"givens": ["g1"]}) == []
 
 
 @pytest.mark.parametrize("literal,expected", [
@@ -1081,7 +1082,8 @@ def test_a_planning_chain_states_the_default_utilisation_beside_the_crane_count(
 @pytest.mark.parametrize("weight", [1000.0, 5200.0])
 def test_code_defaults_are_recorded_but_given_site_values_are_not(weight):
     # SDS and R are site/system values and are given here (they are asked, never
-    # assumed); Ie and lambda carry code defaults and must be recorded as taken.
+    # assumed); Ie carries a code default and must be recorded as taken. Lambda
+    # is the Eurocode's: this equation does not read it, so it is not assumed.
     s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"},
                      {"id": "g2", "value": 0.6, "unit": "-"},
                      {"id": "g3", "value": 8.0, "unit": "-"}],
@@ -1091,8 +1093,22 @@ def test_code_defaults_are_recorded_but_given_site_values_are_not(weight):
     step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
     assert step["status"] == "done"
     taken = {r["parameter"] for r in step["defaults_used"]}
-    assert {"ie", "lambda_factor"} <= taken
-    assert not ({"sds", "r", "seismic_weight_kn", "seismic_coefficient"} & taken)
+    assert "ie" in taken
+    assert not ({"sds", "r", "seismic_weight_kn", "seismic_coefficient", "lambda_factor"} & taken)
+
+
+@pytest.mark.parametrize("weight", [1000.0, 5200.0])
+def test_the_eurocode_shear_records_its_own_default(weight):
+    s = _sheet_with([{"id": "g1", "value": weight, "unit": "kN"}, {"id": "g2", "value": 0.2, "unit": "-"},
+                     {"id": "g3", "value": 1.2, "unit": "-"}, {"id": "g4", "value": 3.0, "unit": "-"}],
+                    [{"id": "s1", "entry": "formula:seismic_base_shear",
+                      "inputs": {"seismic_weight_kn": "g1", "ag_g": "g2", "soil_factor_s": "g3",
+                                 "behaviour_factor_q": "g4", "code": "eurocode"},
+                      "output": "base_shear_kn"}])
+    step = _steps(ws.run_step(s, "s1", "c1"))["s1"]
+    assert step["status"] == "done", step
+    taken = {r["parameter"] for r in step["defaults_used"]}
+    assert "lambda_factor" in taken and "ie" not in taken
 
 
 @pytest.mark.parametrize("entry,inputs,output", [

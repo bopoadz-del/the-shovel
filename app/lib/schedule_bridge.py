@@ -25,12 +25,25 @@ from typing import Any, Dict, List, Optional
 from app.lib.pm_excel import activity_links
 
 
-def _duration(a: Dict[str, Any]) -> int:
+def _duration(a: Dict[str, Any]) -> Optional[int]:
+    """The activity's days; None when nobody gave them, never 0."""
     for k in ("duration", "duration_days"):
         v = a.get(k)
         if isinstance(v, (int, float)) and v >= 0:
             return int(v)
-    return 0
+    return None
+
+
+def _shift(a: Dict[str, Any]) -> Optional[float]:
+    """The hours a day this activity was planned on, where it says so."""
+    row = a.get("row") if isinstance(a.get("row"), dict) else {}
+    boq = a.get("boq") if isinstance(a.get("boq"), dict) else {}
+    stated = row.get("shift_hours")
+    for v in (a.get("shift_hours"), stated.get("value") if isinstance(stated, dict) else stated,
+              boq.get("hours_per_day")):
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            return float(v)
+    return None
 
 
 def _wbs(a: Dict[str, Any]) -> str:
@@ -126,11 +139,16 @@ def bridge_activity(
     mh = a.get("total_manhours")
     if isinstance(mh, (int, float)) and mh > 0:
         out["manhours"] = round(float(mh), 1)
+    shift = _shift(a)
+    if shift is not None:
+        out["shift_hours"] = shift
+    if a.get("order_basis"):
+        out["order_basis"] = str(a["order_basis"])
 
     existing = a.get("cost")
     if isinstance(existing, (int, float)) and existing:
         out["cost"] = float(existing)
-    elif day_rate and mp is not None:
+    elif day_rate and mp is not None and dur is not None:
         out["cost"] = round(mp * dur * float(day_rate), 2)
     return out
 

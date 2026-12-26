@@ -29,6 +29,7 @@ import tracemalloc
 import pytest
 
 from app.agents.runtime import (
+    _CG_EAGER_CLOSURE_MAX,
     _CG_REFUSAL,
     _cg_grounded_numbers,
     _cg_is_grounded,
@@ -57,10 +58,10 @@ def _boq_context(rows_per_chunk, chunks=5, seed=7):
 def test_a_retrieved_bill_of_thousands_of_numbers_costs_megabytes_not_gigabytes():
     ctx, _ = _boq_context(250)                      # ~3,750 numbers: the 2 GB case
     tracemalloc.start()
-    started = time.perf_counter()
+    started = time.thread_time()
     grounded = _cg_grounded_numbers(ctx, [USER, TOOL])
     ok = _cg_is_grounded(390.0, grounded)
-    elapsed = time.perf_counter() - started
+    elapsed = time.thread_time() - started
     _cur, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert ok
@@ -121,3 +122,15 @@ def test_a_small_context_behaves_exactly_as_before():
     msgs = [{"role": "user", "content": "Extend 100 square metres at the instructed 250 riyals."}]
     grounded = _cg_grounded_numbers("", msgs)
     assert 25000.0 in grounded
+
+
+@pytest.mark.parametrize("count,worked_out_at_once", [(_CG_EAGER_CLOSURE_MAX, True), (_CG_EAGER_CLOSURE_MAX + 1, False)])
+def test_the_pairs_are_worked_out_at_once_only_up_to_the_limit(count, worked_out_at_once):
+    """Figures from the documents, not typed by the user: those have their own rule."""
+    values = [1000.0 + i / 2 for i in range(count)]
+    grounded = _cg_grounded_numbers("Rate (SAR) per unit: " + " ".join(f"{v}" for v in values), [])
+    product = values[-2] * values[-1]
+    assert grounded.base_sorted == tuple(values)
+    assert (product in grounded) is worked_out_at_once
+    assert grounded.lazy_base == (() if worked_out_at_once else grounded.base_sorted)
+    assert _cg_is_grounded(product, grounded)

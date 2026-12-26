@@ -4,6 +4,7 @@ import asyncio
 import uuid
 import time
 from typing import Any, Dict, List, Callable, Optional
+from app.core.privileges import caller_may_use_block, caller_user, reads_only_own
 from app.core.universal_base import UniversalBlock
 import logging
 
@@ -48,6 +49,8 @@ class AsyncProcessorBlock(UniversalBlock):
     def __init__(self, hal_block=None, config=None):
         super().__init__(hal_block, config)
         self._jobs: Dict[str, Dict] = {}
+        # Who dispatched each job: one instance holds everyone's jobs.
+        self._job_users: Dict[str, Optional[str]] = {}
         self._celery = None
         self._semaphore = asyncio.Semaphore(self.config.get("max_concurrent", 4))
         self._init_celery()
@@ -89,9 +92,11 @@ class AsyncProcessorBlock(UniversalBlock):
             return {"status": "error", "error": "No task name provided"}
 
         job_id = f"job-{uuid.uuid4().hex[:12]}"
+        self._job_users[job_id] = caller_user()
 
-        # Celery path
-        if self._celery:
+        # Celery path. An admin-only block is left to the in-process path, which
+        # answers for it: a Celery worker does not know who asked.
+        if self._celery and caller_may_use_block(task_name.split(".", 1)[0]):
             try:
                 task = self._celery.send_task(task_name, kwargs=args)
                 self._jobs[job_id] = {
@@ -135,6 +140,13 @@ class AsyncProcessorBlock(UniversalBlock):
                 self._jobs[job_id]["result"] = {"error": str(e)}
             self._jobs[job_id]["finished_at"] = time.time()
 
+    def _visible_jobs(self) -> Dict[str, Dict]:
+        """The jobs this caller may read: their own, and for an admin every one."""
+        if not reads_only_own():
+            return self._jobs
+        return {job_id: job for job_id, job in self._jobs.items()
+                if self._job_users.get(job_id) == caller_user()}
+
     def _get_task_handler(self, task_name: str) -> Optional[Callable]:
         """Map task names to local handlers."""
         handlers = {
@@ -149,7 +161,8 @@ class AsyncProcessorBlock(UniversalBlock):
             if "." in task_name:
                 block_name, action = task_name.split(".", 1)
                 block_class = BLOCK_REGISTRY.get(block_name)
-                if not block_class:
+                # An admin-only block stays admin-only when it is queued.
+                if not block_class or not caller_may_use_block(block_name):
                     return {"status": "error", "error": f"Block '{block_name}' not found"}
                 instance = block_class()
                 args = {**args, "action": action}
@@ -165,7 +178,7 @@ class AsyncProcessorBlock(UniversalBlock):
         if not job_id:
             return {"status": "error", "error": "No job_id provided"}
 
-        job = self._jobs.get(job_id)
+        job = self._visible_jobs().get(job_id)
         if not job:
             return {"status": "error", "error": "Job not found", "job_id": job_id}
 
@@ -190,7 +203,7 @@ class AsyncProcessorBlock(UniversalBlock):
         if not job_id:
             return {"status": "error", "error": "No job_id provided"}
 
-        job = self._jobs.get(job_id)
+        job = self._visible_jobs().get(job_id)
         if not job:
             return {"status": "error", "error": "Job not found", "job_id": job_id}
 
@@ -205,7 +218,7 @@ class AsyncProcessorBlock(UniversalBlock):
         if not job_id:
             return {"status": "error", "error": "No job_id provided"}
 
-        job = self._jobs.get(job_id)
+        job = self._visible_jobs().get(job_id)
         if not job:
             return {"status": "error", "error": "Job not found", "job_id": job_id}
 
@@ -221,7 +234,7 @@ class AsyncProcessorBlock(UniversalBlock):
     async def list_jobs(self, input_data: Any = None, params: Dict = None) -> Dict:
         """List all jobs."""
         status_filter = (params or {}).get("status")
-        jobs = list(self._jobs.values())
+        jobs = list(self._visible_jobs().values())
         if status_filter:
             jobs = [j for j in jobs if j["status"] == status_filter]
         return {"status": "success", "jobs": jobs, "count": len(jobs)}

@@ -144,8 +144,12 @@ class TestFormworkStrikingTime:
     """
 
     def test_adequate_cube_allows_proposed_early_strike(self):
-        # Defaults: cube 7.0 ≥ CIRIA 3.0 and ≥ design 0.332 → test_data; 8 h.
-        r = _ok("formwork_striking_time")
+        # Cube 7.0 ≥ CIRIA 3.0 and ≥ design 0.332 → test_data; 8 h with the
+        # Engineer's special approval, 12 h without it (owner, 26 Dec 2026).
+        assert _ok("formwork_striking_time", concrete_strength_7h=7.0, proposed_hours=8.0)[
+            "recommended_hours"] == pytest.approx(12.0, abs=1e-9)
+        r = _ok("formwork_striking_time", concrete_strength_7h=7.0, proposed_hours=8.0,
+                engineer_special_approval=True)
         assert r["actual_early_strength_n_mm2"] == pytest.approx(7.0, abs=1e-9)
         assert r["ciria_minimum_strength_n_mm2"] == pytest.approx(3.0, abs=1e-9)
         assert r["based_on"] == "test_data"
@@ -184,7 +188,7 @@ class TestFoundationBearingPressure:
             "foundation_bearing_pressure",
             foundation_width_m=3, foundation_length_m=3,
             column_load_kn=2000, soil_bearing_capacity_kn_m2=300,
-            foundation_depth_m=2,
+            foundation_depth_m=2, soil_unit_weight_kn_m3=18,
         )
         assert r["net_pressure_kn_m2"] == pytest.approx(186.22, abs=0.01)
         assert r["fos_against_bearing"] == pytest.approx(1.61, abs=0.01)
@@ -382,10 +386,11 @@ class TestPostTensioningForce:
         assert r["tendon_area_mm2"] == pytest.approx(769.2, abs=0.2)
         assert r["num_strands"] == 8
 
-    def test_zero_thickness_is_zero_force(self):
-        r = _ok("post_tensioning_force", span_m=8, slab_thickness_m=0, live_load_kn_m2=5)
-        assert r["tendon_force_kn"] == pytest.approx(0.0, abs=0.1)
-        assert r["num_strands"] == 0
+    @pytest.mark.parametrize("dead", [{}, {"dead_load_kn_m2": 6}])
+    def test_zero_thickness_is_refused(self, dead):
+        # a slab of no thickness was answered 0 kN and 0 strands
+        env = run_calculation("post_tensioning_force", {"span_m": 8, "slab_thickness_m": 0, "live_load_kn_m2": 5, **dead})
+        assert env["status"] == "error" and "slab thickness given (0 m)" in env["error"], env
 
     def test_live_load_does_not_change_balanced_force(self):
         # Documented formula balances 75% DL only; LL is accepted but unused.
@@ -528,23 +533,23 @@ class TestWindLoadOnFormwork:
 
     def test_30mps_50m2(self):
         # q=0.613×900=551.7 Pa = 0.5517 kPa → 0.552 kPa.
-        # F=551.7×50=27_585 N = 27.585 kN; M=27_585×1.5=41_377.5 N·m.
-        # Z=8×9/6=12 m³; σ=41_377.5/12=3448.125 N/m².
+        # F=551.7×50=27_585 N = 27.585 kN; M=27_585×2.5=68_962.5 N·m.
+        # Z=10×25/6=41.667 m³; σ=68_962.5/41.667=1655.1 N/m².
         r = _ok(
             "wind_load_on_formwork",
             wind_velocity_m_s=30, formwork_area_m2=50,
-            formwork_height_m=3, formwork_width_m=8,
+            formwork_height_m=5, formwork_width_m=10,
         )
         assert r["wind_pressure_kpa"] == pytest.approx(0.552, abs=0.001)
         assert r["wind_force_kn"] == pytest.approx(27.585, abs=0.002)
-        assert r["overturning_moment_kn_m"] == pytest.approx(41.378, abs=0.002)
-        assert r["bending_stress_n_m2"] == pytest.approx(3448.13, abs=0.05)
+        assert r["overturning_moment_kn_m"] == pytest.approx(68.963, abs=0.002)
+        assert r["bending_stress_n_m2"] == pytest.approx(1655.1, abs=0.05)
 
     def test_zero_wind(self):
         r = _ok(
             "wind_load_on_formwork",
             wind_velocity_m_s=0, formwork_area_m2=50,
-            formwork_height_m=3, formwork_width_m=8,
+            formwork_height_m=5, formwork_width_m=10,
         )
         assert r["wind_force_kn"] == pytest.approx(0.0, abs=1e-9)
 
@@ -921,16 +926,16 @@ class TestMaterialConsumption:
 
 
 class TestModulusOfRupture:
-    """fr = 2.4 √(10 fck) / 10  (kg/cm² form). Split-cylinder 1.78 √(10 fck)/10
+    """fr = 2.4 √f'c with f'c in kg/cm² (1 kg/cm² = 0.0980665 N/mm²). Split-cylinder 1.78 √f'c
     ≈ ACI 0.56 √f'c. The 2.4 factor is not ACI 0.62 √f'c — audited as coded.
     """
 
     def test_c40(self):
-        # √400=20; fr=2.4×20/10=4.8; ft=1.78×20/10=3.56; 3.56/40×100=8.9%.
+        # 407.886 kg/cm2, √ = 20.1962; fr=2.4×20.1962×0.0980665=4.753; ft=1.78×...=3.525; 3.525/40×100=8.8%.
         r = _ok("modulus_of_rupture", fck_n_mm2=40)
-        assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.8, abs=0.005)
-        assert r["split_cylinder_aci_n_mm2"] == pytest.approx(3.56, abs=0.01)
-        assert r["tensile_pct_of_compressive"] == pytest.approx(8.9, abs=0.05)
+        assert r["modulus_of_rupture_n_mm2"] == pytest.approx(4.753, abs=0.0005)
+        assert r["split_cylinder_aci_n_mm2"] == pytest.approx(3.525, abs=0.0005)
+        assert r["tensile_pct_of_compressive"] == pytest.approx(8.8, abs=0.05)
 
     def test_zero_fck_is_error(self):
         _err("modulus_of_rupture", fck_n_mm2=0)

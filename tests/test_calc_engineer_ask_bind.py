@@ -212,7 +212,7 @@ def test_modulus_of_rupture_engineer_ask_binds():
     inner = _ok("modulus_of_rupture", {
         "text": "modulus of rupture for fck 40 N/mm2",
     })
-    assert inner["modulus_of_rupture_n_mm2"] == pytest.approx(4.8, abs=0.005)
+    assert inner["modulus_of_rupture_n_mm2"] == pytest.approx(4.753, abs=0.0005)
 
 
 def test_rebar_by_area_engineer_ask_binds():
@@ -234,7 +234,7 @@ def test_masonry_wall_engineer_ask_binds():
 
 def test_wind_load_on_formwork_engineer_ask_binds():
     inner = _ok("wind_load_on_formwork", {
-        "text": "wind_load_on_formwork V=30 m/s, formwork area 50 m2, height 3 m, width 8 m",
+        "text": "wind_load_on_formwork V=30 m/s, formwork area 50 m2, height 5 m, width 10 m",
     })
     assert inner["wind_force_kn"] == pytest.approx(27.585, abs=0.01)
 

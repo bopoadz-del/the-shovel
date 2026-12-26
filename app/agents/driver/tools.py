@@ -117,8 +117,11 @@ def _input_line(key: str, p: Any) -> str:
                     else f"{p.lo:g} to {p.hi:g}")
     if getattr(p, "basis", ""):
         bits.append(BASIS_WORDS[p.basis])
+    choices = getattr(p, "choices", ())
+    if choices:
+        bits.append("one of " + ", ".join(f"{value}: {meaning}" for value, meaning in choices))
     if not p.required:
-        bits.append("optional")
+        bits.append(f"optional, {p.default} when not given" if choices else "optional")
     label = p.label or key.replace("_", " ")
     return f"{key} = {label}" + (f" ({', '.join(bits)})" if bits else "")
 
@@ -217,12 +220,19 @@ def _build_calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
     }
 
 
-def unsupported_calculation(calculation: Any) -> Optional[str]:
-    """The plan-time refusal for a calculation the formula registry does not
-    hold, else None. Fail-closed: no execution path permits an improvised
-    formula, so a name the registry does not hold is UNSUPPORTED and nothing
-    runs. A missing or blank name is None here -- the calculator's own
-    missing-input ask answers that, not this refusal."""
+def no_such_calculator(name: str) -> Dict[str, Any]:
+    """What a call or a plan step on a name the formula registry does not hold
+    is answered with: that it is no calculator, and what can be called."""
+    from app.agents.base.code_runner import NAME
+
+    return {"status": "no_such_calculator", "error": f"{name} is not a platform calculator", "use": NAME}
+
+
+def unsupported_calculation(calculation: Any) -> Optional[Dict[str, Any]]:
+    """The plan-time answer for a calculation the formula registry does not
+    hold (``no_such_calculator``), else None: nothing runs under that name. A
+    missing or blank name is None here -- the calculator's own missing-input
+    ask answers that, not this one."""
     from app.lib import formula_registry
 
     if not isinstance(calculation, str) or not calculation.strip():
@@ -230,9 +240,7 @@ def unsupported_calculation(calculation: Any) -> Optional[str]:
     name = calculation.strip()
     if formula_registry.get(name) is not None:
         return None
-    return (f"UNSUPPORTED: no registered formula named {name!r}. No execution path permits an "
-            "improvised formula: say that no registered formula covers this and ask what is missing, "
-            "or check the table of contents for a formula that does.")
+    return {"ok": False, "result": no_such_calculator(name)}
 
 
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).
@@ -241,6 +249,14 @@ RUN_STEP = "run_step"
 #: What a user reads while the model writes the sheet. A step is read by the
 #: name of the calculation it runs.
 SHEET_NAME = "Working sheet"
+
+
+def own() -> List[str]:
+    """The tools the loop runs itself: choosing a hat, the working sheet and
+    its steps, and the table of contents. None of them reads a document."""
+    from app.agents.driver import catalogue
+
+    return [SELECT_HAT, SHEET_UPDATE, RUN_STEP, catalogue.LOOKUP]
 
 
 def sheet_schemas() -> List[Dict[str, Any]]:
@@ -259,20 +275,22 @@ def sheet_schemas() -> List[Dict[str, Any]]:
                                                   "input takes it in the calculator list (a percentage "
                                                   "is %, whatever period the document says it runs "
                                                   "over); '-' for a pure number; 'date' for a date"},
-        "source": {"type": "string", "description": "user, or the document and page it was read from"}},
+        "source": {"type": "string", "description": "user; or the id or file name of what it was read from, "
+                                                    "as the platform printed it, then the page or clause"}},
         "required": ["id", "value", "unit"]}
     step = {"type": "object", "properties": {
         "id": {"type": "string", "description": "s1, s2, ..."},
         "entry": {"type": "string", "description": "formula:<calculation name>, e.g. formula:arithmetic_step"},
         "inputs": {"type": "object", "additionalProperties": True,
-                   "description": "each input of the formula: a given id (g1), an earlier step id (s1), "
-                                  "or a literal: an operator, a grade, a code, a wording; a list input "
+                   "description": "each input of the formula: a given id (g1), an earlier step id (s1; "
+                                  "s1.<name> when that step keeps several figures), or a literal: an "
+                                  "operator, a grade, a code, a wording; a list input "
                                   "names each of its figures the same way, as given or step "
                                   "ids ([\"g1\", \"g2\", \"g3\"])"},
         "output": {"type": "string", "description": "which output of the formula this step keeps, "
                                                     "by its name after 'Gives' in the calculator list: "
-                                                    "name it when the formula gives several figures "
-                                                    "(optional when it gives one)"}},
+                                                    "name it when one of several figures is wanted; "
+                                                    "a step that names none keeps every figure"}},
         "required": ["id", "entry", "inputs"]}
     missing = {"type": "object", "properties": {
         "for": {"type": "string", "description": "the plan step id (s1, s2, ...) that needs this input"},
@@ -295,7 +313,7 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "description": ("Run one plan step. Code resolves its inputs from the sheet, converts them to "
                             "the formula's units, runs the formula and writes the result on the sheet. "
                             "Every arithmetic step, even one division, is a step (formula:arithmetic_step). A step "
-                            "keeps one value: a calculator whose result is a table is called directly."),
+                            "keeps single values: a calculator whose result is a table is called directly."),
             "parameters": {"type": "object", "properties": {"step": {"type": "string"}},
                            "required": ["step"]}}},
     ]

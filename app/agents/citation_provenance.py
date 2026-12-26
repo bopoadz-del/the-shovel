@@ -58,6 +58,7 @@ SCOPE, stated so the edges are known rather than discovered:
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -65,7 +66,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Iterable, NamedTuple
+from typing import Any, Callable, Iterable, NamedTuple
 
 _LOG = logging.getLogger(__name__)
 
@@ -73,9 +74,25 @@ FLAG_ENV = "CITATION_PROVENANCE_GATE"
 
 UNVERIFIED_NOTE = (
     "\n\n_Unverified attribution removed: this answer named a source that "
-    "nothing in this turn actually read. The answer's content is unchanged; "
-    "only the unbacked attribution was taken out._"
+    "nothing in this turn actually read. Only that attribution was taken "
+    "out._"
 )
+
+
+def _sentences_removed_note(count: int) -> str:
+    """The note for whole sentences taken out of an answer: how many, and why."""
+    if not count:
+        return ""
+    said = ("1 sentence was removed from this answer: it credits" if count == 1 else
+            f"{count} sentences were removed from this answer: they credit")
+    return f"\n\n_{said} documents, and nothing this turn read backs that._"
+
+
+def _removal_notes(cut: tuple[bool, int]) -> str:
+    """The notes for what was taken out: (a source was named, sentences cut)."""
+    named, sentences = cut
+    return (UNVERIFIED_NOTE if named else "") + _sentences_removed_note(sentences)
+
 
 # PREFIX-YEAR-SEQ, identical in shape to
 # ``app.core.rag.retriever._CONTRACT_DOC_ID_RE`` so an id this module strips
@@ -290,6 +307,9 @@ class Evidence:
     """Every record for one turn, and the questions the gate asks of them."""
 
     records: list[EvidenceRecord] = field(default_factory=list)
+    #: What the turn read of the user's own earlier chats (``_said_records``).
+    #: Not evidence: no question below is asked of it.
+    said: list[EvidenceRecord] = field(default_factory=list)
 
     def any_corpus_read(self) -> bool:
         return any(r.reads_corpus for r in self.records)
@@ -453,6 +473,17 @@ def _told_note_records(content: Any) -> list[EvidenceRecord]:
                            source_class="user_note")]
 
 
+def _said_records(messages: Iterable[dict[str, Any]] | None) -> list[EvidenceRecord]:
+    """What the turn read of the user's own earlier chats: the result of each
+    private tool, whole. Kept apart from the records: nothing that reads the
+    turn's evidence finds it there, so it backs no figure, citation or given."""
+    from app.agents.core import tool_registry
+
+    return [EvidenceRecord(kind="said", text=str(m.get("content") or ""), tool=m.get("name"), source_class="said")
+            for m in messages or []
+            if isinstance(m, dict) and m.get("role") == "tool" and tool_registry.is_private(m.get("name"))]
+
+
 def _is_notes(name: Any) -> bool:
     from app.agents.core.tool_registry import is_notes
 
@@ -516,7 +547,9 @@ def _tool_passage_records(messages: Iterable[dict[str, Any]] | None) -> list[Evi
     """Retrieved passages that came back as a tool's result -- any tool result
     shaped ``{"result": {"results": [{"text": ...}, ...]}}`` -- one record per
     passage. Driver mode retrieves with tools, so this is where its passages
-    are; the old path's arrive in the injected retrieval message instead."""
+    are; the old path's arrive in the injected retrieval message instead.
+    A knowledge entry the catalogue opened is read the same way: the text it
+    came with (``states``) is a passage of the platform's knowledge."""
     records: list[EvidenceRecord] = []
     for m in messages or []:
         if not isinstance(m, dict) or m.get("role") != "tool":
@@ -525,6 +558,16 @@ def _tool_passage_records(messages: Iterable[dict[str, Any]] | None) -> list[Evi
             payload = json.loads(m.get("content") or "")
         except (TypeError, ValueError):
             continue
+        opened = payload.get("entries") if isinstance(payload, dict) else None
+        for entry in opened if isinstance(opened, list) else []:
+            if isinstance(entry, dict) and entry.get("kind") == "knowledge" and entry.get("states"):
+                file = str((entry.get("source") or {}).get("file") or "")
+                name = file.rsplit("/", 1)[-1] if file.endswith(".md") else str(entry.get("name") or "")
+                parts = entry["states"] if isinstance(entry["states"], list) else [entry["states"]]
+                records.extend(EvidenceRecord(
+                    kind="retrieval", source_name=name, source_class="general_knowledge", layer="general_knowledge",
+                    text="\n".join(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+                                   for v in part.values()) if isinstance(part, dict) else str(part)) for part in parts)
         result = payload.get("result") if isinstance(payload, dict) else None
         hits = result.get("results") if isinstance(result, dict) else None
         for hit in hits if isinstance(hits, list) else []:
@@ -562,9 +605,16 @@ def build_evidence(
 ) -> Evidence:
     """The turn's evidence objects. This is what a citation is rendered from.
     ``tool_passages``: also count passages returned by retrieval tools."""
+    from app.agents import answer_exit
+
     messages = list(messages or [])
     extra = _tool_passage_records(messages) if tool_passages else []
-    return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages))
+    said = _said_records(messages)
+    if said and answer_exit.turn_opened_a_document(
+            answer_exit.Turn(tool_messages=[m for m in messages if isinstance(m, dict)])):
+        said = []  # the figures of such a turn are read as if no earlier chat had been
+    return Evidence(records=_retrieval_records(rag_sys_msg) + extra + _message_records(messages),
+                    said=said)
 
 
 # A removal leaves a hole. Marking it lets the tidy pass clean up exactly the
@@ -696,6 +746,9 @@ class _CalculatorCredit:
     #: operand not stamped here and not matchable to the user's words or a
     #: retrieved chunk is "unresolved" -- never a guessed "derived" (ruling A).
     input_sources: dict[str, str] = field(default_factory=dict)
+    #: The result itself and the arguments of the call, as they were.
+    result: dict[str, Any] = field(default_factory=dict)
+    raw_inputs: str = ""
 
 
 def _parse_dict(raw: str) -> dict | None:
@@ -809,6 +862,8 @@ def _statement_credits(tool: str | None, payload: dict,
     from app.agents.core import tool_registry
 
     spec = tool_registry.result_spec(str(tool or ""))
+    if getattr(spec, "own_working", False):
+        return []  # the model's own working: marked as that (``_own_runs``), never as a calculator's
     stater = getattr(spec, "statement", None) or (lambda _result: ())
     try:
         statements = list(stater(payload) or [])
@@ -916,7 +971,8 @@ def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
         except Exception:  # noqa: BLE001 -- a missing badge must not drop the credit
             envelope = {}
 
-        raw_inputs = _governing_inputs(rec.inputs)
+        read = payload.get("read_from_words")
+        raw_inputs = {**(read if isinstance(read, dict) else {}), **_governing_inputs(rec.inputs)}
         src_map = payload.get("_input_sources")
         src_map = src_map if isinstance(src_map, dict) else {}
         credits.append(_CalculatorCredit(
@@ -933,6 +989,8 @@ def _calculator_credits(ev: Evidence) -> list[_CalculatorCredit]:
                 calculation, result, user_text, passed=raw_inputs,
             ),
             envelope=envelope,
+            result=result,
+            raw_inputs=rec.inputs,
         ))
     return credits
 
@@ -1350,8 +1408,10 @@ def gate(
 ) -> str:
     """Strip attributions no evidence record backs; flag the answer when any
     were removed. ``annotate=False`` strips only (one piece of a streamed
-    answer; see ``closing_notes``). Content is never rewritten. Never raises -- a gate that can
-    break an answer is a gate that gets switched off."""
+    answer; see ``closing_notes``). Where a calculator gave the figure, a whole
+    sentence that credits documents the turn never read is taken out; the note
+    says how many were. Never raises -- a gate that can break an answer is a
+    gate that gets switched off."""
     try:
         if not _enabled() or not text or not text.strip():
             return text
@@ -1363,8 +1423,7 @@ def gate(
         removed += r
         out, r = _strip_source_lines(out, ev, credits, text)
         removed += r
-        out, r = _strip_unbacked_retrieval_prose(out, ev, credits, text)
-        removed += r
+        out, sentences = _strip_unbacked_retrieval_prose(out, ev, credits, text)
         out, r = _strip_inline_chunk_credits(out, ev, credits, text)
         removed += r
 
@@ -1385,29 +1444,27 @@ def gate(
         if not annotate:
             # A piece of a streamed answer: strip only; the stream adds the
             # calculator credit and the note once, at its end (closing_notes).
-            if removed:
+            if removed or sentences:
                 _LOG.warning(
                     "citation_provenance: removed %d unbacked attribution(s): %s",
-                    len(removed), removed[:5],
+                    len(removed + sentences), (removed + sentences)[:5],
                 )
-                if any(names_a_reference(r) for r in removed):
-                    _REMOVED_IN_PIECE.set(True)
+                named, cut = _REMOVED_IN_PIECE.get()
+                _REMOVED_IN_PIECE.set((named or any(names_a_reference(r) for r in removed), cut + len(sentences)))
             return text if out == text else out
         credit = _missing_calculator_credit(out, credits, text)
         defaults = _missing_default_lines(out, credits, text)
         extra = "\n".join(part for part in (defaults, credit) if part)
-        if not removed and not extra:
+        if not removed and not sentences and not extra:
             return text if out == text else out
-        if removed:
+        if removed or sentences:
             _LOG.warning(
                 "citation_provenance: removed %d unbacked attribution(s): %s",
-                len(removed), removed[:5],
+                len(removed + sentences), (removed + sentences)[:5],
             )
         if extra:
             out = out.rstrip() + "\n\n" + extra
-        if any(names_a_reference(r) for r in removed):
-            out += UNVERIFIED_NOTE
-        return out
+        return out + _removal_notes((any(names_a_reference(r) for r in removed), len(sentences)))
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("citation_provenance failed; passing answer through")
         return text
@@ -1436,29 +1493,34 @@ def names_a_reference(attribution: str) -> bool:
                 or _PASSAGE_KEY_RE.search(text))
 
 
-#: Set when a piece checked with annotate=False had an attribution removed.
-_REMOVED_IN_PIECE: "_contextvars.ContextVar[bool]" = _contextvars.ContextVar(
-    "citation_removed_in_piece", default=False)
+#: What the pieces checked with annotate=False lost so far this turn: whether a
+#: source was named, and how many whole sentences were cut.
+_REMOVED_IN_PIECE: "_contextvars.ContextVar[tuple[bool, int]]" = _contextvars.ContextVar(
+    "citation_removed_in_piece", default=(False, 0))
 
 
 def closing_notes(answer: str, messages: list[dict[str, Any]] | None, *,
-                  tool_passages: bool = False, removed: bool = False) -> str:
+                  tool_passages: bool = False, removed: tuple[bool, int] = (False, 0),
+                  said: Iterable[tuple[str, str, Any]] = ()) -> str:
     """What a streamed answer gets once, at its end: the calculator credit it
-    does not already carry, and the note when any piece lost an attribution."""
+    does not already carry, and the notes for what its pieces lost. ``said``:
+    the defaults (calculation, input, value) the answer already states."""
+    from app.lib.source_labels import default_sentence
+
     try:
         ev = build_evidence(None, messages, tool_passages=tool_passages)
         credits = _calculator_credits(ev)
         credit = _missing_calculator_credit(answer, credits, answer)
-        defaults = _missing_default_lines(answer, credits, answer)
+        stated = {default_sentence(*row) for row in said}
+        defaults = "\n".join(line for line in _missing_default_lines(answer, credits, answer).split("\n")
+                             if line not in stated)
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("closing_notes failed; no credit appended")
         credit = ""
         defaults = ""
     extra = "\n".join(part for part in (defaults, credit) if part)
     out = ("\n\n" + extra) if extra else ""
-    if removed:
-        out += UNVERIFIED_NOTE
-    return out
+    return out + _removal_notes(removed)
 
 
 # ── Figure provenance ────────────────────────────────────────────────────────
@@ -1510,38 +1572,6 @@ def _scale_written(text: str, m: re.Match) -> tuple[float, str, int] | None:
     return _CG_MAGNITUDE[scale.group(1).lower()], scale.group(1), scale.end()
 
 
-def _sizes_written(text: str, m: re.Match, value: float) -> tuple[float, ...]:
-    """The sizes a figure mention can be: the number as written and, when a
-    multiplier follows it, the number at that scale."""
-    scale = _scale_written(text, m)
-    return (value,) if scale is None else (value, value * scale[0])
-
-
-def _held_as_written(text: str, m: re.Match, written: float, decimals: int,
-                     held: Iterable[tuple[float, str | None]]) -> bool:
-    """True when ``held`` holds the figure mention ``m`` (its number
-    ``written`` with its sign, to ``decimals`` places), read as written.
-
-    A multiplier after the number ("22.08 M", "22,080 thousand") makes it
-    the same quantity at that scale, to the digits written: it is held by a
-    result that is that number times the multiplier, in a unit of the kind
-    written after the multiplier (or the currency before the number). A
-    short form that is also a unit ("m" is a metre) is that unit against a
-    result of the unit's kind, and the multiplier against any other: the
-    result on the sheet decides which it is."""
-    if held_by_a_tool(written, _mention_unit(text, m), decimals, held):
-        return True
-    scale = _scale_written(text, m)
-    if scale is None:
-        return False
-    factor, word, end = scale
-    as_unit = _unit_kind(word)
-    unit = (m.group("pre") or "").strip() or _unit_written_after(text[end:end + 48])
-    at_scale = [(n, u) for n, u in held
-                if not (as_unit and u and (_unit_kind(u) or ("",))[0] == as_unit[0])]
-    return held_by_a_tool(written * factor, unit, decimals - round(math.log10(factor)), at_scale)
-
-
 def _nums(text: str) -> list[float]:
     from app.core.llm_memory import FIGURE
 
@@ -1583,50 +1613,6 @@ def _rescaled(values: Iterable[float]) -> set[float]:
     return vals | {v * 1000 for v in vals} | {v / 1000 for v in vals}
 
 
-def _working(values: set[float]) -> set[float]:
-    """Pairwise working on grounded numbers: a substitution line explains the
-    calculator's arithmetic; it does not invent a figure."""
-    out: set[float] = set()
-    vals = sorted(values)[:40]
-    for a in vals:
-        for b in vals:
-            out.add(a * b)
-            out.add(a + b)
-            out.add(abs(a - b))
-            if b:
-                out.add(a / b)
-    return out
-
-
-# Generic quantity and unit words of a figure ask. Stripping them (with the
-# question's function words) leaves the subject a cited sentence must name.
-_ASK_QUANTITY_UNIT_WORDS = frozenset({
-    "day", "week", "month", "year", "hour", "minute",
-    "quantity", "amount", "number", "value", "period", "time", "rate", "price",
-    "length", "width", "depth", "height", "volume", "area", "weight", "count",
-    "mm", "cm", "km", "meter", "metre", "sqm", "cum", "kg", "tonne", "ton",
-    "percent", "percentage", "unit", "cost", "m2", "m3",
-})
-
-
-def _asked_subject_tokens(question: str) -> set[str]:
-    """The content words of a figure ask: the operator's words left after
-    stripping the question's function words and generic quantity/unit words.
-    These are the tokens a cited sentence must name when a chunk carries
-    competing figures for the asked quantity (B11). No per-case nouns."""
-    from app.agents.runtime import _ASK_FUNCTION_WORDS, _singular
-
-    out: set[str] = set()
-    for w in re.findall(r"[a-z]{3,}", (question or "").lower()):
-        s = _singular(w)
-        if w in _ASK_FUNCTION_WORDS or s in _ASK_FUNCTION_WORDS:
-            continue
-        if s in _ASK_QUANTITY_UNIT_WORDS or w in _ASK_QUANTITY_UNIT_WORDS:
-            continue
-        out.add(s)
-    return out
-
-
 def _sentence_containing(text: str, value: float) -> str | None:
     """The sentence of a chunk whose numbers hold ``value``, else None."""
     for sent in re.split(r"(?<=[.!?])\s+|\n+", (text or "")):
@@ -1643,13 +1629,11 @@ def _figure_unit(m: re.Match[str]) -> str:
     return _singular(raw) if raw else ""
 
 
-def _competing_figure_sentences(
-    text: str, value: float, unit: str, subject: set[str],
-) -> list[tuple[str, str, float]]:
+def _competing_figure_sentences(text: str, value: float, unit: str) -> list[tuple[str, str]]:
     """Each competing figure in ``text`` (same unit, not the stated ``value``)
-    as ``(shown figure, its sentence, that sentence's subject score)``, in
-    first-appearance order and deduped by shown text."""
-    out: list[tuple[str, str, float]] = []
+    as ``(shown figure, its sentence)``, in first-appearance order and deduped
+    by shown text."""
+    out: list[tuple[str, str]] = []
     seen: set[str] = set()
     for m2, v2 in _figure_mentions(text):
         if _close(value, v2):
@@ -1660,44 +1644,19 @@ def _competing_figure_sentences(
         if shown in seen:
             continue
         seen.add(shown)
-        sentence = _sentence_containing(text, v2) or ""
-        out.append((shown, sentence, _subject_score(sentence, subject)))
+        out.append((shown, _sentence_containing(text, v2) or ""))
     return out
 
 
-def _subject_score(sentence: str | None, subject: set[str]) -> float:
-    """The share of the ask's content tokens the cited sentence names, in
-    [0, 1], compared after ``_singular`` -- the same form
-    ``_asked_subject_tokens`` stores them in. A sentence word names a token
-    when it is the token, its plural, or a derived form whose base is the
-    token (prefix, min length 4): "builder" names "build", "worker"
-    names "work". Only tokens of length >= 4 are
-    verifiable; an ask with none scores 0.0 so the ambiguity stays surfaced,
-    not hidden (B11)."""
-    from app.agents.runtime import _singular, _token_is_noun
-
-    words = {_singular(w) for w in re.findall(r"[a-z]{3,}", (sentence or "").lower())}
-    meaningful = [t for t in subject if len(t) >= 4]
-    if not meaningful:
-        return 0.0
-    hits = sum(1 for t in meaningful if any(_token_is_noun(t, w) for w in words))
-    return hits / len(meaningful)
-
-
-def _entry_for_record(
-    rec: EvidenceRecord, figure: str, sentence: str | None = None,
-) -> dict[str, Any]:
+def _entry_for_record(rec: EvidenceRecord) -> dict[str, Any]:
+    """The panel entry of a retrieved passage: its document, page and layer."""
     from app.agents.provenance_trail import SOURCE_GENERAL, SOURCE_PROJECT
 
-    gk = (rec.layer or "") == "general_knowledge"
-    entry: dict[str, Any] = {
-        "figure": figure, "source": SOURCE_GENERAL if gk else SOURCE_PROJECT,
+    return {
+        "source": SOURCE_GENERAL if (rec.layer or "") == "general_knowledge" else SOURCE_PROJECT,
         "doc_id": rec.doc_id, "doc_name": rec.source_name or None, "page": rec.page,
         "chunk_index": rec.chunk_index,
     }
-    if sentence:
-        entry["sentence"] = sentence
-    return entry
 
 
 def _input_unit(calculation: str, name: str) -> str:
@@ -1713,22 +1672,26 @@ def _input_unit(calculation: str, name: str) -> str:
     return "" if unit == "-" else unit
 
 
-def _input_rows(
-    calculation: str,
-    inputs: dict[str, Any] | None,
-    user_vals: set[float],
-    retrievals: list[EvidenceRecord],
-    stamped: dict[str, str] | None = None,
-) -> list[dict[str, Any]]:
+def _input_rows(calculation: str, inputs: dict[str, Any] | None, texts: list[Any],
+                stamped: dict[str, str] | None = None, said: list[Any] | None = None) -> list[dict[str, Any]]:
     """S-12a: each calculator input as {name, value, unit, source}. The unit is
     the declared registry Param. The source is, in order: the origin STAMPED at
     compose time (project_data / user_text / document:<chunk_id>); else
     user_text when the operator stated the value; else document:<chunk_id> when
-    it appears in a retrieved chunk; else "unresolved". An unstamped operand is
-    never guessed as "derived" -- that would invent a fact (ruling A)."""
+    one document of the turn holds it, and only one; else the model's own
+    working or its assumption, when that gave it; else "unresolved". An
+    unstamped operand is never guessed as "derived" -- that would invent a fact
+    (ruling A). ``texts`` are the turn's own texts (``figure_sources``).
+
+    ``said`` is what the turn read of the user's earlier chats
+    (``figure_sources.said_before``), tried last: an input found only in an
+    earlier answer stays "unresolved" and gains ``said_in`` {chat, on}, so an
+    old figure passed straight to the calculator is named and dated under the
+    result; one found in the user's own earlier words is the user's, dated."""
+    from app.agents import figure_sources
+
     stamped = stamped or {}
     rows: list[dict[str, Any]] = []
-    scaled_user = _rescaled(user_vals)
     for name, value in (inputs or {}).items():
         if isinstance(value, list):
             # A list-valued operand collapses to ONE row: how many entries it
@@ -1738,46 +1701,121 @@ def _input_rows(
             rows.append({"name": name, "value": f"{len(value)} bands",
                          "unit": "", "source": stamped.get(name) or "unresolved"})
             continue
-        source = stamped.get(name) or ""
-        if not source:
-            try:
-                fval: float | None = float(value)
-            except (TypeError, ValueError):
-                fval = None
-            if fval is not None and _match(fval, scaled_user):
-                source = "user_text"
-            elif fval is not None:
-                for rec in retrievals:
-                    if _match(fval, _nums(rec.text)):
-                        cid = rec.doc_id or rec.source_name or "chunk"
-                        source = (f"document:{cid}#{rec.chunk_index}"
-                                  if rec.chunk_index is not None else f"document:{cid}")
-                        break
-        rows.append({"name": name, "value": value,
-                     "unit": _input_unit(calculation, name),
-                     "source": source or "unresolved"})
+        unit = _input_unit(calculation, name)
+        source = stamped.get(name) or figure_sources.source_of_input(value, unit, texts)
+        row = {"name": name, "value": value, "unit": unit, "source": source or "unresolved"}
+        if not source and said:
+            marks = figure_sources.said_of_input(value, unit, said)
+            if marks:
+                row["said_in"] = marks["said_in"]
+                row["source"] = "user_text" if marks.get("source") else "unresolved"
+        rows.append(row)
     return rows
 
 
-class _TurnFigures(NamedTuple):
-    """What a turn's evidence holds for its answer's figures. None of it
-    depends on the answer's words, so it is read once for all of them."""
-    subject_tokens: set[str]
-    retrievals: list[Any]
-    calc_entries: list[tuple[set[float], dict[str, Any]]]
-    stated_entries: list[tuple[set[float], dict[str, Any]]]
-    user_vals: set[float]
-    told_vals: set[float]
-    told_notes: list[Any]
-    working: set[float]
-    tools_hold: list[Any]
-    steps: list[tuple[str, float, list[str]]]
+class _OwnRun(NamedTuple):
+    """One run of a tool registered ``own_working``: what the call was given
+    and the quantities it returned."""
+    given: list[float]
+    figures: list[tuple[float, str | None]]
+
+
+def _own_runs(ev: Evidence) -> list[_OwnRun]:
+    """Every run of the model's own working in the turn, by the tool's own
+    declaration. A number the call was GIVEN is not the run's figure where the
+    run only repeats it; a run that failed returned nothing."""
+    from app.agents.core import tool_registry
+
+    runs: list[_OwnRun] = []
+    for rec in ev.records:
+        spec = tool_registry.result_spec(str(rec.tool or "")) if rec.kind == "tool_run" else None
+        payload = _parse_dict(rec.text) if getattr(spec, "own_working", False) else None
+        if payload is None or payload.get("ok") is False:
+            continue
+        held: list[tuple[float, str | None]] = []
+        _json_quantities(payload, held)
+        given = _call_given_figures(rec.inputs)
+        was_given = _one_of(given)
+        runs.append(_OwnRun(given, [(n, u) for n, u in held if u is not None and not was_given(abs(n))]))
+    return runs
+
+
+def _own_marks(runs: list[_OwnRun], sheet: dict[str, Any] | None
+               ) -> tuple[list[tuple[float, str | None]], list[tuple[float, str | None]], dict[str, str]]:
+    """The weakest source of each chain: (the runs' figures that rest on no
+    assumption, those that rest on one, and per sheet step its mark --
+    ``SOURCE_OWN``, ``ASSUMPTION``, or absent for a step that rests on
+    neither). An assumption is followed through a run that was given it and a
+    step that reads that run's figure, however many times."""
+    from app.agents import provenance_trail as pt
+    from app.agents.driver import sheet as working_sheet
+
+    results = working_sheet.code_results(sheet)
+    under = {row["step"]: working_sheet.givens_under(sheet, row["step"]) for row in results}
+    givens = (sheet or {}).get("givens") or []
+    guessed = [(float(g["value"]), str(g.get("unit") or "")) for g in givens
+               if working_sheet.is_assumption(g) and _finite_number(g.get("value"))]
+    assumed = {abs(n) for n, _u in guessed}
+    resting: set[int] = set()
+    marks: dict[str, str] = {}
+    grew = True
+    while grew:
+        grew = False
+        for i, run in enumerate(runs):
+            if i not in resting and any(_match(n, _rescaled(assumed)) for n in run.given):
+                resting.add(i)
+                assumed |= {abs(n) for n, _u in run.figures}
+                grew = True
+        for row in results:
+            own = [g for g in under[row["step"]] if g.get("checked") == pt.SOURCE_OWN]
+            if marks.get(row["step"]) != working_sheet.ASSUMPTION and (
+                    any(working_sheet.is_assumption(g) for g in under[row["step"]])
+                    or any(_finite_number(g.get("value")) and _match(abs(float(g["value"])), assumed)
+                           for g in own)):
+                marks[row["step"]] = working_sheet.ASSUMPTION
+                assumed |= {abs(r["value"]) for r in results if r["step"] == row["step"]}
+                grew = True
+            elif own:
+                marks.setdefault(row["step"], pt.SOURCE_OWN)
+    own_figures = [q for i, run in enumerate(runs) if i not in resting for q in run.figures]
+    return own_figures, guessed + [q for i in sorted(resting) for q in runs[i].figures], marks
+
+
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _credit_entry(credit: _CalculatorCredit, texts: list[Any], said: list[Any] | None = None) -> dict[str, Any]:
+    """The panel entry of a calculator run: its formula, its inputs each with
+    its own source, and the badge of the method it used. The weakest source
+    among its inputs is its own."""
+    from app.agents import provenance_trail as pt
+    from app.agents.driver.sheet import ASSUMPTION
+
+    entry: dict[str, Any] = {
+        "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
+        "inputs": _input_rows(credit.calculation, credit.inputs, texts, credit.input_sources, said)}
+    given_by = {row["source"] for row in entry["inputs"]}
+    entry["source"] = next((s for s in (ASSUMPTION, pt.SOURCE_OWN) if s in given_by), entry["source"])
+    # Thread the envelope_provenance badge + the default lines onto the
+    # entry so "Why this answer" can state WHERE the figure came from
+    # (kernel / reference_table / improvised, the standard, certified)
+    # and which inputs the formula had to default. S-12a.
+    if credit.envelope:
+        for key in ("provenance", "standard", "certified"):
+            entry[key] = credit.envelope.get(key)
+    defaults = list(credit.default_lines) + [line for _code, line in credit.currency_defaults]
+    if defaults:
+        entry["defaults"] = defaults
+    return entry
 
 
 def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, Any]] | None,
-                  *, enforce: bool, tool_passages: bool) -> _TurnFigures:
-    """The turn's evidence, read for the figures it holds."""
-    from app.agents import provenance_trail as pt
+                  *, tool_passages: bool, sheet: dict[str, Any] | None = None) -> Any:
+    """The turn's evidence, read for the figures it holds
+    (``figure_sources.Turn``). ``sheet`` is the working sheet the turn ended
+    with; without it, the newest one a tool result handed back."""
+    from app.agents import figure_sources
 
     # S-12a PR-2: a composed project-rate calc (delay_damages_daily) is
     # mirrored as a credited turn so its rate + ACA read project_data, not
@@ -1785,237 +1823,61 @@ def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, A
     from app.agents.runtime import credit_composed_rate_turns
     credit_composed_rate_turns(messages)
     ev = build_evidence(rag_sys_msg, messages, tool_passages=tool_passages)
-    user_vals: set[float] = set()
-    for rec in ev.records:
-        if rec.kind == "user":
-            user_vals = set(_nums(rec.text))  # the latest operator turn wins
-    from app.core import llm_memory
-
-    # A told note's figures, read as every told check reads them
-    # (llm_memory.note_figures): its values, never its key names.
-    told_notes = [json.loads(rec.text) for rec in ev.records if rec.kind == "user_note"]
-    told_vals = {n for note in told_notes for n in llm_memory.note_figures(note)}
-    retrievals = [r for r in ev.records if r.kind == "retrieval" and r.text]
-    # B11: the words of the ask a cited sentence must name when a chunk
-    # carries competing figures in the same unit. Derived only on the
-    # enforced (exit) path; the record path stays unchanged.
-    subject_tokens: set[str] = set()
-    if enforce:
-        from app.agents.runtime import _latest_operator_ask
-
-        subject_tokens = _asked_subject_tokens(_latest_operator_ask(messages))
-    calc_entries: list[tuple[set[float], dict[str, Any]]] = []
-    # A tool's stated figures are matched directly and by nothing else:
-    # they stay out of the pool the pairwise working is built from.
-    stated_entries: list[tuple[set[float], dict[str, Any]]] = []
-    for credit in _calculator_credits(ev):
-        # A figure is credited to a tool for the number it RETURNED, never
-        # for a value it was merely GIVEN: an input came from the user or
-        # a document and is already accounted as such. Pooling the inputs
-        # let an unrelated attempt (a BOQ op the answer disavows, a probe
-        # it did not use) steal the operator's own figure into "Why this
-        # answer" (M13 / UI R6).
-        nums = set(credit.result_numbers)
-        meta: dict[str, Any] = {
-            "source": pt.SOURCE_CALCULATOR, "formula": credit.calculation,
-            "inputs": _input_rows(credit.calculation, credit.inputs, user_vals,
-                                  retrievals, credit.input_sources)}
-        # Thread the envelope_provenance badge + the default lines onto the
-        # entry so "Why this answer" can state WHERE the figure came from
-        # (kernel / reference_table / improvised, the standard, certified)
-        # and which inputs the formula had to default. S-12a.
-        if credit.envelope:
-            meta["provenance"] = credit.envelope.get("provenance")
-            meta["standard"] = credit.envelope.get("standard")
-            meta["certified"] = credit.envelope.get("certified")
-        defaults = list(credit.default_lines) + [line for _code, line in credit.currency_defaults]
-        if defaults:
-            meta["defaults"] = defaults
-        calc_entries.append((nums, meta))
-    # A platform workflow's own result is a source too: the figures its
-    # answer carries (an EVM's CV and EAC, a cash flow's month rows) were
-    # produced by the run, not by the model.
-    sheets: list[dict[str, Any]] = []
-    # What the calculators returned, before the workflows are added: the
-    # given check below reads a workflow's answer itself, with its signs.
-    calculator_numbers = [set(nums) for nums, _meta in calc_entries]
-    for rec in ev.records:
-        if rec.kind != "tool_run":
-            continue
-        try:
-            payload = json.loads(rec.text or "")
-        except (TypeError, ValueError):
-            continue
-        if (isinstance(payload, dict) and payload.get("ok") and payload.get("workflow")
-                and isinstance(payload.get("answer"), str)):
-            nums = set(_nums(payload["answer"]))
-            if nums:
-                calc_entries.append((nums, {"source": pt.SOURCE_CALCULATOR,
-                                            "formula": str(payload["workflow"]), "inputs": {}}))
-        if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
-            sheets.append(payload["sheet"])
-        if isinstance(payload, dict):
-            # What the tool declares its result states (``statement=``):
-            # only a figure stated with the source rows behind it.
-            stated_entries.extend(_statement_credits(rec.tool, payload, pt.SOURCE_CALCULATOR))
-            stated_entries.extend(_refusal_credits(payload, pt.SOURCE_CALCULATOR, rec.inputs))
-    # Every sheet write and step hands the whole sheet back, so the newest
-    # one holds every result; the older copies are read by nothing.
-    sheets = sheets[-1:]
-    # A working sheet handed back by a tool run carries the results code
-    # wrote on it (a step run by the formula registry). The step is code's
-    # arithmetic, but on numbers the model put on the sheet, so a result
-    # is a figure from code only when every number it rests on was given
-    # by the user (any turn), read from a retrieved passage, or produced
-    # by a calculator or workflow run. Otherwise it is the model's own
-    # number passed through a formula, and it gets no credit.
-    if sheets:
-        from app.agents.driver import sheet as working_sheet
-
-        users_gave, tools_gave, passages_gave = _given_sources(
-            ev, calculator_numbers, _workflow_answers(ev))
-        # A given a tool result of the turn holds (a table's total, a
-        # looked-up rate) was given by that tool.
-        tools_gave = tools_gave + [(n, u) for n, u in tool_quantities(ev) if u is not None]
-        # A given code marked as the user's own (checked when it was
-        # written, possibly in an earlier turn whose message is not in
-        # front of this check) is the user's figure when the answer
-        # quotes it.
-        for sheet_payload in sheets:
-            user_vals |= {abs(v) for v in working_sheet.user_givens(sheet_payload)}
-
-        for sheet_payload in sheets:
-            for row in working_sheet.code_results(sheet_payload):
-                rests = working_sheet.rests_quantities(sheet_payload, row["step"])
-                if all(_quantity_given(n, unit, users_gave, tools_gave, passages_gave)
-                       for n, unit in rests):
-                    # The answer's figures are matched on size, so a
-                    # result is pooled by its size and credited only to
-                    # a figure written with the same sign.
-                    calc_entries.append(({abs(row["value"])}, {
-                        "source": pt.SOURCE_CALCULATOR, "formula": row["entry"], "inputs": {},
-                        "step": row["step"], "unit": row["unit"],
-                        _RESULT_SIGN: row["value"] < 0}))
-    calc_pool: set[float] = set()
-    for nums, _meta in calc_entries:
-        calc_pool |= nums
-    # "Working" lets a substitution line through: a pairwise sum, product,
-    # difference or quotient of the sizes of grounded numbers. A turn that
-    # carries a working sheet has none: there every arithmetic step is a
-    # step code ran, so a figure is a tool's result, a passage's figure,
-    # the user's own, or a step's result written with the sign code
-    # wrote. A figure that is none of these is the model's own -- a step
-    # result with its sign turned, or the result of a step that ran on a
-    # quantity nobody gave -- and sizes worked pairwise would let exactly
-    # those back in (43 and 10 make 33 and 53 whatever the signs were).
-    working = _working(_rescaled(calc_pool | user_vals)) if calc_entries and not sheets else set()
-    return _TurnFigures(subject_tokens, retrievals, calc_entries, stated_entries, user_vals, told_vals,
-                        told_notes, working, tool_quantities(ev), _step_results(sheets))
+    if sheet is None:
+        for rec in ev.records:
+            payload = _parse_dict(rec.text) if rec.kind == "tool_run" else None
+            if isinstance(payload, dict) and isinstance(payload.get("sheet"), dict):
+                sheet = payload["sheet"]  # each hands the whole sheet back: the newest holds every result
+    # What the model worked out itself, and what of it rests on an assumption.
+    own = _own_marks(_own_runs(ev), sheet)
+    held_by = figure_sources.holders(ev, own)
+    return figure_sources.Turn(
+        held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet, own)),
+        "\n".join(str(g.get("source") or "") for g in (sheet or {}).get("givens") or [] if isinstance(g, dict)),
+        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev))
 
 
-def _mark_figures(text: str, turn: _TurnFigures, enforce: bool) -> list[dict[str, Any]]:
-    """Every figure of ``text`` with its source among what the turn holds."""
+def _rested(ev: Any, sheet: dict[str, Any] | None, own: Any) -> Callable[[str], str]:
+    """What a step's result rests on, "" when a number under it was given by
+    nobody. The step is code's arithmetic, but on numbers the model put on the
+    sheet: it is a figure from code only when every number it rests on was
+    given by the user (any turn), read from a retrieved passage, or produced by
+    a calculator, a workflow or a tool. One that came from the model's own
+    working or its assumption (``own``: ``_own_marks``) makes the result that."""
     from app.agents import provenance_trail as pt
+    from app.agents.driver import sheet as working_sheet
 
-    (subject_tokens, retrievals, calc_entries, stated_entries, user_vals, told_vals,
-     told_notes, working, tools_hold, steps) = turn
-    # A figure present in several retrieved chunks belongs to the chunk
-    # the answer CITES, not the first chunk that happens to contain it
-    # (an uncited chunk must not steal the credit from the cited one).
-    # When the answer cites nothing, the pool is unchanged, so a figure
-    # restated without a citation still grounds to the chunk it came from.
-    cited = [r for r in retrievals if _answer_cites_record(text, r)]
-    attrib_pool = cited + [r for r in retrievals if r not in cited]
-    entries: list[dict[str, Any]] = []
-    for m, value in _figure_mentions(text):
-        fig = m.group(0).strip()
-        entry: dict[str, Any] | None = None
-        # S1a: attribute a figure to its SOURCE before crediting the user.
-        # "user_input" is a claim and must be proved against the user's own
-        # numbers only -- but a contract figure gets folded into the operator
-        # turn (RAG fold / predispatch), so user_vals is polluted with
-        # document numbers. Checking the calculator and the retrieved chunks
-        # FIRST means a figure that came from a project/general chunk is
-        # credited to that chunk, and user_input is reached only when the
-        # value matches the user's numbers AND nothing else produced it. A
-        # figure the user never typed can therefore never read user_input.
-        written = -value if _written_negative(text, m) else value
-        decimals = _written_decimals(m.group("num"))
-        sizes = _sizes_written(text, m, value)
-        for nums, meta in (*calc_entries, *stated_entries):
-            if _RESULT_SIGN in meta:
-                # A step's result is one quantity: the answer's figure is
-                # it only at the precision written, in a unit of its kind,
-                # with the sign code wrote.
-                result = [(-n if meta[_RESULT_SIGN] else n, str(meta.get("unit") or "")) for n in nums]
-                if not (_held_as_written(text, m, written, decimals, result)
-                        or _step_holding(text, m, written, decimals,
-                                         [s for s in steps if s[0] == meta["step"]])):
-                    continue
-            elif not any(_match(size, _rescaled(nums)) for size in sizes):
-                continue
-            entry = {"figure": fig, **{k: v for k, v in meta.items() if k != _RESULT_SIGN}}
-            break
-        if entry is None:
-            for rec in attrib_pool:
-                held = [size for size in sizes if _match(size, _nums(rec.text))]
-                if held:
-                    if enforce:
-                        # B11: sentence-level grounding. The chunk's own
-                        # sentence for the figure is recorded with its
-                        # subject score -- the share of the ask's content
-                        # tokens it names -- kept on every chunk-credited
-                        # entry. A chunk holding competing figures in the
-                        # same unit caps the credit to the general tier
-                        # when that sentence names the subject only weakly,
-                        # and when a competing figure's sentence names it
-                        # strictly better, the answer gains one line
-                        # surfacing that figure as the clause's figure
-                        # instead of silently headlining the wrong one.
-                        sentence = _sentence_containing(rec.text, held[0])
-                        score = _subject_score(sentence, subject_tokens)
-                        details = _competing_figure_sentences(
-                            rec.text, held[0], _figure_unit(m), subject_tokens)
-                        competing = [shown for shown, _sent, _sc in details]
-                        entry = _entry_for_record(rec, fig, sentence=sentence)
-                        entry["subject_score"] = score
-                        if competing:
-                            entry["competing"] = competing
-                            best = max(details, key=lambda d: d[2])
-                            surfaced = best[2] > score
-                            if score < 0.5 or surfaced:
-                                entry["source"] = pt.SOURCE_GENERAL
-                            if surfaced:
-                                entry["clause_figure"] = best[0]
-                                entry["clause_sentence"] = best[1]
-                    else:
-                        entry = _entry_for_record(rec, fig)
-                    break
-        if entry is None and any(_match(size, _rescaled(user_vals)) for size in sizes):
-            entry = {"figure": fig, "source": pt.SOURCE_USER}
-        if entry is None and any(_match(size, _rescaled(told_vals)) for size in sizes):
-            entry = {"figure": fig, "source": pt.SOURCE_USER_NOTE, "doc_name": pt.USER_NOTE_LABEL,
-                     "sentence": _told_words(value, told_notes)}
-        if entry is None and working and _match(value, working):
-            entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "working": True}
-        # A figure a tool result of this turn holds -- the number at the
-        # precision the answer writes it to, in a unit of the same kind --
-        # is that tool's figure, whichever tool returned it.
-        if entry is None and _held_as_written(text, m, written, decimals, tools_hold):
+    users, tools, passages = _given_sources(
+        ev, [set(c.result_numbers) for c in _calculator_credits(ev)], _workflow_answers(ev))
+    tools = tools + [(n, u) for n, u in tool_quantities(ev) if u is not None]
+    worked, assumed, chain = own
 
-            entry = {"figure": fig, "source": pt.SOURCE_CALCULATOR, "tool_result": True}
-        entries.append(_flagged(entry or {"figure": fig, "source": None},
-                                _step_holding(text, m, written, decimals, steps)))
-    return entries
+    def rested(step: str) -> str:
+        loose = [(n, unit) for n, unit in working_sheet.rests_quantities(sheet or {}, step)
+                 if not _quantity_given(n, unit, users, tools, passages)]
+        if not all(_quantity_given(n, unit, [], worked + assumed, []) for n, unit in loose):
+            return ""
+        if chain.get(step) or not loose:
+            return chain.get(step) or pt.SOURCE_CALCULATOR
+        # A number written in the plan that only the model's own working gave
+        # makes the step own working too.
+        mine = all(_quantity_given(n, unit, [], worked, []) for n, unit in loose)
+        return pt.SOURCE_OWN if mine else working_sheet.ASSUMPTION
+
+    return rested
 
 
-def figure_marks(pieces: list[str], messages: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+def figure_marks(pieces: list[str], messages: list[dict[str, Any]] | None,
+                 sheet: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """The marks of an answer's pieces, each read as the exit check reads it
     (``figure_provenance`` with ``enforce`` and ``tool_passages``), with the
     turn's evidence read once for all of them. Never raises."""
+    from app.agents import figure_sources
+
     try:
-        turn = _turn_figures(None, messages, enforce=True, tool_passages=True)
-        return [entry for piece in pieces for entry in _mark_figures(piece, turn, True)]
+        turn = _turn_figures(None, messages, tool_passages=True, sheet=sheet)
+        used = figure_sources.used_by("\n".join(pieces), turn)
+        return [entry for piece in pieces for entry in figure_sources.mark(piece, turn, used)]
     except Exception:  # noqa: BLE001 -- a mark must never break an answer
         _LOG.exception("figure_marks failed; the answer carries no marks")
         return []
@@ -2029,21 +1891,20 @@ def figure_provenance(
     enforce: bool = True,
     tool_passages: bool = False,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Return ``(answer, provenance)``: every figure credited to its source --
-    the user's own words, a calculator run (formula and inputs), or a
-    retrieved chunk (layer, document, page). The answer is always returned as
-    written: a figure that matches none of them stays, on the record with no
-    source. Each entry carries ``traces_to`` and the ``flag`` shown with it
-    (``_flagged``). With ``enforce`` (the exit check) a figure credited to a
-    chunk is also graded on the sentence it came from. Never raises -- on
-    failure the answer passes through with an empty record."""
+    """Return ``(answer, provenance)``: every figure with its source, by the
+    one rule of ``figure_sources``: a given or a step of the working sheet, the
+    user's own words, a calculator run (formula and inputs), or a passage
+    (layer, document, page). The answer is always returned as written: a figure
+    with no source stays, on the record without one. Each entry carries
+    ``traces_to`` and the ``flag`` shown with it. With ``enforce`` (the exit
+    check) a passage's own sentence is quoted. Never raises -- on failure the
+    answer passes through with an empty record."""
+    from app.agents import figure_sources
+
     try:
-        # Empty/whitespace text yields no figure mentions, so the normal flow
-        # already returns no record; a non-branching guard keeps None-safety
-        # without an early-return `if` (which would be an equivalent mutant).
         text = text or ""
-        turn = _turn_figures(rag_sys_msg, messages, enforce=enforce, tool_passages=tool_passages)
-        return text, _mark_figures(text, turn, enforce)
+        turn = _turn_figures(rag_sys_msg, messages, tool_passages=tool_passages)
+        return text, figure_sources.mark(text, turn, figure_sources.used_by(text, turn), quote=enforce)
     except Exception:  # noqa: BLE001 -- a gate must never break an answer
         _LOG.exception("figure_provenance failed; passing answer through")
         return text, []
@@ -2065,58 +1926,6 @@ def _step_results(sheets: list[dict[str, Any]]) -> list[tuple[str, float, list[s
                 units += working_sheet.input_units(payload, row["step"])
             out.append((row["step"], row["value"], units))
     return out
-
-
-def _quantity_kind(unit: str) -> str | None:
-    """What a unit the converter knows counts, before any "per": "volume" for
-    m3, m3/week and m3/d/day."""
-    from app.agents.base.formulas.construction_formulas_planning import parse_unit
-
-    head = _unit_kind(str(parse_unit(str(unit).strip()).written).split("/")[0])
-    return head[0] if head is not None else None
-
-
-def _another_kind(unit: str, other: str) -> bool:
-    """True when two written units clearly name different kinds of quantity
-    (a length and a sum of money), or two currencies. The label on a step's
-    result can be wrong where its number is right, so units that differ only
-    in scale or in what they are per are not another kind; nor is a unit the
-    converter does not know."""
-    if _two_currencies(unit, other):
-        return True
-    here, there = _unit_kind(unit), _unit_kind(other)
-    if here is None or there is None or here[0] == there[0]:
-        return False
-    return _quantity_kind(unit) != _quantity_kind(other)
-
-
-def _step_holding(text: str, m: re.Match, written: float, decimals: int,
-                  steps: list[tuple[str, float, list[str]]]) -> str:
-    """The id of the first step whose result is the figure ``m`` ("" for
-    none): the same number at the digits written, with its sign, whatever the
-    unit label says, unless the units name different kinds of quantity
-    (``_another_kind``); or the same quantity at another scale."""
-    unit = _mention_unit(text, m)
-    for step, value, units in steps:
-        if _held_as_written(text, m, written, decimals, [(value, u) for u in units]):
-            return step
-        if ((value < 0) == (written < 0) and _same_figure(abs(value), abs(written), decimals)
-                and any(not _another_kind(unit, u) for u in units)):
-            return step
-    return ""
-
-
-def _flagged(entry: dict[str, Any], step: str) -> dict[str, Any]:
-    """``entry`` with the step its figure traces to (else the calculator or
-    tool run credited with it) and the words shown beside the figure."""
-    from app.agents import provenance_trail as pt
-
-    run = ""
-    if entry.get("source") == pt.SOURCE_CALCULATOR:
-        run = str(entry.get("step") or entry.get("formula") or "a tool result")
-    traces_to = step or run
-    return {**entry, "traces_to": traces_to or None,
-            "flag": pt.FLAG_TRACES.format(traces_to) if traces_to else pt.FLAG_UNHELD}
 
 
 def _finite(value: Any) -> float | None:
@@ -2177,9 +1986,14 @@ def _stated_numbers(ev: Any) -> list[float]:
 
 
 def tool_quantities(ev: Any) -> list[tuple[float, str | None]]:
-    """What the turn's tool results hold, as quantities: each number a tool
-    RETURNED, with the unit the result gives it. By the kind of result the
-    tool declares (``tool_registry``), never by its name:
+    """What the turn's tool results hold, as quantities (``tool_results``)."""
+    return [q for _rec, _payload, held in tool_results(ev) for q in held]
+
+
+def tool_results(ev: Any) -> list[tuple[Any, dict[str, Any] | None, list[tuple[float, str | None]]]]:
+    """Each tool result of the turn with the quantities it holds: each number
+    the tool RETURNED, with the unit the result gives it. By the kind of result
+    the tool declares (``tool_registry``), never by its name:
 
     * a result that did not return (``ok`` false) holds nothing;
     * notes are the model's own and hold nothing;
@@ -2199,6 +2013,7 @@ def tool_quantities(ev: Any) -> list[tuple[float, str | None]]:
     credited by the step check, which asks what each rests on."""
     from app.agents.core import tool_registry
 
+    results: list[tuple[Any, dict[str, Any] | None, list[tuple[float, str | None]]]] = []
     out: list[tuple[float, str | None]] = []
     stated: list[float] | None = None
     users, _tools, passages = _given_sources(ev, [])
@@ -2217,21 +2032,40 @@ def tool_quantities(ev: Any) -> list[tuple[float, str | None]]:
         _json_quantities(_parse_dict(rec.inputs or "") or (rec.inputs or ""), given)
         if kind == "computed":
             stated = _stated_numbers(ev) if stated is None else stated
-            held = [(n, u) for n, u in held if any(_same_figure(abs(n), abs(s), 12) for s in stated)]
+            is_stated = _one_of(abs(s) for s in stated)
+            held = [(n, u) for n, u in held if is_stated(abs(n))]
         elif kind != "search":
             before = [(n, u) for n, u in out if u is not None]
             if not all(_quantity_given(n, u or "", users, before, passages) for n, u in given):
                 continue
-        asked = [abs(n) for n, _u in given]
-        out.extend((n, u) for n, u in held if not any(_same_figure(abs(n), a, 12) for a in asked))
-    return out
+        was_asked = _one_of(abs(n) for n, _u in given)
+        held = [(n, u) for n, u in held if not was_asked(abs(n))]
+        out.extend(held)
+        results.append((rec, payload, held))
+    return results
 
 
 def _same_figure(held: float, written: float, decimals: int) -> bool:
     """True when ``held`` is ``written`` at the precision it was written to:
     ``held`` rounded to ``decimals`` places gives ``written`` (12.79 for
-    12.7879, 13,528,032 for 13528032.0000002; never 12.8 for 12.7)."""
-    return abs(held - written) <= 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, abs(written))
+    12.7879, 13,528,032 for 13528032.0000002; never 12.8 for 12.7). An
+    infinite or not-a-number figure is the same as nothing."""
+    return (math.isfinite(held) and math.isfinite(written)
+            and abs(held - written) <= 0.5 * 10 ** (-decimals) + 1e-9 * max(1.0, abs(written)))
+
+
+def _one_of(figures: Iterable[float]) -> Callable[[float], bool]:
+    """Is a figure the same as any of ``figures``, to the last digit kept
+    (``_same_figure`` at 12 places)? A table of thousands of rows is asked
+    about figure by figure, so the figures are sorted once and only the
+    nearest one on each side is compared: no other can be the same when
+    neither of those is."""
+    ordered = sorted(f for f in figures if math.isfinite(f))
+
+    def same_as_one(figure: float) -> bool:
+        at = bisect.bisect_left(ordered, figure) if math.isfinite(figure) else 0
+        return any(_same_figure(figure, near, 12) for near in ordered[max(at - 1, 0):at + 1])
+    return same_as_one
 
 
 def _written_decimals(token: str) -> int:
@@ -2302,10 +2136,6 @@ def _given_pools(ev: Any, produced: Iterable[Iterable[float]]) -> tuple[set[floa
     for nums in produced:
         pool |= _rescaled(nums)
     return pool, [_given_figures(r.text) for r in ev.records if r.kind == "retrieval" and r.text]
-
-
-#: On a sheet step's entry: whether its result is negative (not shown).
-_RESULT_SIGN = "_negative"
 
 
 def _written_negative(text: str, mention: re.Match) -> bool:
@@ -2487,18 +2317,20 @@ def _bare(unit: str | None) -> bool:
 
 
 def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = True):
-    """A check ``(number, unit="") -> str`` for a turn's messages so far: who
-    gave the quantity -- ``"user"`` (a user message), ``"calculator"`` (a
-    calculator's result or a workflow's answer), ``"passage"`` (a retrieved
-    passage), ``"tool"`` (another tool result of the turn,
-    ``tool_quantities``) -- or ``""`` when nobody did (``_quantity_given``). The working
-    sheet marks a given with it when the given is written, so a given checked
-    in one turn stays checked in the next, where the message that carried it
-    is no longer in front of the check."""
+    """A check ``(number, unit="") -> str`` for a turn's messages so far: was
+    this quantity given at all, and by whom -- ``"user"`` (a user message),
+    ``"calculator"`` (a calculator's result or a workflow's answer),
+    ``"passage"`` (a retrieved passage), ``"tool"`` (another tool result of the
+    turn, ``tool_quantities``), ``SOURCE_OWN`` (the model's own working,
+    ``_own_runs``) -- or ``""`` when nobody gave it (``_quantity_given``). It answers whether a step may be credited; where a
+    given comes from is ``origin_check``'s."""
+    from app.agents.provenance_trail import SOURCE_OWN
+
     ev = build_evidence(None, messages, tool_passages=tool_passages)
     users, tools, passages = _given_sources(
         ev, [set(c.result_numbers) for c in _calculator_credits(ev)], _workflow_answers(ev))
     held = [(n, u) for n, u in tool_quantities(ev) if u is not None]
+    own = [q for run in _own_runs(ev) for q in run.figures]
 
     def check(number: float, unit: str = "") -> str:
         if _quantity_given(number, unit, users, [], []):
@@ -2507,9 +2339,22 @@ def given_check(messages: list[dict[str, Any]] | None, *, tool_passages: bool = 
             return "calculator"
         if _quantity_given(number, unit, [], [], passages):
             return "passage"  # a passage a search read is the passage's, cited as one
-        return "tool" if _quantity_given(number, unit, [], held, []) else ""
+        if _quantity_given(number, unit, [], held, []):
+            return "tool"
+        return SOURCE_OWN if _quantity_given(number, unit, [], own, []) else ""
 
     return check
+
+
+def origin_check(messages: list[dict[str, Any]] | None):
+    """``(given, sheet) -> origin`` for a turn's messages so far: the source the
+    model wrote on the given, checked (``figure_sources.origin_of``). The sheet
+    keeps it with the given, so it holds in a later turn too, where the message
+    that carried the figure is no longer in front of the check."""
+    from app.agents import figure_sources
+
+    held_by = figure_sources.holders(build_evidence(None, messages, tool_passages=True))
+    return lambda given, sheet: figure_sources.origin_of(given, sheet, held_by)
 
 
 def _given_to_us(number: float, given_pool: set[float], passages: list[list[float]]) -> bool:

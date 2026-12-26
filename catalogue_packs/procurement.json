@@ -106,7 +106,7 @@
     {
       "id": "net_chart_capacity_to_cranes_needed",
       "fingerprint": "sha256:ffd9f85709e2eed7",
-      "approved": true,
+      "approved": false,
       "purpose": "Cranes needed for a month's tonnage when each lift is planned at the crane's net capacity at the lift radius: the chart capacity less the rigging deductions is the crane capacity of the crane count. The first step's check of one lift against that net capacity is not carried into the count.",
       "steps": [
         {
@@ -211,7 +211,7 @@
   "rag": [
     {
       "id": "tool:procurement_list_generator",
-      "fingerprint": "sha256:8dcd36906170490e",
+      "fingerprint": "sha256:e7e9ce0a02f3c745",
       "stage": 100,
       "approved": true,
       "purpose": "Generates a prioritised procurement list through the construction container from a bill of quantities or measured quantities, with the project budget, site location, project type and schedule start when given; each BOQ row is first mapped onto quantity, unit, unit price and total.",
@@ -228,7 +228,7 @@
     },
     {
       "id": "workflow:job_requisition",
-      "fingerprint": "sha256:2b524579a2eb92da",
+      "fingerprint": "sha256:676a133377d6febf",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a job requisition, the internal request that a stated piece of work be carried out, run through run_workflow. For when the user asks to raise a job requisition inside the organisation, not to invite outside bids. Needs the works scope, passed in the call as it is to be written in the document; what is not given comes back as not stated. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
@@ -241,7 +241,7 @@
     },
     {
       "id": "workflow:procurement_list_generator",
-      "fingerprint": "sha256:818d6c730faab953",
+      "fingerprint": "sha256:7e25460f3c802b73",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a prioritised procurement list of the materials to buy, with quantities, values and order dates, run through run_workflow. For when the user asks what to buy or order, and when, from a BOQ or quantities. Needs bOQ line items or discrete quantities. Inputs (run_workflow params): BOQ line items (line_items), Quantities (quantities), Programme start date (schedule_start_date), Budget (budget).",
@@ -258,7 +258,7 @@
     },
     {
       "id": "workflow:procurement_optimizer",
-      "fingerprint": "sha256:e42b578562a8e68f",
+      "fingerprint": "sha256:5cdf30db4fca8190",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a supplier selection ranked on price, lead time and quality for each material, run through run_workflow. For when the user asks which supplier to buy from or how to source materials, given supplier offers. Needs the materials required and the suppliers' offers. Inputs (run_workflow params): Materials required (boq), Supplier offers (suppliers), Required date (required_date), Constraints (constraints).",
@@ -271,7 +271,7 @@
     },
     {
       "id": "workflow:rfp_draft",
-      "fingerprint": "sha256:431ecd31feb0e1cb",
+      "fingerprint": "sha256:0d2707d102886fab",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a request for proposal or tender invitation to outside bidders for a package of work, run through run_workflow. For when the user asks to invite bids or proposals, before any bids are received. Needs the works scope, passed in the call as it is to be written in the document. Inputs (run_workflow params): Works scope (scope), Procedure title (procedure_title).",
@@ -288,7 +288,7 @@
     },
     {
       "id": "workflow:tender_bid_analysis",
-      "fingerprint": "sha256:090046f3f8e4a0b2",
+      "fingerprint": "sha256:e985ffd347da1fb2",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a weighted comparison of tender bids with a recommended bidder, run through run_workflow. For when the user asks to compare, evaluate or rank bids received from contractors. Needs at least two bids, each naming a contractor_name and, to be scored, a total_price. Inputs (run_workflow params): Bids (bids), Criteria weights (weights).",
@@ -320,6 +320,58 @@
       "text": "Order of work: from a submittal to installation. Read what the specification requires of the item. Log the submittal and follow its approval (kernel:qaqc: workflow:submittal_log_generator). Order only on approval, and tie the order to the date the programme needs the item by (tool:procurement_list_generator; kernel:planning for the date). Inspect the goods on arrival against the approved submittal before they are built in (kernel:qaqc: workflow:wir_form). A step whose document the project does not hold is said to be missing, not filled in.",
       "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
       "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "procurement.craft.comparing_bids_and_supplier_offers",
+      "kind": "note",
+      "text": "Comparing bids and supplier offers. First put the offers side by side on the same scope: price, time, what each leaves out or makes conditional, and rates far from the others for the same item; check each offer's own sums before using them. A difference in scope is shown and asked about, never priced by guess, and what an offer does not state is written as not stated. Supplier offers are compared one material at a time; an offer that does not meet the specification, or cannot reach site by the date the programme needs the material, is shown as failing that test before any ranking. Score with the weights the tender documents or the user give (formula:evaluate_tender); with none, show the offers side by side, say what each is best at and ask for the weights. A criterion given in days is scored by the rule the tender documents state; where they state none, show the days and ask how to score them. Recommend an award only on what the offers and the tender documents show, name what was not assessed, and list the points to settle with the leading bidder before award: open scope, conditions, unclear rates, missing securities or records.",
+      "source": "what the platform offers through its own tender and supplier workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "procurement.craft.what_to_buy_and_when",
+      "kind": "note",
+      "text": "What to buy and when. List what the bill's items need bought, grouped by trade, with quantity, unit and the bill's value. The latest order date is the start of the programme activity that uses the item, less its lead time and the time to approve its submittal (formula:calendar_date_step). Put the earliest order dates first; an item whose lead time or need date is not given is listed apart, with what is missing. For a buying plan, give each material its chosen supplier and the next best offer as well, and name a material with only one offer as such.",
+      "source": "what the platform offers through its own procurement list and supplier workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "procurement.craft.an_invitation_to_tender",
+      "kind": "note",
+      "text": "An invitation to tender. It holds the instructions to tenderers, the scope and specification, the draft contract conditions, the drawings, the form of tender, the bill or schedule of rates to price, and the schedules tenderers must complete, with what they must show to qualify and how offers will be judged. Follow the organisation's own tender procedure where the project holds it, and take scope, conditions, criteria and dates from the project's documents; what is not given is written as not stated. It is a draft until the user issues it.",
+      "source": "what the platform offers through its own tender invitation workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "procurement.craft.a_job_requisition",
+      "kind": "note",
+      "text": "A job requisition. It is the internal request that starts a purchase or a package: the works and their limits, why they are needed, the location, the date needed, the budget line, the documents attached, who asks and who authorises. Take each from the user and the project's documents, and the approval route from the project's own procedure; what is not given is written as not given. It invites no bidder and sets no evaluation weights: those belong to the tender that follows.",
+      "source": "what the platform offers through its own job requisition workflow, put in words as general practice",
+      "date": "2026-12-24",
       "validated": false,
       "validated_by": null,
       "validated_on": null,

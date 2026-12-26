@@ -47,7 +47,11 @@ EXEMPT = {
     "app/core/rag/vector_store.py::_term_chunk_count": "one term's count; term_chunk_counts passes the scope in vis",
     # one named document, already resolved and access-checked by the caller
     "app/core/rag/vector_store.py::doc_chunk_texts": "reads the doc ids the caller named",
+    "app/core/rag/vector_store.py::doc_chunk_pages": "reads the doc id the caller named",
     "app/core/chunk_bounds_plan.py::document_chunk_bounds": "one named document's chunk lengths",
+    # the access check itself: it must see every owner of a file to refuse the
+    # others; privileges._may_open_document applies the session rule to each
+    "app/core/projects.py::documents_of_stored_file": "finds whose file a path is, for the access check",
     "app/core/projects.py::_project_chunk_total": "exclusion plan of one named document (maintenance)",
     # tables that hold no chat-session file
     "app/core/rag/vector_store.py::bm25_search_photos": "photo_chunks table, not documents or chunks",

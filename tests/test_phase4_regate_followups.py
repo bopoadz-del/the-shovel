@@ -159,6 +159,8 @@ async def test_hat_alias_dispatch_resolves_filenames(monkeypatch):
             seen["input"], seen["params"] = input_data, params
             return {"status": "success"}
 
+        process_for_caller = process  # the door the platform's own tools come in by
+
     import app.dependencies as deps
     monkeypatch.setattr(deps, "get_block_instance", lambda name: FakeContainer())
     monkeypatch.setattr(

@@ -44,8 +44,11 @@ PROGRAMME_SCHEMA = {
         "name": PROGRAMME,
         "description": "Reads a Primavera programme file (.xer) of this project: the project's "
                        "dates, the count of activities, milestones and work-breakdown nodes, and "
-                       "each activity with its code, name, dates, durations, float and logic, a "
-                       "page at a time. It reads what the file holds and judges nothing.",
+                       "each activity with its code, name, dates, durations, float, calendar "
+                       "and the activities it follows (with the link's type and lag), a page at "
+                       "a time. Days are counted on each activity's own calendar. A date or a "
+                       "float the file does not state is empty: not known, never zero. The first "
+                       "page also gives the critical path worked from the file's links.",
         "parameters": {"type": "object",
                        "properties": {"document_id": _DOCUMENT, "page": _PAGE},
                        "required": ["document_id"]},
@@ -193,6 +196,14 @@ async def handle_programme_file_read(call: ToolCall) -> dict:
         "milestones": out.get("milestones") or [],
         "activities": rows, "page": page, "pages": pages,
     }
+    if any(a.get("hours_per_day") is None for a in activities):
+        result["working_day"] = ("some activities are on a calendar that states no hours a day; "
+                                 "their days are counted at 8 hours, which the file does not say")
+    network = out.get("cpm") if isinstance(out.get("cpm"), dict) else {}
+    if page == 1 and network.get("critical_path_activity_ids") and any(a.get("predecessors") for a in activities):
+        result["worked_from_the_links"] = {
+            "critical_path": network["critical_path_activity_ids"],
+            "duration_days": network.get("total_duration_days")}
     return {"name": PROGRAMME, "ok": True, "result": result}
 
 
@@ -224,7 +235,7 @@ def _by_layer(lines: list, shapes: list) -> list:
 #: What the drawing reader says about its own reading, passed on as it is.
 _READING_FACTS = ("source_format", "drawing_units", "to_metres_factor", "entity_count",
                   "total_length_m", "total_area_m2", "entities_skipped", "hatches_skipped",
-                  "pages_inspected", "pages_geometry_skipped", "rooms_count", "net_room_area_m2",
+                  "pages_inspected", "pages_not_read", "pages_geometry_skipped", "rooms_count", "net_room_area_m2",
                   "measurements_count", "areas_count")
 
 

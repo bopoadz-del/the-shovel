@@ -4974,6 +4974,10 @@ def _resolve_file_path(project_id: str, raw: Any) -> Any:
     if not project_id:
         return raw
     import os as _os
+    from app.core.privileges import without_hidden_files
+    # A stored file the caller may not open is not there for the tools that
+    # take the resolved path straight to a reader, either.
+    raw, _ = without_hidden_files(raw)
     try:
         if _os.path.isabs(raw) and _os.path.exists(raw):
             return raw
@@ -5052,8 +5056,53 @@ def _fetch_corpora(project_id: str) -> list[tuple[str, str]]:
     return libraries + document_ref.places(project_id)[1:]
 
 
+def _page_span(
+    texts: list[str], pages: list[int | None], page: int,
+    read: int | None = None, of: int | None = None,
+) -> tuple[tuple[int, int, str] | None, str | None]:
+    """``((start, end, says), error)``: the characters of the document's joined
+    chunk texts that hold ``page``, and in words what they are.
+
+    A stored page is the page a chunk's text STARTS on, so the top of a page,
+    or a whole short page, lies in the chunk begun before it: the span starts
+    there and says so. ``read`` and ``of`` are the pages read and the pages in
+    the file, where the ledger holds them. An error is a page past those, a
+    page before the text begins, or one no stored page number reaches; no other
+    page is opened in its place."""
+    if len(pages) != len(texts) or not any(p is not None for p in pages):
+        return None, ("this document's text carries no page numbers; read it by start (a search result of this "
+                      "document gives the start of its passage), or search inside it by document_id")
+    if of and page > of:
+        return None, f"this document has {of} pages; there is no page {page}"
+    if read and page > read and page not in pages:
+        return None, f"page {page} was not read, so what it holds is not known: {read} of this document's pages were read"
+    at = [sum(len(t) + 2 for t in texts[:i]) for i in range(len(texts) + 1)]
+    here = next((i for i, p in enumerate(pages) if p is not None and p >= page), None)
+    if here is None:
+        last = max(p for p in pages if p is not None)
+        first = after = max(i for i, p in enumerate(pages) if p == last)
+        if not of:
+            return None, (f"no stored page number reaches page {page}; the last part of the text "
+                          f"begins on page {last}, read it with start={at[first]}")
+    elif here == 0 and pages[0] != page:
+        return None, f"page {page} holds no text: this document's text begins on page {pages[0]}"
+    else:
+        first = max(0, here - 1)
+        after = here if pages[here] == page else first
+    end = next((i for i in range(after + 1, len(texts)) if pages[i] not in (page, None)), len(texts))
+    begins = "a page not stored" if pages[first] is None else f"page {pages[first]}"
+    if pages[first] == page:
+        says = f"this text begins on page {page}"
+    elif page in pages:
+        says = f"this text begins on {begins}; page {page} starts inside it"
+    else:
+        says = (f"this text begins on {begins}; no part of the text starts on page {page}, so what "
+                "that page holds is inside this text, or the page holds none")
+    return (at[first], at[end], f"{says}. Its end may run on into the next page."), None
+
+
 def _fetch_document_content(
-    project_id: str, doc_id: str, filename: str, start: int = 0
+    project_id: str, doc_id: str, filename: str, start: int = 0, page: int | None = None
 ) -> tuple:
     """Resolve one project document and return its text content.
 
@@ -5067,7 +5116,9 @@ def _fetch_document_content(
     ``start`` is the character to begin the read at (0 = the start). A read
     begun past the end is an error naming the length, so the model can
     correct its own next call. ``read_from``/``read_to``/``of`` let a stopped
-    read be carried on from ``read_to``.
+    read be carried on from ``read_to``. ``page`` reads the text that holds
+    that page instead (:func:`_page_span`), the page number a search result
+    carries, and ``content["page_says"]`` says where that text begins.
     """
     try:
         from app.core import document_ref
@@ -5112,6 +5163,7 @@ def _fetch_document_content(
     # Preferred source: the indexed RAG chunks (already extracted/cleaned).
     text = ""
     source = "chunks"
+    span, page_error = None, None
     try:
         from app.core.rag import retriever as _rag
         from app.core.rag import vector_store as _vs
@@ -5120,12 +5172,20 @@ def _fetch_document_content(
             # Master-Corpus document's chunks are not stored under the active
             # project id, so querying that would return nothing and silently
             # fall through to raw extraction (or an empty-document error).
-            chunks = _vs.get_store().doc_chunk_texts(doc_project_id, [doc["id"]])
-            text = "\n\n".join(chunks.get(doc["id"], []) or [])
+            store = _vs.get_store()
+            texts = store.doc_chunk_texts(doc_project_id, [doc["id"]]).get(doc["id"], []) or []
+            text = "\n\n".join(texts)
+            if page is not None and text.strip():
+                span, page_error = _page_span(
+                    texts, store.doc_chunk_pages(doc_project_id, doc["id"]), page,
+                    (doc.get("pages_ocrd") or None) if partial_note else None, doc.get("pages_in_file") or None)
     except Exception:  # noqa: BLE001 — fall through to raw extraction
         text = ""
     if not text.strip():
         source = "extracted"
+        if page is not None:  # only indexed text knows its pages: say so before reading the whole file
+            return None, doc, partial_note or (
+                "this document's indexed text, which carries the page numbers, could not be read; read it without page")
         try:
             from app.core.doc_index import extract_document_text
             text = extract_document_text(
@@ -5143,19 +5203,23 @@ def _fetch_document_content(
             "that is not yet OCR-indexed)"
         )
 
+    if page_error:
+        return None, doc, f"{page_error} ({partial_note})" if partial_note else page_error
     fetch_cap = _effective_fetch_document_max_chars()
     total = len(text)
-    start = max(0, int(start or 0))
+    start, end, says = span or (max(0, int(start or 0)), total, None)
     if start and start >= total:
         return None, doc, (
             f"start {start} is past the end of this document, which is {total} "
             f"characters; read from 0 up to {total}"
         )
-    window = text[start:start + fetch_cap]
+    window = text[start:min(end, start + fetch_cap)]
     read_to = start + len(window)
     truncated = read_to < total
     content = {"text": window, "truncated": truncated, "source": source, "layer": doc_layer,
                "read_from": start, "read_to": read_to, "of": total}
+    if says:
+        content["page_says"] = says
     if partial_note:
         # The ledger says this document was partially read; the answer for it
         # must say so too, never present the OCR'd prefix as the whole file.
@@ -6078,33 +6142,37 @@ def _infer_commissioning_systems(text: str | None) -> list[str] | None:
 
 def _format_commissioning_tool(payload: dict[str, Any]) -> str:
     """User-facing checklist from a successful commissioning_checklist tool."""
-    summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
-    by_sys = payload.get("checklists_by_system") or {}
+    tests = [t for t in payload.get("tests") or [] if isinstance(t, dict)]
+    by_sys: dict[str, list[dict[str, Any]]] = {}
+    for t in tests:
+        by_sys.setdefault(str(t.get("system")), []).append(t)
     lines = [
         "Commissioning checklist (from the commissioning_checklist tool).",
         "",
-        f"Systems covered: {summary.get('systems_covered', len(by_sys))}. "
-        f"Tests: {summary.get('total_tests', 0)} "
-        f"({summary.get('pending', 0)} pending).",
+        f"Systems covered: {len(by_sys)}. Tests: {len(tests)}.",
         "",
     ]
-    if not isinstance(by_sys, dict):
-        return "\n".join(lines).strip()
-    for system, tests in by_sys.items():
-        lines.append(f"## {str(system).replace('_', ' ').title()}")
-        if not isinstance(tests, list):
-            continue
-        for t in tests:
-            if not isinstance(t, dict):
-                continue
-            name = t.get("test") or "Test"
-            std = t.get("standard") or ""
-            acc = t.get("acceptance_criteria") or ""
-            wit = "witness" if t.get("witness_required") else "review"
-            hold = "hold" if t.get("hold_point") else wit
-            lines.append(f"- **{name}** ({std}) — {acc} [{hold}]")
+    for system, rows in by_sys.items():
+        lines.append(f"## {system.replace('_', ' ').title()}")
+        for t in rows:
+            lines.append(f"- **{t.get('test')}**; standard: {t.get('standard')}; "
+                         f"limit: {t.get('acceptance_criteria')}; witness: {t.get('witness')}" + "".join(
+                             f"; {str(k).replace('_', ' ')}: {'yes' if v is True else 'no' if v is False else v}"
+                             for k, v in t.items() if k not in (
+                                 "system", "test", "standard", "acceptance_criteria", "witness")))
         lines.append("")
+    if payload.get("limits_to_find"):
+        lines.append(str(payload["limits_to_find"]))
     return "\n".join(lines).strip()
+
+
+def _said_rows(value: Any) -> list[str]:
+    """A given value as lines: one for each row of a list, the words alone
+    where it is one value ("not given" included)."""
+    if not isinstance(value, list):
+        return [str(value if value not in (None, "") else "not given")]
+    return ["- " + ("; ".join(f"{k}: {v}" for k, v in row.items()) if isinstance(row, dict) else str(row))
+            for row in value]
 
 
 def _format_wir_form(payload: dict[str, Any]) -> str:
@@ -6142,33 +6210,11 @@ def _format_wir_form(payload: dict[str, Any]) -> str:
     if tmpl:
         lines.append(f"**Template:** {tmpl}")
         lines.append("")
-    lines.append("### 2. Pre-pour checklist")
-    for row in payload.get("checklist") or []:
-        if isinstance(row, dict):
-            lines.append(f"- [ ] {row.get('item') or row}")
-        else:
-            lines.append(f"- [ ] {row}")
-    lines.append("")
-    lines.append("### 3. Hold points")
-    for h in payload.get("hold_points") or []:
-        lines.append(f"- {h}")
-    lines.append("")
-    lines.append("### 4. Witness points")
-    for w in payload.get("witness_points") or []:
-        lines.append(f"- {w}")
-    lines.append("")
-    lines.append("### 5. Sign-off")
-    lines.append("| Party | Status |")
-    lines.append("|-------|--------|")
-    for s in payload.get("signatories") or []:
-        if isinstance(s, dict):
-            lines.append(
-                f"| {s.get('party') or '—'} | {s.get('status') or 'pending'} |"
-            )
-    lines.append("")
-    if payload.get("notice"):
-        lines.append(str(payload["notice"]))
-        lines.append("")
+    for number, (title, key) in enumerate((
+        ("Checklist", "checklist"), ("Hold points", "hold_points"), ("Witness points", "witness_points"),
+        ("Acceptance criteria", "acceptance_criteria"), ("Notice", "notice"), ("Sign-off", "signatories"),
+    ), 2):
+        lines += [f"### {number}. {title}", *_said_rows(payload.get(key)), ""]
     if payload.get("note"):
         lines.append(str(payload["note"]))
     return "\n".join(lines).strip()
@@ -6270,22 +6316,16 @@ def recover_answer_traced(
 
 
 def _format_variation_order(payload: dict[str, Any]) -> str:
+    from app.containers.construction.boq import vo_line_text
+
     lines = payload.get("lines") or payload.get("vo_lines") or []
     parts = [
-        f"**Variation Order {payload.get('vo_number') or 'VO-D-001'}**",
+        f"**Variation Order {payload.get('vo_number') or '(number not given)'}**",
         f"**Description:** {payload.get('description') or ''}",
         "",
         "### Lines",
     ]
-    for line in lines:
-        if isinstance(line, dict):
-            parts.append(
-                f"- {line.get('kind')} {line.get('quantity')} "
-                f"{line.get('unit')} {line.get('description')} "
-                f"@ {line.get('rate')} = {line.get('amount')}"
-            )
-        else:
-            parts.append(f"- {line}")
+    parts.extend(f"- {vo_line_text(line)}" for line in lines)
     net = payload.get("net")
     if net is None:
         net = (payload.get("pricing") or {}).get("total_value")
@@ -6325,10 +6365,10 @@ def _format_payment_certificate(payload: dict[str, Any]) -> str:
     ded = payload.get("deductions") if isinstance(payload.get("deductions"), dict) else {}
     pay = payload.get("payment") if isinstance(payload.get("payment"), dict) else {}
     lines = [
-        f"**Interim Payment Certificate — {cert.get('period') or 'Current Period'}**",
-        f"**Contractor:** {cert.get('contractor') or 'Contractor'}",
+        f"**Interim Payment Certificate — {cert.get('period') or 'period not given'}**",
+        f"**Contractor:** {cert.get('contractor') or 'not given'}",
         "",
-        f"- Contract value: {val.get('contract_value')}",
+        f"- Contract value: {val.get('contract_value') or 'not given'}",
         f"- Gross valuation: {val.get('gross_valuation')}",
     ]
     if val.get("measured_works") not in (None, "", 0, 0.0):
@@ -6509,15 +6549,8 @@ def _format_job_requisition(payload: dict[str, Any]) -> str:
         lines.append(f"**NOC expiry:** {payload['noc_expiry']}")
     lines.append("")
     lines.append("### Prequalification")
-    for row in payload.get("prequalification") or []:
-        lines.append(f"- {row}")
-    lines.append("")
-    lines.append("### Shortlist rubric")
-    for row in payload.get("shortlist_rubric") or []:
-        if isinstance(row, dict):
-            lines.append(f"- {row.get('criterion')} ({row.get('weight')})")
-        else:
-            lines.append(f"- {row}")
+    lines += _said_rows(payload.get("prequalification"))
+    lines += ["", "### Evaluation criteria", *_said_rows(payload.get("evaluation_criteria"))]
     if payload.get("note"):
         lines.extend(["", str(payload["note"])])
     return "\n".join(lines).strip()
@@ -6598,18 +6631,10 @@ def _format_rfp_draft(payload: dict[str, Any]) -> str:
         "",
         "### Prequalification",
     ]
-    for row in payload.get("prequalification") or []:
-        lines.append(f"- {row}")
-    lines.append("")
-    lines.append("### Evaluation method")
-    lines.append(str(payload.get("evaluation_method") or ""))
-    lines.append("")
-    lines.append("### Key dates")
-    lines.append(str(payload.get("key_dates_note") or ""))
-    refs = payload.get("references") or []
-    if refs:
-        lines.append("")
-        lines.append("**References:** " + ", ".join(str(r) for r in refs))
+    lines += _said_rows(payload.get("prequalification"))
+    for title, key in (("Evaluation method", "evaluation_method"), ("Key dates", "key_dates"),
+                       ("Conditions", "conditions"), ("Submission", "submission"), ("References", "references")):
+        lines += ["", f"### {title}", *_said_rows(payload.get(key))]
     return "\n".join(lines).strip()
 
 
@@ -7414,6 +7439,8 @@ _CG_EAGER_CLOSURE_MAX = 120
 # carries a handful (a percentage, a rate); the cap keeps the per-figure walk
 # constant whatever a pasted message contains.
 _CG_OPERATOR_FACTOR_MAX = 24
+# Percentages printed in the documents times money figures printed in them.
+_CG_PERCENT_PRODUCTS_MAX = 400
 
 
 class _GroundedNumbers(set):
@@ -7426,6 +7453,10 @@ class _GroundedNumbers(set):
     # _CG_OPERATOR_FACTOR_MAX.
     base_sorted: tuple = ()
     operator_factors: tuple = ()
+    # A percentage printed in the documents, of a money figure printed there.
+    percent_products: tuple = ()
+    # The whole numbers the operator typed (20 days late).
+    typed_counts: tuple = ()
 
 
 def _cg_grounded_numbers(rag_context: str, messages: list[dict[str, Any]]) -> set:
@@ -7551,7 +7582,40 @@ def _cg_grounded_numbers(rag_context: str, messages: list[dict[str, Any]]) -> se
     if user_seed:
         grounded |= _cg_user_arithmetic_closure(" ".join(user_blob), user_seed)
     grounded.operator_factors = _cg_operator_factors(" ".join(user_blob))
+    grounded.percent_products = _cg_percent_products(rag_context)
+    grounded.typed_counts = tuple(sorted({int(v) for v in user_seed if v >= 2 and v == int(v)}))
     return grounded
+
+
+def _cg_percent_products(rag_context: str) -> tuple:
+    """Each percentage printed in the documents, of each money figure printed
+    in them: 0.015% of the Accepted Contract Amount is the contract's own
+    figure, though only its two parts are printed. Read at the digits printed
+    (0.015 is not 0.02), and of money only, never of a bare number."""
+    text = strip_ref_codes(rag_context or "")
+    shares = {float(m.group(1).replace(",", "")) / 100.0 for m in _CG_PERCENT_RE.finditer(text)}
+    money = {v for _frag, v in _cg_money_values(text)}
+    products = {share * v for share in shares if 0 < share <= 1 for v in money}
+    # A priced bill holds thousands of money figures: past the cap they would
+    # ground almost anything, so none of them does.
+    return tuple(sorted(products)) if len(products) <= _CG_PERCENT_PRODUCTS_MAX else ()
+
+
+def _cg_percent_grounds(value: float, grounded: set) -> bool:
+    """True when ``value`` is one of ``percent_products``, or that as many
+    times as a number the operator typed or a multiple of it (a daily amount
+    over the 20 days they gave, for two milestones). The room left is what
+    rounding each to the cent gives; where that is not small beside the
+    amount itself, any figure would fit and none does."""
+    typed = getattr(grounded, "typed_counts", ())
+    for product in getattr(grounded, "percent_products", ()):
+        times = round(value / product)
+        room = 0.01 + 0.005 * times
+        if times < 1 or abs(value - product * times) > room:
+            continue
+        if times == 1 or (product >= 1000 * room and any(times % n == 0 for n in typed)):
+            return True
+    return False
 
 
 def _cg_operator_factors(operator_text: str) -> tuple:
@@ -7627,7 +7691,7 @@ def _cg_is_grounded(value: float, grounded: set) -> bool:
     lazy = getattr(grounded, "lazy_base", ())
     if lazy and _cg_pair_grounds(value, lazy, tol):
         return True
-    return _cg_operator_factor_grounds(value, grounded, tol)
+    return _cg_operator_factor_grounds(value, grounded, tol) or _cg_percent_grounds(value, grounded)
 
 
 def _cg_operator_factor_grounds(value: float, grounded: set, tol: float) -> bool:
@@ -11880,6 +11944,9 @@ def _build_exports_from_audit(
 DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions"
 #: The least output allowance a DeepSeek request is sent with: reasoning plus reply.
 DEEPSEEK_REASONING_MIN_TOKENS = 32768
+#: The same at the highest reasoning effort, where the reasoning alone can
+#: spend the ordinary allowance and leave nothing for the reply.
+DEEPSEEK_MAX_REASONING_MIN_TOKENS = 131072
 DEEPSEEK_DEFAULT_MODEL = "deepseek-chat"
 
 # OpenRouter — OpenAI-compatible chat-completions, the platform fallback.
@@ -12157,8 +12224,9 @@ def _openrouter_max_tokens_ceiling() -> int:
     return value
 
 
-def _provider_max_tokens(cfg: dict[str, Any], configured: int) -> int:
-    """Adjust the agent's ``max_tokens`` for this provider.
+def _provider_max_tokens(cfg: dict[str, Any], configured: int, effort: str = "") -> int:
+    """Adjust the agent's ``max_tokens`` for this provider. ``effort`` is the
+    reasoning effort the request asks for, when it asks for one.
 
     A provider may declare ``reasoning_min_tokens`` (generic hook): the shared
     budget is spent on chain-of-thought first, so a configured cap below the
@@ -12175,7 +12243,7 @@ def _provider_max_tokens(cfg: dict[str, Any], configured: int) -> int:
     tokens = int(configured)
     floor = cfg.get("reasoning_min_tokens")
     if floor is not None:
-        tokens = max(tokens, int(floor))
+        tokens = max(tokens, int(floor), DEEPSEEK_MAX_REASONING_MIN_TOKENS if effort == "max" else 0)
     if cfg.get("provider") == "openrouter":
         tokens = min(tokens, _openrouter_max_tokens_ceiling())
     return tokens

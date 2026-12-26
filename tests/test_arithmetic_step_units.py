@@ -12,7 +12,10 @@ from app.agents.driver import sheet as ws
 
 
 def _compose(a, b, op):
-    return (unit_tokens.times if op == "multiply" else unit_tokens.over)(a, b)
+    """The unit, where the two scales leave no number."""
+    factor, unit = (unit_tokens.times if op == "multiply" else unit_tokens.over)(a, b)
+    assert factor == 1.0, (a, op, b, factor)
+    return unit
 
 
 # --- _as_plain ------------------------------------------------------------------
@@ -47,11 +50,10 @@ def test_compose_drops_a_count_from_a_product_only(count):
     ("AED/bag", "bag", "AED"), ("kg/Coil", "coil", "kg"),   # a name the table does not hold: the same name
 ])
 def test_per_names_what_a_rate_is_of_against_the_unit_it_is_per(rate, other, of):
-    assert unit_tokens.times(rate, other) == of == unit_tokens.times(other, rate)
+    assert _compose(rate, other, "multiply") == of == _compose(other, rate, "multiply")
 
 
 @pytest.mark.parametrize("rate,other,left", [
-    ("AED/m", "mm", "AED*mm/m"),        # one kind, another scale: never struck out, the number would be wrong
     ("kg/AED", "USD", "kg*USD/AED"),    # two currencies: no exchange rate is given
     ("AED/nr", "-", "AED/nr"), ("AED/nr", "m", "AED*m/nr"), ("AED", "nr", "AED"),
     ("AED/m2/day", "day", "AED/m2"), ("AED/m2/day", "m2/day", "AED/day/day"),
@@ -61,7 +63,7 @@ def test_per_names_what_a_rate_is_of_against_the_unit_it_is_per(rate, other, of)
     ("AED/man-hour", "working day", "AED*working day/man-hour"),
 ])
 def test_only_the_unit_a_rate_is_per_is_struck_out(rate, other, left):
-    assert unit_tokens.times(rate, other) == left
+    assert _compose(rate, other, "multiply") == left
 
 
 # --- a power of a length ------------------------------------------------
@@ -82,13 +84,13 @@ def test_length_power_is_none_for_anything_else(unit):
 def test_a_length_times_itself_is_named_as_the_table_knows_it(base, power, name):
     product = "-"
     for _ in range(power):
-        product = unit_tokens.times(product, base)
+        product = _compose(product, base, "multiply")
     assert product == name
 
 
 @pytest.mark.parametrize("a,b,left", [("m4", "m", "m4*m"), ("mm3", "mm3", "mm3*mm3")])
 def test_a_power_past_the_table_is_not_named(a, b, left):
-    assert unit_tokens.times(a, b) == left
+    assert _compose(a, b, "multiply") == left
 
 
 # --- a product's and a quotient's unit ---------------------------------------------------------------------
@@ -103,9 +105,7 @@ def test_compose_reduces_one_length_unit_to_a_power(a, b, op, unit):
 
 
 @pytest.mark.parametrize("a,b,op,unit", [
-    ("m", "mm", "multiply", "m*mm"),      # two length units: not one power
     ("m2", "m3", "multiply", "m2*m3"),    # power 5 is not in the table
-    ("m", "mm", "divide", "m/mm"),        # one kind at two scales: the number says how many
     ("currency", "m2", "divide", "currency/m2"),
     ("kg", "kg", "multiply", "kg*kg"),    # not a length
 ])
@@ -162,7 +162,6 @@ def test_a_quantity_times_a_rate_per_its_unit_is_the_rate_s_unit(a, au, b, bu, u
 
 
 @pytest.mark.parametrize("a,au,b,bu,unit", [
-    (10, "mm", 50, "AED/m", "mm*AED/m"),     # per m, given in mm: composed, not cancelled
     (10, "USD", 5, "kg/AED", "USD*kg/AED"),  # another currency
     (3, "-", 850, "AED/nr", "AED/nr"),       # a plain number: still per nr
     (4, "degC", 9, "AED/kelvin", "degC*AED/kelvin"),   # an offset unit
@@ -312,7 +311,8 @@ def test_one_unit_under_two_spellings_adds_with_no_reading(au, bu):
     ("add", "m", "kg", "they are not the same kind of quantity"),
     ("subtract", "m2", "m", "they are not the same kind of quantity"),
     ("add", "m", "-", "they are not the same kind of quantity"),
-    ("add", "nr", "item", "they are not the same kind of quantity"),
+    ("add", "nr", "item", "the unit table does not hold item"),
+    ("add", "coil", "nr", "the unit table does not hold coil"),
     ("add", "AED", "USD", "they are different currencies and no exchange rate is given"),
     ("subtract", "SAR/m2", "AED/m2", "they are different currencies and no exchange rate is given"),
     ("add", "degC", "degF", "they do not convert by a scale alone"),
@@ -324,11 +324,131 @@ def test_a_sum_of_units_that_do_not_convert_by_a_scale_is_refused_naming_both(op
     assert out == {"error": f"cannot {op} {au} and {bu}: {why}"}
 
 
-@pytest.mark.parametrize("au,bu", [("m", "mm"), ("kg", "t")])
-def test_a_product_of_two_units_of_one_kind_is_not_converted(au, bu):
-    out = arithmetic_step("multiply", 2, 500, au, bu)
-    assert out["result"] == 1000 and out["result_unit"] == f"{au}*{bu}"
-    assert "taking" not in out["method"]
+@pytest.mark.parametrize("op,a,au,b,bu,want,unit", [
+    ("multiply", 2, "m", 500, "mm", 1, "m2"), ("multiply", 500, "mm", 2, "m", 1, "m2"),
+    ("multiply", 2, "ha", 100, "mm", 2000, "m3"),
+    ("divide", 14, "d", 1, "wk", 2, "-"), ("divide", 480, "min", 60, "h", 8 / 60, "-"),
+    ("divide", 6, "m2", 2, "mm", 3000, "m"), ("divide", 5, "m", 2, "km", 0.0025, "-"),
+    ("divide", 18, "t", 3500, "kg/d", 18 / 3.5, "d"), ("divide", 12, "m", 300, "mm/d", 40, "d"),
+    ("divide", 50, "m3", 2000, "L/h", 25, "h"), ("multiply", 2400, "kg/m3", 2, "L", 4.8, "kg"),
+    ("multiply", 2, "t", 3, "AED/kg", 6000, "AED"), ("multiply", 10, "mm", 50, "AED/m", 0.5, "AED"),
+    ("multiply", 50, "AED/m2", 3, "ft2", 150 * 0.09290304, "AED"), ("multiply", 10, "L/s", 60, "min", 36000, "L"),
+    ("divide", 500, "kN", 250, "MPa", 2000, "mm2"), ("divide", 30, "kN", 1.5, "bar", 0.2, "m2"),
+    ("divide", 100, "kN*m", 250, "N/mm2", 400000, "mm3"), ("multiply", 25, "MPa", 0.2, "m2", 5e6, "N"),
+    ("divide", 5e8, "mm4", 0.25, "m", 2e6, "mm3"), ("divide", 30, "kN/m2", 1, "MPa", 0.03, "-"),
+])
+def test_two_units_of_one_kind_reduce_across_their_scales(op, a, au, b, bu, want, unit):
+    out = arithmetic_step(op, a, b, au, bu)
+    assert out["result"] == pytest.approx(want, rel=1e-12) and out["result_unit"] == unit
+    # the working shows the bare product and what it is in the unit given
+    bare = a * b if op == "multiply" else a / b
+    assert out["method"].split("(taking ")[1].startswith(f"{bare:.15g} ")
+    assert out["method"].rstrip(")").endswith(f"{out['result']:.15g} {'' if unit == '-' else unit}".strip())
+
+
+@pytest.mark.parametrize("op,a,au,b,bu,unit", [
+    ("divide", 400, "L", 100, "km", "L/km"), ("divide", 1000, "L", 50, "m2", "L/m2"),
+    ("divide", 3, "AED", 2, "USD", "AED/USD"), ("divide", 10, "man-days", 8, "man-hours", "man-days/man-hours"),
+])
+def test_a_rate_two_currencies_and_a_day_of_unknown_hours_stay_as_written(op, a, au, b, bu, unit):
+    out = arithmetic_step(op, a, b, au, bu)
+    assert out["result"] == pytest.approx(a / b) and out["result_unit"] == unit and "taking" not in out["method"]
+
+
+@pytest.mark.parametrize("op,a,au,b,bu", [
+    ("multiply", 30, "m3/h", 2, "d"), ("divide", 90, "m3", 5, "m3/min/week"), ("divide", 3, "days", 8, "hours"),
+    ("add", 1, "m3/day", 24, "m3/h"), ("subtract", 40, "m2/h", 100, "m2/week"),
+])
+def test_an_hour_against_a_day_is_asked_for_and_never_taken_as_24(op, a, au, b, bu):
+    if bu == "m3/min/week":
+        b, bu, a, au = 5, "week", 90, "m3/min"
+        op = "multiply"
+    out = arithmetic_step(op, a, b, au, bu)
+    assert set(out) == {"error"} and "hours_per_day" in out["error"] and au in out["error"] and bu in out["error"]
+
+
+@pytest.mark.parametrize("small,large,ratio", [("mN", "MN", 1e9), ("mPa", "MPa", 1e9), ("mg", "Mg", 1e9),
+                                               ("mN/m2", "MN/m2", 1e9)])
+def test_a_capital_that_carries_the_size_is_kept(small, large, ratio):
+    from app.agents.base.formulas.construction_formulas_planning import convert_units, unit_key
+
+    assert unit_key(small) != unit_key(large)
+    assert convert_units(2, large, small)["value_out"] == pytest.approx(2 * ratio)
+    assert arithmetic_step("add", 1, 1, small, large)["result"] == pytest.approx(ratio + 1)
+    assert arithmetic_step("divide", 3, 2, large, small)["result"] == pytest.approx(1.5 * ratio)
+
+
+@pytest.mark.parametrize("written,plain", [("mpa", "MPa"), ("MPA", "MPa"), ("KN", "kN"), ("M3", "m3"), ("KG", "kg")])
+def test_any_other_case_is_read_as_before(written, plain):
+    assert arithmetic_step("add", 1, 1, written, plain)["result"] == 2
+
+
+@pytest.mark.parametrize("a,b,want", [(1, 50, 0.5), (1, 12.5, 0.875)])
+def test_a_percent_is_taken_from_a_plain_number_as_its_fraction(a, b, want):
+    out = arithmetic_step("subtract", a, b, "-", "%")
+    assert out["result"] == pytest.approx(want) and out["result_unit"] == "-"
+    assert out["method"].endswith(f"(taking {b:g} % = {b / 100:g})")
+
+
+@pytest.mark.parametrize("a,b,unit,want", [(3e-7, 7, "m", 3e-7 / 7), (5, 3e11, "kg", 5 / 3e11)])
+def test_a_small_quotient_keeps_its_figures(a, b, unit, want):
+    assert arithmetic_step("divide", a, b, unit, "-")["result"] == pytest.approx(want, rel=1e-14)
+
+
+# --- the parts ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("a,b,scale", [("t", "kg", 1000), ("mm", "m", 0.001), ("m", "kg", None), ("AED", "USD", None),
+                                       ("degF", "degC", None), ("man-day", "man-hour", None), ("bag", "Bag", 1)])
+def test_over_scale_is_the_number_one_unit_is_of_another(a, b, scale):
+    got = unit_tokens._over_scale(a, b)
+    assert got == (None if scale is None else pytest.approx(scale))
+
+
+@pytest.mark.parametrize("a,b", [("h", "d"), ("week", "min")])
+def test_over_scale_asks_when_an_hour_meets_a_day(a, b):
+    with pytest.raises(unit_tokens.DayOrHours, match=a):
+        unit_tokens._over_scale(a, b)
+    said = arithmetic._day_or_hours(unit_tokens.DayOrHours(f"{a} and {b}"))
+    assert said.startswith(f"{a} and {b} are hours against days") and "pe_unit_convert" in said
+
+
+@pytest.mark.parametrize("of,per,left", [
+    (["t", "kg"], ["kg"], (1.0, ["t"], [])),      # its own unit first, the other scale after
+    (["t"], ["kg", "d"], (1000.0, [], ["d"])), (["AED"], ["m"], (1.0, ["AED"], ["m"]))])
+def test_struck_takes_the_same_unit_before_another_scale(of, per, left):
+    assert unit_tokens._struck(of, per) == left
+
+
+@pytest.mark.parametrize("of,per,left", [
+    (["m", "mm"], [], (0.001, ["m2"], [])), (["m3"], ["km"], (0.001, ["m2"], [])),
+    (["ha"], ["m"], (1.0, ["ha"], ["m"])), (["kg"], ["m"], (1.0, ["kg"], ["m"])),
+    (["cm"], ["cm"], (1.0, [], []))])
+def test_lengths_joined_keep_the_highest_power_s_unit(of, per, left):
+    assert unit_tokens._lengths_joined(of, per) == left
+
+
+@pytest.mark.parametrize("base,power,written", [("m", 1, "m"), ("mm", 3, "mm3")])
+def test_power_name_is_the_table_s(base, power, written):
+    assert unit_tokens._power_name(base, power) == written
+
+
+@pytest.mark.parametrize("of,per,opened", [
+    (["MPa"], [], (1.0, ["N"], ["mm2"])), (["kN"], ["bar"], (0.01, ["kN", "m2"], ["kN"])),
+    (["psi"], [], (pytest.approx(6.894757293168361), ["kN"], ["m2"])), (["kg"], ["d"], (1.0, ["kg"], ["d"]))])
+def test_a_pressure_opened_is_its_force_over_its_area(of, per, opened):
+    assert unit_tokens._pressures_opened(of, per) == opened
+
+
+@pytest.mark.parametrize("of,per,factor,left", [(("kN",), ("MPa",), 1000, "mm2"), (("t",), ("kg", "d"), 1000, "1/d")])
+def test_reduced_gives_the_number_and_the_unit(of, per, factor, left):
+    got, token = unit_tokens.reduced(unit_tokens.Token(of, per))
+    assert got == pytest.approx(factor) and unit_tokens.name(token) == left
+    assert unit_tokens._cancelled(["m", "t"], ["kg", "mm"]) == (pytest.approx(1e6), [], [])
+
+
+@pytest.mark.parametrize("a,b,same", [("mm2", "MM2", True), ("mN", "MN", False), ("kg", "t", False)])
+def test_same_unit_keeps_the_capitals_that_carry_the_size(a, b, same):
+    assert arithmetic._same_unit(a, b) is same
 
 
 @pytest.mark.parametrize("op,a,au,b,bu,before", [
@@ -379,7 +499,7 @@ def test_into_unit_agrees_with_the_unit_table_reading(unit, target):
     ("d", "day", "divide", "-"), ("m3", "m3/day", "divide", "day"), ("m3/h", "h/d", "multiply", "m3/d"),
     ("day", "-", "divide", "day"), ("m3", "week", "divide", "m3/week"), ("MVA/nr", "MVA", "divide", "1/nr"),
     ("kN", "kPa", "divide", "m2"), ("N", "MPa", "divide", "mm2"), ("kPa", "m2", "multiply", "kN"),
-    ("kN", "MPa", "divide", "kN/MPa"), ("day", "week", "divide", "day/week"), ("SAR", "USD", "divide", "SAR/USD"),
+    ("SAR", "USD", "divide", "SAR/USD"),
 ])
 def test_like_units_cancel_and_nothing_else_does(a, b, op, unit):
     assert _compose(a, b, op) == unit
@@ -465,8 +585,9 @@ def test_a_joined_unit_would_be_seen(line, caught):
 @pytest.mark.parametrize("operator,a_unit,b_unit", [("multiply", "m3", "SAR/m3"), ("divide", "m3", "day")])
 def test_the_step_returns_the_reducers_unit_and_no_other(monkeypatch, operator, a_unit, b_unit):
     for name in ("times", "over"):
-        monkeypatch.setattr(unit_tokens, name, lambda a, b: "from the reducer")
-    assert arithmetic_step(operator, 6, 2, a_unit, b_unit)["result_unit"] == "from the reducer"
+        monkeypatch.setattr(unit_tokens, name, lambda a, b: (10.0, "from the reducer"))
+    out = arithmetic_step(operator, 6, 2, a_unit, b_unit)
+    assert out["result_unit"] == "from the reducer" and out["result"] == (120 if operator == "multiply" else 30)
     # a sum is in the first value's own unit, as it was given
     assert arithmetic_step("add", 6, 2, a_unit, a_unit)["result_unit"] == a_unit
 

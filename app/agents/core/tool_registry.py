@@ -161,6 +161,21 @@ class ToolSpec:
     #: The tool writes, replaces or deletes something saved. A call to it
     #: that leaves out a required argument is refused before it runs.
     stores: bool = False
+    #: The figures this computed tool returns are the model's own working (code
+    #: it wrote for this ask), never a checked calculator's: marked as such.
+    own_working: bool = False
+    #: Asked each time the tools are listed or one is run: False means the
+    #: tool's block is switched off here (app.core.features), so it is not
+    #: offered, not explained and not run. None: always there.
+    available: Optional[Callable[[], bool]] = None
+    #: What the tool is asked and what it returns is the user's own and is
+    #: kept out of every record of the turn: the trace keeps that it ran,
+    #: with ids and counts, never its arguments or its result, and a turn
+    #: that ran one never becomes a training row.
+    private: bool = False
+    #: The tool hands over nothing of what is in a document: a list of the
+    #: files there are, a calculation on the numbers it was given.
+    opens_no_document: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -174,7 +189,10 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
          when_to_use: str = "", when_not: str = "",
          examples: Tuple[Dict[str, Any], ...] = (),
          driver: bool = True, driver_instead: str = "",
-         error_language: str = "") -> Callable[[Handler], Handler]:
+         error_language: str = "",
+         own_working: bool = False,
+         available: Optional[Callable[[], bool]] = None,
+         private: bool = False, opens_no_document: bool = False) -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -185,6 +203,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
         raise ValueError(f"tool {name!r}: unknown result kind {kind!r}; one of {RESULT_KINDS}")
     if (kind == "computed") != (statement is not None):
         raise ValueError(f"tool {name!r}: a computed tool, and only a computed tool, declares a statement")
+    if own_working and kind != "computed":
+        raise ValueError(f"tool {name!r}: only a computed tool returns the model's own working")
     if driver and driver_instead:
         raise ValueError(f"tool {name!r}: only a tool not offered on the driver path names one instead")
     if not isinstance(stores, bool):
@@ -209,7 +229,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
                                 kind, statement, codes,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
                                 bool(driver), (driver_instead or "").strip(),
-                                (error_language or "").strip(), stores)
+                                (error_language or "").strip(), stores, own_working,
+                                available, bool(private), bool(opens_no_document))
         return fn
     return register
 
@@ -453,10 +474,49 @@ def tools_of(owner: str) -> List[str]:
     return sorted(n for n, s in _TOOLS.items() if s.owner == owner)
 
 
-def driver_tools() -> List[str]:
-    """Every registered tool the driver path offers (each declares it)."""
+def is_available(spec: Optional[ToolSpec]) -> bool:
+    """Whether the tool's block is switched on now (``ToolSpec.available``).
+    A tool that declares nothing is always there."""
+    return spec is None or spec.available is None or bool(spec.available())
+
+
+def unavailable() -> List[str]:
+    """Every registered tool whose block is switched off now."""
     load()
-    return sorted(n for n, s in _TOOLS.items() if s.driver)
+    return sorted(n for n, s in _TOOLS.items() if not is_available(s))
+
+
+def unavailable_refusal(name: Any) -> str:
+    """Why ``name`` does not run on any path, as the model reads it in the
+    call's result: its block is switched off. Empty when it may run."""
+    load()
+    spec = _TOOLS.get(name) if isinstance(name, str) else None
+    if is_available(spec):
+        return ""
+    return f"{name} is switched off here and did not run; nothing was stored."
+
+
+def is_private(name: Any) -> bool:
+    """Whether ``name`` is a tool whose arguments and result are kept out of
+    the turn's records (``ToolSpec.private``)."""
+    load()
+    spec = _TOOLS.get(name) if isinstance(name, str) else None
+    return spec is not None and spec.private
+
+
+def opens_documents(name: Any) -> bool:
+    """Whether a call of the tool ``name`` counts as opening a document. True
+    for every tool unless it declares otherwise (``ToolSpec.opens_no_document``,
+    or notes, which are never a source)."""
+    spec = result_spec(name) if isinstance(name, str) and name else None
+    return not (is_notes(name) or getattr(spec, "opens_no_document", False))
+
+
+def driver_tools() -> List[str]:
+    """Every registered tool the driver path offers (each declares it), less
+    any whose block is switched off now."""
+    load()
+    return sorted(n for n, s in _TOOLS.items() if s.driver and is_available(s))
 
 
 def driver_refusal(name: Any) -> str:
@@ -466,7 +526,11 @@ def driver_refusal(name: Any) -> str:
     is not a registered tool is not this function's to refuse."""
     load()
     spec = _TOOLS.get(name) if isinstance(name, str) else None
-    if spec is None or spec.driver:
+    if spec is None:
+        return ""
+    if not is_available(spec):
+        return unavailable_refusal(name)
+    if spec.driver:
         return ""
     instead = f" Use {spec.driver_instead} instead." if spec.driver_instead else ""
     return f"{name} is not offered on this path and did not run; nothing was stored.{instead}"

@@ -48,7 +48,12 @@ def test_a_finish_before_the_start_gives_no_window(start, end):
 
 @pytest.mark.parametrize("arguments,asked", [
     ({"end_date": "2041-03-19", "weekdays_off": "weekend"}, "weekdays_off"),
-    ({"amount": 3, "period_unit": "day", "weekdays_off": "friday"}, "end_date"),
+    ({"amount": 3, "period_unit": "day", "weekdays_off": "weekend"}, "weekdays_off"),
+    ({"amount": 3, "period_unit": "week", "weekdays_off": "friday"}, "period_unit"),
+    ({"amount": -2, "period_unit": "month", "weekdays_off": "sunday"}, "period_unit"),
+    ({"amount": 3, "period_unit": "day", "weekdays_off": "mon tue wed thu fri sat sun"}, "weekdays_off"),
+    ({"amount": 3, "period_unit": "working day"}, "weekdays_off"),
+    ({"amount": -8, "period_unit": "Working day", "weekdays_off": []}, "weekdays_off"),
 ])
 def test_days_off_that_cannot_be_used_are_asked_about(arguments, asked):
     out = calendar_date_step("2041-03-10", **arguments)

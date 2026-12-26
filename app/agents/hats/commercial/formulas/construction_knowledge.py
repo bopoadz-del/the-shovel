@@ -35,13 +35,14 @@ def calculate_payment(
     certified_amount: float,
     retention_rate: float,
     cumulative_previous_certified: float = 0.0,
-    contract_value: float = 0.0,
+    contract_value: Optional[float] = None,
 ) -> Dict:
     """
     Calculate net payment due per the interim payment procedure.
 
     ``retention_rate`` is the contract's rate as a fraction. It has no
-    default: a missing rate is an error that names the input.
+    default: a missing rate is an error that names the input. With no
+    ``contract_value`` the percent complete is not worked.
     """
     if retention_rate is None:
         return {"error": "retention_rate is required (the contract's retention rate, "
@@ -50,7 +51,7 @@ def calculate_payment(
         return {"error": "claimed_amount and certified_amount must be >= 0."}
     if not (0.0 <= retention_rate <= 1.0):
         return {"error": "retention_rate must be between 0 and 1 (fraction, not percent)."}
-    if cumulative_previous_certified < 0 or contract_value < 0:
+    if cumulative_previous_certified < 0 or (contract_value or 0) < 0:
         return {"error": "cumulative_previous_certified and contract_value must be >= 0."}
     retention_held = certified_amount * retention_rate
     net_due = certified_amount - retention_held
@@ -81,7 +82,10 @@ def calculate_payment(
         'ev': Param('currency', 0, 1e13, label='earned value'),
         'ac': Param('currency', 0, 1e13, label='actual cost'),
     },
-    outputs={'cost': 'currency (CV, CPI, EAC)', 'schedule': 'currency (SV, SPI)', 'cpi_health': '-'},
+    # The figures it works out, by the names it returns them under (the PV, EV,
+    # AC and BAC it hands back are inputs).
+    outputs={'CPI': '-', 'SPI': '-', 'CV': 'currency', 'SV': 'currency',
+             'EAC': 'currency', 'ETC': 'currency', 'VAC': 'currency'},
     required_groups=(('pv', 'bcws'), ('ev', 'bcwp'), ('ac', 'acwp')),
 )
 def calculate_evm(

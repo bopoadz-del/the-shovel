@@ -181,14 +181,17 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                     "the corpus use search_project_documents instead."
                     " A long document comes in parts: the reply says where this part "
                     "ends (read_to of the document's length) and its next field gives the "
-                    "call for the following part (start)."
+                    "call for the following part (start). A search result gives "
+                    "pieces of a page; page opens the text that holds that page, and page_says "
+                    "where that text begins and ends: cite the page the words stand on."
                 ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "document_id": {"type": "string", "description": "The document id (preferred when known, e.g. from an attachment note or a prior search result)."},
                         "filename": {"type": "string", "description": "The document's original filename (used when the id is not known)."},
-                        "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to (default 0, the start)."},
+                        "start": {"type": ["integer", "string"], "description": "Optional: the character position to read from, taken from an earlier reply's read_to or from a search result's start or starts (default 0, the start)."},
+                        "page": {"type": ["integer", "string"], "description": "Optional: open the document at this page, the page number a search result carries. Given instead of start."},
                     },
                     "required": [],
                 },
@@ -282,13 +285,12 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "function": {
                 "name": "commissioning_checklist",
                 "description": (
-                    "Generate a systems commissioning / testing & commissioning "
-                    "checklist with the REAL test standards and acceptance "
-                    "criteria per system (HVAC: ASHRAE/AHRI; electrical: "
-                    "IEEE/BS 7671; fire: NFPA; plumbing/lift/facade/BMS too). "
-                    "Call this whenever the user asks to produce/generate a "
-                    "commissioning or T&C checklist — do NOT invent test "
-                    "standards yourself; this tool returns the authoritative ones."
+                    "Commissioning checklist: the project's own tests as "
+                    "given in tests, or a general list of test names with "
+                    "their standard for each system named. Pass limits, "
+                    "witness points and signatories come from the project's "
+                    "specification or its inspection and test plan; read them "
+                    "there and give them in tests."
                 ),
                 "parameters": {
                     "type": "object",
@@ -302,6 +304,14 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                                 "plumbing, elevator, facade, bms. For torch-applied "
                                 "membrane / pre-backfill waterproofing use "
                                 "waterproofing — do not default to HVAC."
+                            ),
+                        },
+                        "tests": {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "description": (
+                                "The project's own tests: {system, test, "
+                                "standard, acceptance_criteria, witness, source}."
                             ),
                         },
                     },
@@ -322,14 +332,12 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "function": {
                 "name": "cash_flow_forecast",
                 "description": (
-                    "Build a monthly S-curve / cash-flow forecast from a "
-                    "contract value and duration. CALL THIS immediately "
-                    "when the user asks for an S-curve, cash flow, spend "
-                    "curve, or monthly drawdown. Do not invent monthly "
-                    "percents in prose — this tool is deterministic. It "
-                    "draws a template curve; when the user wrote out their "
-                    "own figures period by period, work from those figures "
-                    "with construction_calc instead."
+                    "Month-by-month cash flow (S-curve) of a contract value, "
+                    "with the retention and the advance where their terms are "
+                    "given. It needs how the value falls: monthly_values, or "
+                    "cumulative_progress_percent, or the programme's "
+                    "activities with their dates. A contract value and a "
+                    "number of months alone are refused."
                 ),
                 "parameters": {
                     "type": "object",
@@ -340,7 +348,35 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         },
                         "duration_months": {
                             "type": ["integer", "string"],
-                            "description": "Forecast horizon in months (e.g. 12).",
+                            "description": "Duration in months (e.g. 12).",
+                        },
+                        "monthly_values": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "description": "One amount for each month.",
+                        },
+                        "cumulative_progress_percent": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "description": "Progress to date at each month end.",
+                        },
+                        "activities": {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "description": "{name, start, finish, value}, dates YYYY-MM-DD.",
+                        },
+                        "project_start_date": {
+                            "type": "string",
+                            "description": "Start date (YYYY-MM-DD).",
+                        },
+                        "payment_terms": {
+                            "type": "object",
+                            "description": (
+                                "The contract's terms: retention, "
+                                "advance_payment and advance_recovery "
+                                "(percent), advance_month, retention_release "
+                                "({month number: percent of what is held})."
+                            ),
                         },
                         "message": {
                             "type": "string",
@@ -573,8 +609,9 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
             "function": {
                 "name": "procurement_list_generator",
                 "description": (
-                    "Build a prioritised procurement / buy list from BOQ "
-                    "line items or discrete quantities. CALL THIS when "
+                    "Build a procurement / buy list from BOQ line items "
+                    "or discrete quantities, longest lead time first; items "
+                    "with no price or lead time are named. CALL THIS when "
                     "the user asks for a procurement list, material list, "
                     "purchase list, or what materials to buy. Do not "
                     "invent line items in prose and do not use "
@@ -595,19 +632,20 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         "boq": {
                             "type": "array",
                             "items": {"type": "object"},
-                            "description": "BOQ / estimate line items.",
+                            "description": (
+                                "BOQ / estimate line items: description, "
+                                "quantity, unit, unit_price, "
+                                "lead_time_weeks (or lead_time_days), approval_days, "
+                                "factory_test_days, delivery_days, required_date, category."
+                            ),
                         },
                         "budget": {
                             "type": ["number", "string"],
-                            "description": "Optional budget for variance.",
+                            "description": "Budget, where one is given.",
                         },
-                        "location": {
+                        "schedule_start_date": {
                             "type": "string",
-                            "description": "Rate-lookup location.",
-                        },
-                        "project_type": {
-                            "type": "string",
-                            "description": "Project type for rate lookup.",
+                            "description": "Date the items are needed (YYYY-MM-DD).",
                         },
                         "message": {
                             "type": "string",
@@ -645,8 +683,10 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                             "type": "array",
                             "items": {"type": "object"},
                             "description": (
-                                "Runnable issues to turn into RFIs "
-                                "({description, type, severity})."
+                                "Issues to turn into RFIs ({question, "
+                                "subject, discipline, priority, "
+                                "drawing_reference, response_required_by}); "
+                                "every other fact of a row is printed too."
                             ),
                         },
                         "drawing_ref": {
@@ -814,7 +854,10 @@ async def _run_tool_call(
     _spec = _tool_registry.get(name)
     from app.agents import driver as _driver
 
-    _not_offered = _tool_registry.driver_refusal(name) if _driver.enabled() else ""
+    # A tool whose block is switched off runs on no path; what the driver
+    # path does not offer is refused on a driven turn.
+    _not_offered = (_tool_registry.driver_refusal(name) if _driver.enabled()
+                    else _tool_registry.unavailable_refusal(name))
     if _not_offered:
         # A driven turn, or a turn it started (delegate_to_agent runs its
         # sub-agent on this path): the tool's own declaration refuses it here
@@ -890,9 +933,10 @@ async def _run_tool_call(
             if project_id and isinstance(params, dict):
                 params = (await _off_loop(_resolve_block_file_input, project_id, params))
                 params["action"] = route
-            result = await block.process(_alias_input, params)
+            result = await block.process_for_caller(_alias_input, params)
         except Exception as e:  # noqa: BLE001 — a tool error is a payload, not a crash
-            result = {"status": "error", "error": f"{route} failed: {e}"}
+            from app.core.privileges import as_asked
+            result = {"status": "error", "error": as_asked(f"{route} failed: {e}")}
         payload = result if isinstance(result, dict) else {"result": result}
         return {
             "name": name,

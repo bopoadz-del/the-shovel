@@ -87,18 +87,17 @@ def test_empty_fallback_recovers_commissioning_tool():
     payload = {
         "status": "success",
         "action": "commissioning_checklist_generated",
-        "summary": {"systems_covered": 1, "total_tests": 2, "pending": 2},
-        "checklists_by_system": {
-            "waterproofing": [
-                {
-                    "test": "Holiday / spark test",
-                    "standard": "ASTM D4787",
-                    "witness_required": True,
-                    "hold_point": True,
-                    "acceptance_criteria": "No holidays",
-                }
-            ]
-        },
+        "total_tests": 1,
+        "tests": [
+            {
+                "system": "waterproofing",
+                "test": "Holiday / spark test",
+                "standard": "ASTM D4787",
+                "witness": "Engineer",
+                "hold_point": True,
+                "acceptance_criteria": "No holidays",
+            }
+        ],
     }
     messages = [
         {"role": "user", "content": "commissioning checklist for waterproofing"},
@@ -117,21 +116,20 @@ def test_empty_fallback_recovers_commissioning_tool():
 
 def test_format_commissioning_lists_hold_points():
     text = _format_commissioning_tool({
-        "summary": {"systems_covered": 1, "total_tests": 1, "pending": 1},
-        "checklists_by_system": {
-            "waterproofing": [
-                {
-                    "test": "Backfill release",
-                    "standard": "ITP hold point",
-                    "witness_required": True,
-                    "hold_point": True,
-                    "acceptance_criteria": "Engineer sign-off",
-                }
-            ]
-        },
+        "total_tests": 1,
+        "tests": [
+            {
+                "system": "waterproofing",
+                "test": "Backfill release",
+                "standard": "ITP hold point",
+                "witness": "Engineer",
+                "hold_point": True,
+                "acceptance_criteria": "Engineer sign-off",
+            }
+        ],
     })
     assert "Backfill release" in text
-    assert "hold" in text.lower()
+    assert "hold point: yes" in text
 
 
 def test_image_fail_nudge_does_not_retry_photo():
@@ -157,12 +155,13 @@ async def test_commissioning_waterproofing_not_hvac():
         {}, {"systems": ["waterproofing"]}
     )
     assert out["status"] == "success"
-    assert "waterproofing" in out["checklists_by_system"]
-    tests = out["checklists_by_system"]["waterproofing"]
+    tests = out["tests"]
+    assert {t["system"] for t in tests} == {"waterproofing"}
     names = {t["test"] for t in tests}
     assert "Backfill release" in names
     assert "Holiday / spark test" in names
-    assert any(t.get("hold_point") for t in tests)
+    # a limit, a witness and a hold point are the project's to give
+    assert {(t["acceptance_criteria"], t["witness"]) for t in tests} == {("not given", "not given")}
 
 
 def test_histogram_plus_xer_forces_resource_histogram_not_parser():

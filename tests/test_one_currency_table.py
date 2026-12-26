@@ -145,14 +145,14 @@ async def test_cost_estimate_without_a_benchmark_block_reports_currency_none(ite
     ({"item": "steel beams", "quantity": 10, "unit": "t", "adjusted_rate": 900, "currency": "SAR", "total": 9000}, "SAR"),
     ({"item": "steel beams", "quantity": 10, "unit": "t", "unit_price": 900, "total": 9000}, None),
 ])
-async def test_procurement_item_carries_its_currency_only_when_benchmark_priced(line, expected_ccy):
-    """app.containers.construction.boq: a benchmark-priced procurement item
-    carries its currency; a user-stated price (currency unknown) carries None."""
+async def test_procurement_item_prints_a_currency_only_when_its_row_gives_one(line, expected_ccy):
+    """app.containers.construction.boq: the row's own currency is printed, and
+    none is written beside a price whose currency nobody gave."""
     from app.containers.construction import ConstructionContainer
 
     got = await ConstructionContainer().procurement_list_generator({}, {"boq": [line]})
     items = got["procurement_list"]
-    assert items and items[0]["unit_cost_currency"] == expected_ccy
+    assert items and items[0].get("currency") == expected_ccy and items[0]["unit_cost"] == 900
 
 
 @pytest.mark.parametrize("item,expect_rate", [("concrete", True), ("moon dust", False)])

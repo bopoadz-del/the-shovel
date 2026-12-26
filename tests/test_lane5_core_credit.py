@@ -49,17 +49,20 @@ def test_the_source_line_uses_the_display_label(monkeypatch):
     assert "span_m" not in text
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 36 credit line dumps raw param labels and defaults")
-def test_the_credit_line_does_not_dump_a_signature_default(monkeypatch):
+@pytest.mark.parametrize("factor, shown", [(1.25, "125%"), (1.4, "140%")])
+def test_a_default_is_said_once_by_its_label_and_not_as_an_input(monkeypatch, factor, shown):
+    """A value the calculator took by itself is told to the reader as an
+    assumption, once and by its label. It is not listed in the credit line as
+    if the user had given it."""
     name = "lane5_credit_default"
 
-    def fn(span_m: float, factor: float = 1.25) -> dict:
-        return {"value": span_m * factor, "factor": factor}
+    def fn(span_m: float, blend_f: float = factor) -> dict:
+        return {"value": span_m * blend_f, "blend_f": blend_f}
 
     user = "calculate the qxnet credit scale clear span 4 m"
     with registered(name, fn, "Qxnet credit scale", {
         "span_m": Param("m", lo=0, hi=1e6, label="clear span"),
-        "factor": Param("fraction", lo=0, hi=10, label="scale factor"),
+        "blend_f": Param("fraction", lo=0, hi=10, label="scale factor"),
     }, {"value": "m"}):
         events, _seen = drive(monkeypatch, user, [
             {"content": "", "tool_calls": [call("construction_calc", {
@@ -68,26 +71,33 @@ def test_the_credit_line_does_not_dump_a_signature_default(monkeypatch):
             _echo_value,
         ])
     text = answer_text(events)
-    assert "factor" not in text
-    assert "default" not in text.lower()
+    credit = next(line for line in text.splitlines() if line.startswith("Source: Qxnet credit scale"))
+    assert "clear span 4 m" in credit and "scale factor" not in credit
+    assert text.count("scale factor") == 1 and shown in text and "assumed default" in text
+    assert "blend_f" not in text
 
 
-@pytest.mark.xfail(strict=True, reason="CORE: 37 credit echoes converted internal units instead of the user's units")
-def test_the_credit_line_keeps_the_users_unit(monkeypatch):
+@pytest.mark.parametrize("args, shown", [
+    ({"span_m": "10 ft"}, "clear span 10 ft"), ({"span_m": "25 ft"}, "clear span 25 ft"),
+    # Nobody named the input: the run read it from the words, and the credit
+    # shows what it used.
+    ({"text": "clear span 10 ft"}, "clear span 3.048 m"), ({"text": "clear span 20 ft"}, "clear span 6.096 m"),
+])
+def test_the_credit_line_shows_the_input_as_given_or_as_read(monkeypatch, args, shown):
     name = "lane5_credit_unit"
 
     def fn(span_m: float) -> dict:
         return {"value": span_m}
 
-    user = "calculate the qxnet credit length clear span 10 ft"
+    user = "calculate the qxnet credit length " + str(args.get("text") or f"clear span {args.get('span_m')}")
     with registered(name, fn, "Qxnet credit length", {
         "span_m": Param("m", lo=0, hi=1e6, label="clear span"),
     }, {"value": "m"}):
         events, _seen = drive(monkeypatch, user, [
             {"content": "", "tool_calls": [call("construction_calc", {
-                "calculation": name, "text": user,
+                "calculation": name, **({"text": user} if "text" in args else args),
             }, "c1")]},
             _echo_value,
         ])
     text = answer_text(events)
-    assert "10" in text and "ft" in text
+    assert f"Source: Qxnet credit length — platform calculator ({shown})" in text

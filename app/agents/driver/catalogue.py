@@ -35,7 +35,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.driver.catalogue_knowledge import (
-    kb_entries, markdown_headings, markdown_sections, with_own_text,
+    is_file, kb_entries, markdown_headings, markdown_sections, with_own_text,
 )
 
 #: Every kind an entry may have, in index order.
@@ -103,6 +103,8 @@ def _input(name: str, p: Any) -> Dict[str, Any]:
         # The range begins ABOVE its lower bound: said in the entry, so the
         # reader of "range": [0, 5] is not told that 0 is accepted.
         entry[LOWER_BOUND_EXCLUDED] = True
+    if getattr(p, "choices", ()):
+        entry["choices"] = [{"value": value, "means": meaning} for value, meaning in p.choices]
     return entry
 
 
@@ -238,7 +240,7 @@ def _workflow_entries() -> List[Dict[str, Any]]:
     for name in routes.catalogue():
         card = declared.get(name) or {}
         entry = _entry(
-            "workflow", name, name=name.replace("_", " ").capitalize(),
+            "workflow", name, name=routes.display_name(name),
             inputs=[{"name": k, "label": str(v), "type": "", "unit": "", "range": None,
                      "required": False, "basis": ""} for k, v in (card.get("inputs") or {}).items()],
             outputs=[{"name": "deliverable", "unit": "", "main": True}] if card.get("produces") else [],
@@ -399,6 +401,8 @@ def _state_key() -> Any:
     tool_registry.load()
     return (tuple((s.name, id(s)) for s in formula_registry.all_specs()),
             tuple((n, id(s)) for n, s in sorted(tool_registry._TOOLS.items())),
+            # A block switched on or off changes which tools are explained.
+            tuple(tool_registry.unavailable()),
             tuple(routes.catalogue()), id(routes.cards()),
             tuple(id(h) for h in catalog.list_hats()),
             _knowledge_state(),
@@ -671,25 +675,25 @@ def sheet_entries() -> List[Dict[str, Any]]:
     return out
 
 
-def _fit_teaching(entry: Dict[str, Any], start: int, room: int) -> Tuple[Dict[str, Any], int]:
-    """A copy of ``entry`` holding its teaching items from ``start`` on, as
+def _fit_teaching(entry: Dict[str, Any], start: int, room: int, key: str = "teaching") -> Tuple[Dict[str, Any], int]:
+    """A copy of ``entry`` holding its ``key`` items from ``start`` on, as
     many whole items as fit in ``room`` characters of JSON (at least one,
     so a lookup always moves on), with ``parts_from`` (1-based),
     ``parts_returned`` and ``parts_total`` stated. Returns the copy and the
     index of the first item not returned. No item is ever cut."""
     import json
 
-    items = list(entry.get("teaching") or [])
+    items = list(entry.get(key) or [])
     start = max(0, min(start, len(items)))
     out = dict(entry)
-    out["teaching"] = []
+    out[key] = []
     out.update(parts_from=start + 1, parts_returned=0, parts_total=len(items))
     at = start
     while at < len(items):
-        out["teaching"].append(items[at])
+        out[key].append(items[at])
         out["parts_returned"] += 1
         if out["parts_returned"] > 1 and len(json.dumps(out, default=str)) > room:
-            out["teaching"].pop()
+            out[key].pop()
             out["parts_returned"] -= 1
             break
         at += 1
@@ -725,13 +729,42 @@ def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
     return copy.deepcopy(_CACHE[key])
 
 
+def _bare_size(entry: Dict[str, Any]) -> int:
+    """The characters of ``entry`` as JSON without the text that is paged."""
+    import json
+
+    paged = "states" if is_file(entry) else "teaching" if entry.get("kind") in PAGED_KINDS else ""
+    return len(json.dumps({k: v for k, v in entry.items() if k != paged}, default=str))
+
+
+def _document_part(entry: Dict[str, Any], later: List[Dict[str, Any]], start: int,
+                   free: int) -> Tuple[Dict[str, Any], int]:
+    """The knowledge file ``entry`` with as much of its text as its share of
+    ``free`` characters holds: the entries asked for after it (``later``) keep
+    their place, and the files among them an equal share. One whose share holds
+    no part of it comes without text, its ``parts_total`` stated, so no entry
+    asked for is lost to another one's text."""
+    import json
+
+    files = 1 + sum(1 for e in later if is_file(e))
+    spare = free - _bare_size(entry) - sum(map(_bare_size, later))
+    room = _bare_size(entry) + max(spare, 0) // files
+    part, at = _fit_teaching(entry, start, room, "states")
+    if later and len(json.dumps(part, default=str)) > room:
+        part.update(states=[], parts_returned=0)
+        at = part["parts_from"] - 1
+    return part, at
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
     ``LOOKUP_CHARS`` characters of them; the rest are named under
     ``not_returned`` and ids the catalogue does not hold under ``unknown``.
     Never the whole catalogue. An encoded rule comes with its own full text
-    (``catalogue_knowledge.with_own_text``).
+    (``catalogue_knowledge.with_own_text``), a knowledge file with its text,
+    in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``: the
+    text takes the room the other entries asked for leave (``_document_part``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -765,7 +798,18 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    for n, entry in enumerate(with_own_text(e) for e in found[:MAX_LOOKUP]):
+    opened = [with_own_text(e) for e in found[:MAX_LOOKUP]]
+    for n, entry in enumerate(opened):
+        if is_file(entry) and entry.get("states"):
+            free = min(limit, LOOKUP_CHARS) - LOOKUP_MARGIN - size
+            if returned and _bare_size(entry) > free:
+                break
+            part, at = _document_part(entry, opened[n + 1:], first_part if n == 0 else 0, free)
+            returned.append(part)
+            size += len(json.dumps(part, default=str))
+            if at < part["parts_total"] and following is None:
+                following = {"ids": [entry["id"]], "from_part": at + 1}
+            continue
         if entry.get("kind") in PAGED_KINDS and entry.get("teaching"):
             room = max(limit - LOOKUP_MARGIN - size, 0)
             if returned and room < len(json.dumps(dict(entry, teaching=[]), default=str)) + 200:

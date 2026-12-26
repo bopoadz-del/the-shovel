@@ -119,8 +119,8 @@
     },
     {
       "id": "formula:concrete_shrinkage",
-      "fingerprint": "sha256:d1a6566092910477",
-      "approved": true,
+      "fingerprint": "sha256:685f2f10e8434db9",
+      "approved": false,
       "purpose": "Drying shrinkage strain at an age by the ACI 209 hyperbolic curve: age over (time constant + age) times the ultimate shrinkage, in microstrain and as a strain, with the fraction of the ultimate. Ultimate 780 microstrain and time constant 35 days are labelled defaults; no correction for humidity or member size is applied.",
       "not_to_be_confused_with": [
         {
@@ -166,15 +166,15 @@
     },
     {
       "id": "formula:formwork_striking_time",
-      "fingerprint": "sha256:d31bc66e47411e54",
+      "fingerprint": "sha256:b9aa822be308aa6d",
       "approved": true,
-      "purpose": "Formwork striking from a strength at striking (7 N/mm2 as a labelled default when none is given): when that strength is at or above both the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default), the proposed time stands (8 h by default), so 3 N/mm2 meets the CIRIA minimum and 2.99 does not; when it is below either, the figure is the proposed time or the BS 8110 minimum (12 h by default), whichever is longer, with a verdict that the formwork stays. It does not estimate when the strength will be reached.",
+      "purpose": "Formwork striking time: the BS 8110 minimum (12 h by default) stands unless the Engineer, the site supervision consultant, has given special approval of a shorter time, which lowers the minimum to 8 h. The answer is the proposed time or that minimum, whichever is longer. A strength at striking is compared with the CIRIA surface minimum (3 N/mm2 by default) and the design required strength (0.332 N/mm2 by default): at or above both it meets them, so 3 N/mm2 meets the CIRIA minimum and 2.99 does not; it never shortens the time by itself, and a strength below either keeps the 12 h even with the approval. With no strength result given it says so and assumes none. It does not estimate when the strength will be reached.",
       "not_to_be_confused_with": [],
       "stage": 50,
-      "when_not": "When the time the strength will be reached is wanted: it does not estimate that, it takes a strength at striking as given. When the strength is only known from temperatures: take it from concrete_maturity_strength first.",
+      "when_not": "When the time the strength will be reached is wanted: it does not estimate that, it takes a strength at striking as given. When the strength is only known from temperatures: take it from concrete_maturity_strength first. The special approval is passed only when the user or a document says the Engineer gave it.",
       "example": {
         "given": "concrete_strength_7h 7",
-        "result": "recommended_hours 8.0, verdict that the concrete meets both minima (calculator run); 2.5 gives recommended_hours 12.0, formwork stays (calculator run)"
+        "result": "recommended_hours 12.0, the concrete meets both minima, a shorter time needs the Engineer's special approval (calculator run); with engineer_special_approval true it gives recommended_hours 8.0 (calculator run)"
       },
       "fed_by": [
         {
@@ -214,8 +214,8 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:bf240ff44c2e6ba8",
-      "approved": true,
+      "fingerprint": "sha256:f92a0a9832fed764",
+      "approved": false,
       "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (in MPa, taking 1 N/mm2 as 10 kg/cm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; ACI 318-19 and aci318 give ACI 318-19 0.62 times the square root of f'c in MPa; write the code in one of those two forms: per ACI 318-19 and American Concrete Institute give the default form, and Acidic gives the ACI form. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [
         {
@@ -329,8 +329,8 @@
     },
     {
       "id": "knowledge:concrete.modulus_of_rupture_beam",
-      "fingerprint": "sha256:645316e2304191d1",
-      "approved": true,
+      "fingerprint": "sha256:7b42408f8011eb0e",
+      "approved": false,
       "purpose": "Flexural tensile strength from a centre-point beam test: the failure moment over the section modulus. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -343,8 +343,8 @@
     },
     {
       "id": "knowledge:concrete.split_cylinder_tensile",
-      "fingerprint": "sha256:a372854fe7c8a7e1",
-      "approved": true,
+      "fingerprint": "sha256:289fb9f49af8c06f",
+      "approved": false,
       "purpose": "Splitting tensile strength of a concrete cylinder from its failure load, diameter and length. A site-experience reference from course material, not a code or standard requirement.",
       "not_to_be_confused_with": [
         {
@@ -580,7 +580,7 @@
   "chains": [
     {
       "id": "maturity_strength_to_striking",
-      "fingerprint": "sha256:9a2f93acea5b119a",
+      "fingerprint": "sha256:ce723f133f84c065",
       "approved": true,
       "purpose": "Striking formwork on the in-place strength: the strength reached from the temperatures recorded since the pour by the maturity method, then that strength as the strength at striking against the CIRIA and design minima for the proposed striking time.",
       "steps": [
@@ -632,8 +632,8 @@
     },
     {
       "id": "maturity_strength_to_early_flexural",
-      "fingerprint": "sha256:b1f51f8a21bf054b",
-      "approved": true,
+      "fingerprint": "sha256:b8e8da489bfb5856",
+      "approved": false,
       "purpose": "Early-age flexural tensile strength of a pour: the strength reached from the temperatures recorded since the pour by the maturity method, then that strength taken as f'c for the modulus of rupture by ACI 318-19.",
       "steps": [
         {
@@ -680,7 +680,7 @@
   "rag": [
     {
       "id": "tool:commissioning_checklist",
-      "fingerprint": "sha256:353ab05d833209ed",
+      "fingerprint": "sha256:ddb72e0a1db57ae2",
       "stage": 100,
       "approved": true,
       "purpose": "Builds commissioning checklists through the construction container for the building systems named in the user's message, or else those passed in systems (a list, or one comma- or 'and'-separated string), or else a default set (hvac, electrical, fire). Returns the checklists organised per system with a summary of systems covered and tests; a system with no list of its own gets the standard tests, and a name with none on file is noted.",
@@ -700,7 +700,7 @@
     },
     {
       "id": "workflow:commissioning_checklist",
-      "fingerprint": "sha256:5828b8cb42f246d7",
+      "fingerprint": "sha256:0e162d5d37729f74",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a commissioning checklist and test plan for building systems and equipment, run through run_workflow. For when the user asks for commissioning steps, tests or witness points before handover. Needs the systems or equipment list, or the specification. Inputs (run_workflow params): Systems (systems), Equipment list (equipment_list), Specification file (spec_file), Substantial completion date (substantial_completion_date).",
@@ -713,7 +713,7 @@
     },
     {
       "id": "workflow:om_manual_generator",
-      "fingerprint": "sha256:b3b69679405d5fee",
+      "fingerprint": "sha256:4a10154978df02c2",
       "stage": 100,
       "approved": true,
       "purpose": "Produces an operation and maintenance manual for installed equipment, run through run_workflow. For when the user asks for an O&M manual or handover documentation for equipment. Needs the equipment list (tag, description, system for each item). Inputs (run_workflow params): Equipment list (equipment_list), Specification file (spec_file), Completion date (completion_date), Contractor (contractor).",
@@ -726,14 +726,14 @@
     },
     {
       "id": "workflow:submittal_log_generator",
-      "fingerprint": "sha256:cd0dd584ed667e86",
+      "fingerprint": "sha256:e4e767221f64e908",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a submittal register of the documents and samples the contractor must submit for approval, run through run_workflow. For when the user asks for a submittal log or register from the specification or BOQ. Needs specification sections or BOQ items. Inputs (run_workflow params): Specification sections (spec_sections), BOQ items (line_items), Contract start date (contract_start_date), Engineer review period in days (review_days)."
     },
     {
       "id": "workflow:warranty_maintenance_schedule",
-      "fingerprint": "sha256:f6da8fab014fad82",
+      "fingerprint": "sha256:25671b71bceb0de7",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a warranty register and planned maintenance schedule for installed systems, run through run_workflow. For when the user asks when warranties expire or what maintenance falls due after handover. Needs the installed systems or equipment. Inputs (run_workflow params): Systems (systems), Equipment (equipment), Handover date (handover_date), Defects liability period (months) (defects_liability_months).",
@@ -746,7 +746,7 @@
     },
     {
       "id": "workflow:wir_form",
-      "fingerprint": "sha256:3c64b69e9aea55ad",
+      "fingerprint": "sha256:f5bbcdb8ad02bb15",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope in the message. Inputs (run_workflow params): Activity (activity), Location (location), WIR number (wir_number)."
@@ -785,6 +785,71 @@
       "text": "Order of work: from commissioning to handover. Gather the test results (workflow:commissioning_checklist) and track every deficiency to closure. Only then the completion certificate, under the contract's own conditions for it, quoted. Then the operation and maintenance manual (workflow:om_manual_generator), the training of the people who will run the asset, and the warranty register, each warranty's start and end read from the contract and the suppliers' documents (workflow:warranty_maintenance_schedule).",
       "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
       "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.comparing_as_built_with_design",
+      "kind": "note",
+      "text": "Comparing as-built work with the design. Read both drawings, or the survey and the drawing, and pair only the dimensions of the same element at the same place, naming both sources and putting each pair in one unit. Check each pair with formula:tolerance_check at the tolerance the specification or the drawing gives; if none is given, say so and ask. List what could not be paired as not compared, and never state conformity or acceptance over work that was not compared.",
+      "source": "what the platform offers through its own as-built deviation workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.an_inspection_request",
+      "kind": "note",
+      "text": "An inspection request. It states the activity, the exact location, the drawing and specification it was built to, the date and time asked for, the checks for that activity and who signs. Take the hold and witness points, the acceptance criteria and the notice period from the project's inspection and test plan and specification for that activity (skill:qaqc.s1); what they do not give is written as not given. It is a draft until the project's own number is issued.",
+      "source": "what the platform offers through its own inspection request workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.an_operation_and_maintenance_manual",
+      "kind": "note",
+      "text": "An operation and maintenance manual. It follows the contents the project's specification asks for; where it gives none, use the general contents in knowledge:wbdg_operations_maintenance and say so. List every item of equipment with its tag, maker, model, location and warranty from the project's records, and take operating steps, maintenance tasks, intervals and spares from the maker's documents for that item. A section with no document behind it is listed as missing, with what is needed to complete it, and is never filled with general text.",
+      "source": "what the platform offers through its own operation and maintenance manual workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.a_planned_maintenance_schedule",
+      "kind": "note",
+      "text": "A planned maintenance schedule. It lists for each installed item the task, how often, who does it, the first due date and the dates after it. Tasks and intervals come from the maker's manual and the project's maintenance specification, cited; the first date is counted from the start those documents give (formula:calendar_date_step). An item with no maker's interval is listed as needing one.",
+      "source": "what the platform offers through its own warranty and maintenance workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "qaqc.craft.a_submittal_register",
+      "kind": "note",
+      "text": "A submittal register. It has one row for each thing the specification asks to be submitted: the item, the kind of submittal in the specification's own words, the clause and page that asks for it, the date it is due, the review period and its status. Due dates are worked back from the date the programme needs the approval, with the review period the contract or the submittal procedure gives; where either is missing, say so and leave the date open. The bill shows which items are in the works, but only the specification or the contract makes a submittal required.",
+      "source": "what the platform offers through its own submittal register workflow, put in words as general practice",
+      "date": "2026-12-24",
       "validated": false,
       "validated_by": null,
       "validated_on": null,

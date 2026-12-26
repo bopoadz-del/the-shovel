@@ -19,7 +19,7 @@ from app.agents.core.tool_registry import is_notes
 from app.agents.driver import (
     catalogue, context, llm, render, routes, sheet, sources, step_lines, tools, trace_record, trace_store,
 )
-from app.core import turn_gate, turn_progress
+from app.core import earlier_chats, turn_gate, turn_progress
 from app.core.llm_memory import nested_deeper_than
 from app.core.offload import off_loop
 
@@ -58,6 +58,12 @@ _STOP = ("I could not finish this answer within the steps a turn may take. "
 _FINISH = ("No more tool calls are available for this question. Answer the user now from the results "
            "above. Where something could not be worked out, say plainly what is missing and what the "
            "user would need to provide.")
+
+#: The closing reply was a tool call typed out as text (seen live, 24 Dec: the
+#: markup was shown as the answer). It is said to the model once.
+_FINISH_IN_WORDS = ("Your last reply was a tool call written as text. It was not run, and the user has not "
+                    "seen it. No tool can be called any more. Write the answer itself now, in words, from "
+                    "the results above, and say plainly what is missing.")
 
 
 async def _in_time(reply: AsyncIterator[tuple], ends_at: float) -> AsyncIterator[tuple]:
@@ -156,12 +162,14 @@ def _states_a_figure(marks: Any) -> bool:
     return any(e.get("traces_to") or e.get("doc_name") for e in marks)
 
 
-def _account(marked: List[str], shown: str, msgs: List[Dict[str, Any]]) -> tuple:
+def _account(marked: List[str], shown: str, msgs: List[Dict[str, Any]],
+             work: Optional[Dict[str, Any]] = None) -> tuple:
     """Once, after the last word: the marks of the model's pieces and the
-    counts of what was shown, from one reading of the turn's evidence."""
+    counts of what was shown, from one reading of the turn's evidence and of
+    the working sheet the turn ended with (``work``)."""
     from app.agents import citation_provenance as cp
 
-    trail = cp.figure_marks(marked, msgs)
+    trail = cp.figure_marks(marked, msgs, work)
     return trail, _counts(shown, trail, msgs)
 
 
@@ -410,17 +418,24 @@ def _sent_on(call: Dict[str, Any], unreadable: Optional[str]) -> Dict[str, Any]:
 
 
 def _given_check(messages: List[Dict[str, Any]]):
-    """The check the sheet marks a given with (citation_provenance.given_check)."""
+    """Was this quantity given at all, and by whom (citation_provenance.given_check)."""
     from app.agents import citation_provenance as cp
 
     return cp.given_check(messages)
+
+
+def _with_givens_marked(work: Dict[str, Any], messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The sheet with the source of each given checked against the turn so far."""
+    from app.agents import citation_provenance as cp
+
+    return sheet.mark_given(work, cp.given_check(messages), cp.origin_check(messages))
 
 
 async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                  project_id: Optional[str] = None, conversation_id: Optional[str] = None,
                  user_id: Optional[str] = None, api_key: Optional[str] = None,
                  sheet_mode: bool = False, attached_documents: Optional[list] = None,
-                 **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
+                 _depth: int = 0, _call_stack: Optional[List[str]] = None, **_ignored: Any) -> AsyncIterator[Dict[str, Any]]:
     """One driver turn. ``sheet_mode`` (the project's ``answer_path`` is
     ``catalogue``): the turn carries a working sheet, handed back to the model
     every round; the tools stay offered every round and no code ends the turn
@@ -504,6 +519,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: newest write or step. A turn has one sheet, never a copy for every step.
     sheet_held: Dict[str, Any] = {}
     exports: List[Dict[str, Any]] = []
+    from app.agents import answer_exit
+
+    answer_exit.note_every_call()  # each one below, run or refused
     yield {"type": "start", "mode": "driver", "agent": agent.name}
     yield turn_progress.event("writing")
     answer_done = False
@@ -513,6 +531,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     stood_in = False
     withheld_out = False  # that line was the incomplete line (a reply withheld or wordless)
     cut_off = False  # the provider said the reply did not finish: the cut-short line was added
+
+    from app.agents import citation_provenance as cp
+
+    # What this turn's own pieces lose: a delegated turn starts with a copy of
+    # the count of the turn that asked for it, and must not tell it as its own.
+    cp._REMOVED_IN_PIECE.set((False, 0))
 
     def _trail() -> List[Dict[str, Any]]:
         whole = iter(evidence)  # same order as the tool messages in msgs
@@ -765,16 +789,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             if unreadable:
                 result_of_call: Dict[str, Any] = {"ok": False, "error": unreadable}
             elif unsupported:
-                # Plan-time rejection, fail-closed: the registry holds no
-                # formula by this name, so nothing runs and nothing is
-                # improvised; the model is told to say so and ask. The
-                # refusal is shaped like the calculator's own error envelope
-                # (the reason nested under "result"), so every reader of a
-                # failed run -- the trace verdict, the exit's failure
-                # rendering, the localized stand-in -- treats it exactly as
-                # a refusal the calculator itself returned.
-                result_of_call = {"ok": False, "result": {
-                    "status": "error", "unsupported": True, "error": unsupported}}
+                # The registry holds no formula by this name, so nothing runs;
+                # the model is told what it can call instead. The reason is
+                # nested under "result", as in the calculator's own error
+                # envelope, for every reader of a failed run.
+                result_of_call = unsupported
             elif name == tools.SELECT_HAT:
                 chosen = str(args.get("hat") or "")
                 if chosen in disciplines:
@@ -788,7 +807,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 work, problems = sheet.apply_update(work, args)
                 # A given is checked when it is written: against the user's
                 # messages, the passages and the calculator results so far.
-                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
+                work = await off_loop(_with_givens_marked, work, _trail())
                 wrote_sheet = wrote_sheet or not problems
                 result_of_call = {"ok": not problems, "problems": problems}
                 if problems:
@@ -798,13 +817,15 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 step_id = str(args.get("step") or "")
                 # Checked again before a step runs: a passage fetched after
                 # the given was written counts too.
-                work = await off_loop(lambda on_sheet: sheet.mark_given(on_sheet, _given_check(_trail())), work)
+                work = await off_loop(_with_givens_marked, work, _trail())
                 work = await off_loop(sheet.run_step, work, step_id, call.get("id") or "")
                 wrote_sheet = True
                 entry = next((s for s in work["steps"] if s.get("id") == step_id), {})
                 result_of_call = {"ok": entry.get("status") == "done", "step": entry}
                 if entry.get("status") == "waiting_input":
                     result_of_call["needs_input"] = True
+                elif entry.get("use"):  # no calculator by that name: what can be called instead
+                    result_of_call["result"] = tools.no_such_calculator(sheet.entry_name(entry.get("entry")))
                 elif entry.get("status") != "done":
                     result_of_call["error"] = entry.get("error") or "the step did not run"
             elif name == catalogue.LOOKUP:
@@ -831,6 +852,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 _add_offers(exports, result_of_call.get("exports"))
                 if result_of_call.get("ok"):
                     refused.pop(workflow, None)
+                    ran.append((name, args))
                 elif result_of_call.get("missing"):
                     refused[workflow] = result_of_call
             elif not_offered:
@@ -841,6 +863,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             else:
                 used.append(name)
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
+                                                            _depth=_depth, _call_stack=_call_stack,
                                                             user_message=user_message, history=history)
                 if result_of_call.get("ok", True):
                     # A failed run is credited with nothing; a rule that was
@@ -948,38 +971,54 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         ceiling = True
         if work is not None:  # the sheet as the last round left it
             sheet_msg["content"] = _sheet_note(work)
-        msgs.append({"role": "system", "content": _FINISH})
+        from app.agents.runtime import _looks_like_tool_markup_leak
+
         finished = False
-        buffer, scan = "", []
-        _drop_opening()
-        written[0] = streamed[0] = 0
-        finish = computed_answer.NORMAL_FINISH
-        async for kind, value in _in_time(llm.stream(agent, msgs, [], model=driver.model()), ends_at):
-            if kind == "done":
-                finished = bool(value and value.get("status") == "success")
-                finish = str((value or {}).get("finish_reason") or finish)
-                break
-            buffer += value
-            streamed[0] += len(value)
-            while True:
-                cut = answer_contract.stream_cut(buffer, scan)
-                if cut is None:
+        for ask in (_FINISH, _FINISH_IN_WORDS):
+            msgs.append({"role": "system", "content": ask})
+            buffer, scan = "", []
+            _drop_opening()
+            written[0] = streamed[0] = 0
+            finish = computed_answer.NORMAL_FINISH
+            typed_call = False  # the reply turned into a tool call written as text
+            shown_before = len(sent)
+            async for kind, value in _in_time(llm.stream(agent, msgs, [], model=driver.model()), ends_at):
+                if kind == "done":
+                    finished = bool(value and value.get("status") == "success")
+                    finish = str((value or {}).get("finish_reason") or finish)
                     break
-                sentence, buffer = buffer[:cut], buffer[cut:]
-                event = await off_loop(_release, sentence)
+                if typed_call:  # nothing after the markup is the answer
+                    continue
+                buffer += value
+                streamed[0] += len(value)
+                while not typed_call:
+                    cut = answer_contract.stream_cut(buffer, scan)
+                    if cut is None:
+                        break
+                    sentence, buffer = buffer[:cut], buffer[cut:]
+                    typed_call = _looks_like_tool_markup_leak(sentence)
+                    event = None if typed_call else await off_loop(_release, sentence)
+                    if event:
+                        finished = True
+                        yield event
+            typed_call = typed_call or _looks_like_tool_markup_leak(buffer)
+            if typed_call:
+                # What stands before the call and is still held is its preamble.
+                _drop_opening()
+            elif buffer:
+                event = await off_loop(_release, buffer)
                 if event:
                     finished = True
                     yield event
-        if buffer:
-            event = await off_loop(_release, buffer)
+            event = _settle(finish)
             if event:
                 finished = True
                 yield event
-        event = _settle(finish)
-        if event:
-            finished = True
-            yield event
-        trace.append({"step": "finish", "finish": finish, "withheld": withheld.get("reason")})
+            trace.append({"step": "finish", "finish": finish, "withheld": withheld.get("reason"),
+                          **({"typed_call": True} if typed_call else {})})
+            if not typed_call or has_words("".join(sent[shown_before:])):
+                break
+            finished = False
         model_answered = finished
         if not finished or not "".join(sent).strip():
             event = await off_loop(_release, _STOP, model_text=False)
@@ -1024,6 +1063,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             sent.append(("\n\n" if written.strip() else "") + line + "\n")
             yield {"type": "token", "content": sent[-1]}
             written = "".join(sent)
+    #: The defaults a result block of this answer states: said once.
+    said_defaults: List[tuple] = []
     if model_answered:
         # A result the platform computed reaches the user even when the
         # model's words stop short of it: under a heading left empty, or
@@ -1041,6 +1082,10 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             block = "\n".join(render.result_lines(envelope, inputs, _TOOL_RESULT_CHARS))
             if not block:
                 continue
+            # The words are the platform's, and the reader is told so.
+            lab = computed_answer.labels_for(computed_answer.question_language(user_message))
+            block = lab["by_platform"] + "\n" + block
+            said_defaults.extend(render.defaults_taken(envelope))
             if _HEADING.match(last):
                 piece = ("" if written.endswith("\n") else "\n") + block + "\n"
             else:
@@ -1064,15 +1109,20 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
 
         recovered = await off_loop(_recover_answer_from_tool_messages, "", _trail())
         if has_words(recovered):
-            event = await off_loop(_release, recovered.rstrip() + "\n", model_text=False)
+            # In the language of the text it stands over: an error is English
+            # whatever the question's language is.
+            lab = computed_answer.labels_for(computed_answer.question_language(recovered))
+            event = await off_loop(_release, lab["from_tools"] + "\n\n" + recovered.rstrip() + "\n",
+                                   model_text=False)
             if event:
                 yield event
     if model_answered and not has_words("".join(sent)):
         # Nothing above stood in for a reply that was withheld or carried no
-        # words: say the reply was incomplete, in the question's language --
+        # words: say the reply was incomplete and why, in the question's language --
         # never "not found", which only a search that found nothing may say.
-        lab = computed_answer.labels_for(computed_answer.question_language(user_message))
-        event = await off_loop(_release, lab["incomplete"] + "\n", model_text=False)
+        line = computed_answer.incomplete_line(computed_answer.question_language(user_message),
+                                               str(withheld.get("finish") or finish))
+        event = await off_loop(_release, line + "\n", model_text=False)
         if event:
             stood_in = withheld_out = True
             yield event
@@ -1084,7 +1134,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # the last thing added to the answer, after every check above that
         # reads what the answer carried, so none of them reads a line as the
         # answer.
-        for line in sheet.assumed_lines(work):
+        for line in sheet.assumed_lines(work, said_defaults):
             written = "".join(sent)
             piece = ("\n" if written.endswith("\n") else "\n\n") + line + "\n"
             before = len(sent)
@@ -1092,13 +1142,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             assumed_pieces.update(range(before, len(sent)))
             if event:
                 yield event
-    from app.agents import citation_provenance as cp
-
     # Once, at the end: the calculator credit the answer does not carry, and
     # the note if any piece lost an unbacked attribution.
     notes = cp.closing_notes("".join(sent), _trail(), tool_passages=True,
-                             removed=cp._REMOVED_IN_PIECE.get())
-    credit = sources.tool_credit_lines(ran)
+                             removed=cp._REMOVED_IN_PIECE.get(), said=said_defaults + sheet.defaults_stated(work))
+    credit = sources.tool_credit_lines(ran, "".join(sent) + notes)
     if credit and credit not in "".join(sent):
         notes = "\n\n" + credit + notes
     if notes.strip():
@@ -1107,7 +1155,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         yield {"type": "token", "content": notes}
     # Which source each figure came from, and the counts for the record: once,
     # when every word is on the screen, never between two lines of the answer.
-    provenance, counts = await off_loop(_account, to_mark, "".join(sent), _trail())
+    provenance, counts = await off_loop(_account, to_mark, "".join(sent), _trail(), work)
     if counts["bare_numbers_unheld"] is None:  # the count failed: not checked, never "none found"
         del counts["bare_numbers_unheld"]
         counts["bare_numbers_not_checked"] = 1
@@ -1140,7 +1188,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             entries_looked_up=trace_record.looked_up(trace), sheet=work,
             system=str(msgs[0].get("content") or ""),
             tools_offered=list(offered_specs.values()), messages=msgs[1:],
-            target_calls=turn_calls)
+            target_calls=turn_calls,
+            # What a private tool was asked and returned, and the list of the
+            # user's recent chats, are not kept in any form of the record.
+            private_tools=[c["tool"] for c in turn_calls if tool_registry.is_private(c["tool"])],
+            private_messages=[m["content"] for m in msgs[1:] if m.get("role") == "system"
+                              and earlier_chats.is_recent_block(m.get("content"))])
         # The system message is kept once, under its hash; the record carries
         # only the reference (record["full"]["system"]).
         await off_loop(trace_store.put_system, record["full"]["system"],
@@ -1172,8 +1225,11 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # session shows this turn, and the session list has its name.
         from app.core import agent_memory
 
+        # Stored with where each figure came from, the record the end event
+        # carries: a reopened chat shows "Why this answer" as the live one did.
+        # Through the door: a Stop that came first has stored what was shown.
         await off_loop(turn_gate.store_answer, door, agent_memory.append_message, conversation_id, "assistant",
-                       "".join(sent) + (notes if notes.strip() else ""))
+                       "".join(sent) + (notes if notes.strip() else ""), provenance)
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
            # Which documents the answer used: read without the assumption

@@ -18,7 +18,7 @@
     },
     {
       "id": "formula:calculate_evm",
-      "fingerprint": "sha256:dc0288ea08bf53e8",
+      "fingerprint": "sha256:8508dc589403cc66",
       "approved": true,
       "purpose": "Earned value measures from planned value, earned value and actual cost: cost and schedule variance, CPI and SPI; with a budget at completion also the estimate at completion (budget over CPI), the estimate to complete and the variance at completion.",
       "not_to_be_confused_with": [
@@ -31,7 +31,7 @@
     },
     {
       "id": "formula:calculate_interim_payment",
-      "fingerprint": "sha256:0235f9133dcd0635",
+      "fingerprint": "sha256:fa8f9874e4095a78",
       "approved": true,
       "purpose": "Net payment from one gross valuation less a retention percentage; gives the retention amount and the net.",
       "not_to_be_confused_with": [
@@ -48,7 +48,7 @@
     },
     {
       "id": "formula:calculate_payment",
-      "fingerprint": "sha256:0ca1d11d7a9da451",
+      "fingerprint": "sha256:efa683eb44651fa9",
       "approved": true,
       "purpose": "Net payment due for one period: this period's certified amount less retention on it, with the disputed part (claimed less certified) and the cumulative certified when earlier certificates are given.",
       "not_to_be_confused_with": [
@@ -79,7 +79,7 @@
     },
     {
       "id": "formula:interim_payment_to_date",
-      "fingerprint": "sha256:06617bb6bb0dc657",
+      "fingerprint": "sha256:99aef8e0937205e0",
       "approved": true,
       "purpose": "Amount due on an interim payment certificate measured to date: work done to date plus materials on site, less retention at the contract rate up to its limit, less what earlier certificates already certified.",
       "not_to_be_confused_with": [
@@ -330,7 +330,7 @@
   "chains": [
     {
       "id": "measured_work_to_certificate",
-      "fingerprint": "sha256:ee1a53e86faf7b31",
+      "fingerprint": "sha256:de3680da36242f0d",
       "approved": true,
       "purpose": "Amount due on a certificate from a measured item: value the quantity done to date at its unit rate, then add the materials on site, take retention on the work at the contract rate up to its limit, and deduct what earlier certificates certified; when they certified more than is now due the amount due is negative.",
       "steps": [
@@ -645,6 +645,32 @@
       "stage": 50,
       "approved": true,
       "verified_by": "read"
+    },
+    {
+      "id": "commercial.craft.monthly_value_from_programme_and_bill",
+      "kind": "note",
+      "text": "Monthly value from the programme and the bill. Take each item's amount from the priced bill over the dates of the programme activities that carry it, say how it was spread over them, and add up by month and to date. Give every month as a row, and name the items no activity carries. With only a total and a number of months, give the months of the platform's own forecast, and say that its spread and any payment term not given are the platform's, not the project's, and whether its months add up to the total. With none of these, say what is missing and ask for it; never choose a spread of your own.",
+      "source": "what the platform offers through its own cash flow workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "commercial.craft.reducing_cost_without_losing_function",
+      "kind": "note",
+      "text": "Reducing cost without losing function. Start from the bill's largest amounts and say what each item must do under the drawings and the specification; then offer another material, size, system or method that still does it, with what it changes in quality, time, upkeep and approvals. Price each option from the project's rates or a quotation first, then from the platform's knowledge named as such; with none, say the saving is not priced. A change to the design is a proposal for the designer to approve.",
+      "source": "what the platform offers through its own value engineering workflow, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
     }
   ],
   "point_of_view": {
@@ -684,7 +710,7 @@
   "rag": [
     {
       "id": "tool:cash_flow_forecast",
-      "fingerprint": "sha256:f674aef622031bf6",
+      "fingerprint": "sha256:4d9f04d5ac92ced5",
       "stage": 100,
       "approved": true,
       "purpose": "Runs the construction container's cash flow forecast on the contract value and the duration in months it is given (each optional); the user's message is passed too, and figures read from it fill only what the call leaves out. Returns the container's result.",
@@ -697,7 +723,7 @@
     },
     {
       "id": "tool:evm_calculate",
-      "fingerprint": "sha256:db52123280cfd300",
+      "fingerprint": "sha256:32f2617df2f774fe",
       "stage": 100,
       "approved": true,
       "purpose": "Runs the construction container's earned-value calculation on the figures given: budget at completion, planned value, earned value and actual cost (or as BCWS, BCWP and ACWP). It refuses when planned value, earned value or actual cost is missing and does not invent actuals; the budget at completion is needed only for forecasts.",
@@ -714,7 +740,7 @@
     },
     {
       "id": "tool:payment_certificate",
-      "fingerprint": "sha256:4a902c9f413aa1fa",
+      "fingerprint": "sha256:a576f4f8d497dfd8",
       "stage": 100,
       "approved": true,
       "purpose": "Runs the construction container's interim payment certificate on the figures given, each optional: contract value, gross valuation, measured works, materials on site, previously certified amount, advance payment, and the retention, work-done, advance and advance-recovery percentages; the user's ask is read for what the call leaves out.",
@@ -727,7 +753,7 @@
     },
     {
       "id": "workflow:cash_flow_forecast",
-      "fingerprint": "sha256:5d38c5285c3722d9",
+      "fingerprint": "sha256:f5372255cf10f4b7",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a month-by-month cash flow forecast (S-curve) for a contract, run through run_workflow. For when the user asks how a contract's value will be spent or paid over time. Needs the contract value; a duration, programme or BOQ shapes the curve. Inputs (run_workflow params): Contract value (contract_value), Duration (months) (duration_months), Start date (project_start_date), Payment terms (payment_terms), Programme file (schedule_file), Bill of quantities (boq).",
@@ -740,7 +766,7 @@
     },
     {
       "id": "workflow:change_order_impact",
-      "fingerprint": "sha256:d56a2abfaa13fd8e",
+      "fingerprint": "sha256:6cad17822e849e1b",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a cost and schedule impact assessment of one proposed change, run through run_workflow. For when the user asks what a change or variation will do to cost and time, before any order is drafted. Needs the change's type or description, and its direct cost if known. Inputs (run_workflow params): Change type (change_type), Change description (description), Direct cost (direct_cost), Trade involved (trade_involved), Overhead percent (overhead_percent), Profit percent (profit_percent), Risk allowance percent (risk_percent). The percents are the contract's or the user's, 12 for 12 percent; one left out runs on the platform's own figure, which the result names and the answer passes on as one to confirm.",
@@ -753,7 +779,7 @@
     },
     {
       "id": "workflow:evm_calculate",
-      "fingerprint": "sha256:9a5e9ca2da134a20",
+      "fingerprint": "sha256:494b64ab65d33a67",
       "stage": 100,
       "approved": true,
       "purpose": "Produces earned-value indices and forecasts (CPI, SPI, variances, estimate at completion), run through run_workflow. For when the user gives planned value, earned value and actual cost and asks how the project is performing. Needs planned value, earned value and actual cost; the budget at completion for forecasts. Inputs (run_workflow params): Planned value (pv), Earned value (ev), Actual cost (ac), Budget at completion (bac).",
@@ -770,10 +796,10 @@
     },
     {
       "id": "workflow:payment_certificate",
-      "fingerprint": "sha256:ffb3a9c44ea4b96e",
+      "fingerprint": "sha256:2df3462e78def410",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site).",
+      "purpose": "Produces an interim payment certificate with retention, advance recovery and previous certificates deducted, run through run_workflow. For when the user asks to certify or value a contractor's interim payment for a period. Needs the contract value with the percentage of work done, or the gross valuation. The amount certified before is taken off the valuation: it is given with a total to date (a contract value with a percentage of work done, or a valuation to date), asked for when neither the documents nor the user give it, and left out for a valuation of this period's work alone. Inputs (run_workflow params): Contract value (contract_value), Work done (%) (work_done_percent), Gross valuation (gross_valuation), Retention (%) (retention_percent), Advance payment (%) (advance_percent), Advance recovery (%) (advance_recovery_percent), Previously certified (previous_certified), Materials on site (materials_on_site), Contractor (contractor_name), Payment period or certificate number (payment_period). What is not given is left out of the certificate and named as not given: no contract value, balance, percentage, contractor or period is put in its place.",
       "not_to_be_confused_with": [
         {
           "id": "tool:payment_certificate",
@@ -783,7 +809,7 @@
     },
     {
       "id": "workflow:value_engineering",
-      "fingerprint": "sha256:c2a9f097a77a73ca",
+      "fingerprint": "sha256:ade61d9150daefb9",
       "stage": 100,
       "approved": true,
       "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction as a fraction of the project cost (target_reduction)."

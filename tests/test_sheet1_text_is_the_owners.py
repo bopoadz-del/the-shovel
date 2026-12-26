@@ -41,6 +41,8 @@ OFF_SHEET_CHANGED_SINCE_THE_SHEET = {}
 CHANGED_SINCE_THE_SHEET = {
     "formula:enforce_critical_rules": ("19 Dec, Job 4b: the check lost the shipped procedure "
                                        "and reads the caller's procedure text"),
+    "formula:calendar_date_step": ("24 Dec, the owner's order: the date step counts forward in "
+                                   "working days, and a duration in days is stepped to its end date"),
 }
 
 

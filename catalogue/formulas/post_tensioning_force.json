@@ -4,7 +4,7 @@
   "kind": "formula",
   "facts": {
     "name": "Post-tensioning force",
-    "described_as": "Post-tensioning force needed to balance a share of the distributed load, from span and tendon drape.",
+    "described_as": "Post-tensioning force that balances a share of the dead load of a slab strip, from span and tendon drape, and the load left for the strip to carry in bending: the rest of the dead load and all of the live load. Every figure is for the strip width, 1 m unless given.",
     "inputs": [
       {
         "name": "span_m",
@@ -16,7 +16,8 @@
           200
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "slab_thickness_m",
@@ -28,7 +29,8 @@
           5
         ],
         "required": true,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
       },
       {
         "name": "live_load_kn_m2",
@@ -88,7 +90,21 @@
           1
         ],
         "required": false,
-        "basis": ""
+        "basis": "",
+        "lower_bound_excluded": true
+      },
+      {
+        "name": "strip_width_m",
+        "label": "strip width",
+        "type": "number",
+        "unit": "m",
+        "range": [
+          0,
+          100
+        ],
+        "required": false,
+        "basis": "",
+        "lower_bound_excluded": true
       }
     ],
     "outputs": [
@@ -110,6 +126,16 @@
       {
         "name": "balanced_load_kn_m",
         "unit": "kN/m",
+        "main": false
+      },
+      {
+        "name": "unbalanced_load_kn_m",
+        "unit": "kN/m",
+        "main": false
+      },
+      {
+        "name": "strip_width_m",
+        "unit": "m",
         "main": false
       },
       {

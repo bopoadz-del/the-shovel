@@ -1,0 +1,96 @@
+# After every green run of the whole suite on main: what each test file ran,
+# opened and listed, as one map. The next pull requests pick their tests from
+# it (test.yml, job `changes`; scripts/affected_tests_pick.py).
+#
+# It is a workflow of its own so that it cannot hold a deploy: deploy-aws
+# waits for `tests` and for nothing here. When it fails, the last map stays in
+# use; a map more than 25 commits behind main is refused, and pull requests
+# then run the whole suite and say why.
+#
+# The map is kept in the Actions cache of the main branch. A pull request can
+# read that cache and cannot write to it, and needs no added permission.
+name: affected-tests-map
+
+on:
+  workflow_run:
+    workflows: ["tests"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Only the newest map is used, so a newer run replaces an older one.
+concurrency:
+  group: affected-tests-map
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # A successful push to this repository's main, and not a fork's pull
+    # request whose branch is named main (the same test as deploy-aws).
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # the artifacts belong to another run
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      # 2 SQLite profiles x 3 shards + 4 PostgreSQL shards (test.yml, on main).
+      # Fewer folders of records than this, and the map is not built.
+      SHARDS: "10"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit the suite ran on: covered lines are read against it.
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: What the run left behind
+        id: left
+        # A docs-only push runs no test and leaves nothing: the last map still
+        # describes the code. Anything else must be complete.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --jq '.artifacts[].name')
+          if [ -z "$names" ]; then
+            echo "::notice::The run left no records (a docs-only push): the last map stays."
+            exit 0
+          fi
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir left --pattern 'test-*shard-*' --pattern test-durations
+          echo "records=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the map
+        if: steps.left.outputs.records == 'true'
+        run: |
+          # The two packages the map builder imports, at the versions the suite ran on.
+          grep -E '^(coverage\[toml\]|pytest)==' requirements.txt | xargs pip install
+          mkdir -p test-map
+          python -m scripts.affected_tests_map --records left --commit "$SHA" --shards "$SHARDS" \
+            --durations left/test-durations/test_durations.json \
+            --durations-out test-map/test_durations.json --out test-map/map.json
+
+      - name: Keep it for the next pull requests
+        if: steps.left.outputs.records == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: test-map
+          key: test-map-${{ github.event.workflow_run.head_sha }}
+
+      - name: And to be looked at
+        if: steps.left.outputs.records == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-map
+          path: test-map
+          retention-days: 14

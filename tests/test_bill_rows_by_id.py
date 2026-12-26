@@ -1198,3 +1198,60 @@ def _stream_through_call(monkeypatch):
         yield "done", reply
 
     monkeypatch.setattr(llm, "stream", fake_stream)
+
+
+# --- a text the headings print: named beside the rows, matched or not ---------
+
+@pytest.mark.parametrize("bill, text, rows, sections", [
+    (CAMERAS, "Security", 0, [1]), (CHAMBERS, "storm water", 0, [1, 2]), (CHAMBERS, "Chambers", 0, [1, 2]),
+])
+def test_a_text_the_headings_print_names_the_sections_under_them(tmp_path, bill, text, rows, sections):
+    items = _items(tmp_path, bill)
+    out = agg.find_rows(items, text)
+    assert out["matches_total"] == rows
+    named = out["headings_with_the_text"]
+    assert sorted({s for h in named for s in h["sections"]}) == sections
+    assert all(text.casefold() in h["heading"].casefold() for h in named) and out["headings_total"] == len(named)
+    assert all(agg.read_section(items, s)["status"] == "success" for s in sections)
+
+
+@pytest.mark.parametrize("crane, text", [
+    (("Bill No. 20 - Pump station", "Electric overhead travelling crane, 2 tons"), "overhead"),
+    (("Bill No. 7 - Workshop", "Monorail hoist over the site road"), "site"),
+])
+def test_rows_that_match_do_not_hide_a_heading_that_prints_the_text(tmp_path, crane, text):
+    bill = [_row(("Bill No. 1 - General",), 20, "", "site overhead and profit"),
+            _row(crane, 314, "B", "single girder type", "Nr", "1"), _row(crane, 314, "C", "hoist", "Nr", "1")]
+    out = agg.find_rows(_items(tmp_path, bill), text)
+    assert out["matches_total"] == 1 and "profit" in out["rows"][0]
+    assert out["headings_with_the_text"] == [{"heading": crane[1], "sections": [2], "sections_total": 1}]
+
+
+@pytest.mark.parametrize("bill, text", [(CAMERAS, "escalator"), (CAMERAS, "2,355,000.00"), (CHAMBERS, "qq")])
+def test_a_text_no_heading_prints_carries_no_heading(tmp_path, bill, text):
+    out = agg.find_rows(_items(tmp_path, bill), text)
+    assert "headings_with_the_text" not in out and "headings_total" not in out
+
+
+@pytest.mark.parametrize("letters, count", [(185, 24), (95, 40)])
+def test_long_headings_never_push_out_the_rows_that_match(tmp_path, letters, count):
+    """A letter outside ASCII takes six characters of a reply."""
+    word = "\u062d\u0641\u0631"
+    bill = [_row(("Bill", f"{word} {n % 10} " + "\u0628" * letters), n, "", f"{word} {n}", "m", "1")
+            for n in range(1, count + 1)]
+    items = _items(tmp_path, bill)
+    out = agg.find_rows(items, word)
+    assert out["matches_total"] == count and out["rows"] and "refused" not in out
+    assert out["headings_total"] == 10 and 1 <= len(out["headings_with_the_text"]) < 10
+    pages = [agg.find_rows(items, word, page=p) for p in range(1, out["pages"] + 1)]
+    assert sum(len(p["rows"]) for p in pages) == count and not any("refused" in p for p in pages)
+
+
+@pytest.mark.parametrize("count", [40, 23])
+def test_the_headings_named_are_bounded_and_say_how_many_there_are(tmp_path, count):
+    bill = [_row(("Bill", f"Pipe size {n}"), n, "", f"laying {n}", "m", "1") for n in range(1, count + 1)]
+    out = agg.find_rows(_items(tmp_path, bill), "pipe size")
+    assert out["headings_total"] == count and len(out["headings_with_the_text"]) == agg.HEADINGS_NAMED
+    out = agg.find_rows(_items(tmp_path, bill), "bill")
+    assert out["headings_with_the_text"][0]["sections_total"] == count
+    assert len(out["headings_with_the_text"][0]["sections"]) == agg.SECTIONS_NAMED

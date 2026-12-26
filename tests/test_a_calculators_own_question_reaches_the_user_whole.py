@@ -35,4 +35,4 @@ def test_the_models_own_unbacked_figure_is_shown_and_marked(monkeypatch, figure)
     ])
     assert f"The loose volume is {figure}." in answer_text(events)
     end = [e for e in events if e.get("type") == "end"][0]
-    assert [(e["figure"], e["flag"]) for e in end["provenance"]] == [(figure, "no step result holds this figure")]
+    assert [(e["figure"], e["flag"]) for e in end["provenance"]] == [(figure, "no source found")]

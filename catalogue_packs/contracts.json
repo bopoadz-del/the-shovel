@@ -4,7 +4,7 @@
   "formulas": [
     {
       "id": "formula:delay_damages_daily",
-      "fingerprint": "sha256:f67e53f085b79119",
+      "fingerprint": "sha256:e5db747f6baad338",
       "approved": true,
       "purpose": "Delay damages per calendar day and their total over the days of delay (daily amount times days): 100 per day over 3 days gives a total of 300.00, while 100 per day over 0 days gives the daily amount and no total. Pass either a flat amount per day or a rate as a percent of the contract amount, FIDIC Sub-Clause 8.8.",
       "not_to_be_confused_with": [
@@ -471,7 +471,7 @@
   "rag": [
     {
       "id": "tool:rfi_generator",
-      "fingerprint": "sha256:43226578837634f6",
+      "fingerprint": "sha256:ba91d2809463bdbb",
       "stage": 100,
       "approved": true,
       "purpose": "Drafts Requests for Information from drawing or specification issues through the construction container's RFI generator, from the issues to raise, the drawing, the project, contractor and engineer names and a start number, or from a question in the user's own words.",
@@ -488,7 +488,7 @@
     },
     {
       "id": "workflow:cde_post_rfi",
-      "fingerprint": "sha256:3adfbd543db7be00",
+      "fingerprint": "sha256:bdadf9a3c99c70a4",
       "stage": 100,
       "approved": false,
       "purpose": "Produces an RFI already drafted, posted to the project's common data environment (CDE), which numbers it, run through run_workflow. For when the user asks to submit or post an existing RFI draft to the CDE, not to write one. Needs the CDE project id and the RFI draft. Inputs (run_workflow params): CDE project id (cde_project_id).",
@@ -501,14 +501,18 @@
     },
     {
       "id": "workflow:claims_builder",
-      "fingerprint": "sha256:d915d26b440942e0",
+      "fingerprint": "sha256:ae9a44de3229c722",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces an extension-of-time or delay claim with a narrative, the delay quantified and the contract entitlement checked, run through run_workflow. For when the user asks to build, draft or prepare a claim or extension-of-time submission for delays already incurred. Needs the delay events (description, delay days, responsibility, date, cost impact), or a current and a baseline programme to derive them; the contract file adds the entitlement check. Inputs (run_workflow params): Delay events (delay_events), Current programme file (schedule_file), Baseline programme file (baseline_file), Contract file (contract_file), Claim type (claim_type), Notification date (notification_date).",
+      "purpose": "Sets out an extension-of-time or delay claim from the events given: each event with everything said about it, and the delay days and the cost added up, run through run_workflow. It prints what it is given and judges nothing: it does not read the contract, does not decide fault, entitlement or the effect on the critical path, and puts nothing in place of what is missing. For when the user asks to build, draft or prepare a claim or extension-of-time submission for delays already incurred. Needs the delay events, or a current and a baseline programme to derive them. An event carries its description, delay_days, date and cost_impact, and any other fact held about it is printed as given, such as cause, responsibility, clause, effect on the programme, mitigation and evidence: give only what the records or the user show. Inputs (run_workflow params): Delay events (delay_events), Current programme file (schedule_file), Baseline programme file (baseline_file), Contract file (contract_file), Claim type (claim_type), Notification date (notification_date).",
       "not_to_be_confused_with": [
         {
           "id": "workflow:forensic_delay_analysis",
           "difference": "That one analyses the programmes for what caused delay and who is responsible, before any claim is drafted; this one builds the claim for delays already incurred."
+        },
+        {
+          "id": "skill:contracts.c2",
+          "difference": "That one is the notice letter under a named clause and its time limit, written in words from the evidenced facts; this one lists the events of a claim and adds them up. A notice is not taken from this workflow."
         }
       ]
     },
@@ -527,7 +531,7 @@
     },
     {
       "id": "workflow:rfi_generator",
-      "fingerprint": "sha256:2cdd1e2c60ecd59c",
+      "fingerprint": "sha256:76156671668d2cac",
       "stage": 100,
       "approved": true,
       "purpose": "Produces requests for information drafted from drawing or specification issues, run through run_workflow. For when the user asks to write RFIs about unclear, conflicting or missing design information. Needs the issues, or a question in the message. Inputs (run_workflow params): Issues (issues), Drawing reference (drawing_ref), Contractor (contractor_name), Engineer (engineer_name).",
@@ -544,17 +548,17 @@
     },
     {
       "id": "workflow:risk_register_auto_populate",
-      "fingerprint": "sha256:6e6a5045e92254b1",
+      "fingerprint": "sha256:53a1df97a1d9e725",
       "stage": 100,
       "approved": true,
       "purpose": "Produces a risk register with owners, severity and mitigations, run through run_workflow. For when the user asks for a risk register from risks found in documents, specifications or the programme. Needs the risks identified from the documents. Each risk keeps the likelihood, impact, score and owner it is given, on the project's own scale; a risk given none of them is listed unscored. Inputs (run_workflow params): Risks (risks), a list of rows with description, severity, likelihood, impact, score, owner, mitigation; Risks found in documents (auto_risks), Default risk owner (default_owner)."
     },
     {
       "id": "workflow:variation_order_manager",
-      "fingerprint": "sha256:89a07d7686295ed5",
+      "fingerprint": "sha256:714f0775b1561fad",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days). Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",
+      "purpose": "Produces a variation order drafted with its value, pricing method and schedule impact, tracked against the contract, run through run_workflow. For when the user asks to draft, issue or log a variation order for instructed changed work. Needs the variation's scope and its cost. Inputs (run_workflow params): Variation details (variation_data), Variation description (description), Variation amount (amount), Contract value (contract_value), Schedule impact (days) (schedule_impact_days), Order number (vo_number), Who approves it (required_approvers), Days for approval (estimated_approval_days). The number, the approvers and the approval days are only what the contract, the register or the user gives; the draft writes one not given as not given. Inside variation_data, prelim_percent, overhead_percent and profit_percent are the contract's or the user's own (0.10 for 10 percent); one not given is not the contract's figure, and the answer names it as one to confirm.",
       "not_to_be_confused_with": [
         {
           "id": "workflow:change_order_impact",
@@ -583,6 +587,32 @@
       "text": "Order of work: from a delay to a claim. Establish the delay from the programmes and the records: what was planned, what happened and when (workflow:forensic_delay_analysis). Show whether it is on the critical path (kernel:planning: formula:critical_path_float). Work the cost of the extra time from the project's own running costs. Set out the entitlement to time from the contract's clauses, with the notices given and their dates (workflow:claims_builder). Say plainly how strong each head of claim is and what the other party would answer, from the records.",
       "source": "the platform's own cross-subject rules and job sequences, approved by the platform owner",
       "date": "2026-12-20",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "contracts.craft.a_delay_claim_method_overlap_and_contents",
+      "kind": "note",
+      "text": "A delay claim: the method, overlapping delays and what the claim holds. Use the delay analysis method the contract or the project's procedure names; where none is named, say so, and state the method used and why the records allow it. To test one event, add it to the programme that was current when it happened and run the network again (kernel:planning: formula:cpm_network): the change in the completion date is its effect. Where the programme gives no links, say so and use the activity's own float. Where updates exist for the period, take the periods one by one, each from its own update, and say which update is missing. Where two delays run at the same time, give the dates they overlap and the number of those days on their own line, with the record for each delay; how those days are shared comes from the contract, and where it gives no rule, say so and give the days unshared. The claim is set out in this order: the events with their dates and records, the clause relied on and the notices given, the effect of each event on the programme, what was done to reduce the delay, the days claimed, the cost claimed from the project's own records, and the list of records attached. Whose risk each event was comes from the contract and the records; where they do not show it, say so, and list a cost with no record as not priced.",
+      "source": "what the platform offers through its own delay analysis and claim workflows, put in words as general practice",
+      "date": "2026-12-24",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
+      "id": "contracts.craft.a_variation_order_and_who_approves_a_change",
+      "kind": "note",
+      "text": "A variation order, and who approves a change. The order carries its number, the instruction it rests on, the lines added and the lines omitted kept apart, each with quantity, unit, rate and amount, the net of the two, the days and how they were worked, and the contract clause; what is not given is written as not stated. An omitted line is worked as a positive amount and then taken off, and the order is a draft until the person with authority signs it. Who must approve a change, and up to what amount, comes from the contract and the project's own approval limits: read them and quote them, and where the project holds none, say so and ask who approves.",
+      "source": "what the platform offers through its own change and variation workflows, put in words as general practice",
+      "date": "2026-12-24",
       "validated": false,
       "validated_by": null,
       "validated_on": null,

@@ -103,6 +103,13 @@ class Param:
     #: it is not, and taken as that input's value when it is blank. Empty
     #: when the unit is the fixed ``unit`` above.
     unit_from: str = ""
+    #: For an input that is one of a closed set (a design code, a support
+    #: condition): each value the calculator holds, with what it means. The
+    #: call gives it; it is never read out of the user's words.
+    choices: Tuple[Tuple[str, str], ...] = ()
+    #: An input that means something only beside such a choice (where the
+    #: supports of an overhang are): the call's to give in the same way.
+    from_call: bool = False
     #: A tool parameter whose value says, in words a user reads, what the call
     #: is after (what is searched for, a file's name): it is shown while the
     #: tool runs. One that holds an id, code or a position is not.
@@ -136,6 +143,8 @@ class ParamSpec:
     basis: str = ""
     above_lo: bool = False
     unit_from: str = ""
+    choices: Tuple[Tuple[str, str], ...] = ()
+    from_call: bool = False
 
     @property
     def display_label(self) -> str:
@@ -604,7 +613,8 @@ def parameters(spec: FormulaSpec) -> Dict[str, ParamSpec]:
             label=declared.label, grade=declared.grade, required=required,
             default=None if no_default else param.default,
             basis=declared.basis, above_lo=declared.above_lo,
-            unit_from=declared.unit_from,
+            unit_from=declared.unit_from, choices=declared.choices,
+            from_call=declared.from_call or bool(declared.choices),
         )
     return out
 
@@ -1732,7 +1742,7 @@ def _param_gaps(where: str, kind: str, p: Any, required: Optional[bool]) -> List
     if kind in NUMERIC_KINDS:
         # An input whose unit is its sibling input's value declares it there.
         if (not p.unit or p.unit == "-") and not getattr(p, "unit_from", ""):
-            gaps.append(f"{where}:unit")
+            gaps.append(f"{where}:unit" + (" (a pure number is a count or a ratio)" if p.unit == "-" else ""))
         if p.lo is None or p.hi is None:
             gaps.append(f"{where}:range")
     return gaps

@@ -349,8 +349,11 @@ def test_off_the_sheet_a_refusing_workflow_does_not_end_the_turn_with_its_reques
     ("request", {"x-fork-driver": "sheet", "x-fork-question-set": "frozen"}, True, True, "frozen"),
     ("request", {"x-fork-driver": " Sheet ", "x-fork-question-set": "Held-Back"}, True, True, "held_back"),
     ("request", {"x-fork-driver": "on", "x-fork-question-set": "frozen"}, True, None, ""),
-    ("request", {"x-fork-question-set": "teaching"}, False, None, ""),
-    ("request", {"x-fork-driver": "sheets"}, False, None, ""),
+    ("request", {"x-fork-question-set": "teaching"}, True, True, "teaching"),
+    ("request", {}, True, True, ""),
+    ("request", {"x-fork-driver": "off", "x-fork-question-set": "teaching"}, False, None, ""),
+    ("request", {"x-fork-driver": " OFF "}, False, None, ""),
+    ("request", {"x-fork-driver": "sheets", "x-fork-question-set": "frozen"}, True, True, "frozen"),
     ("", {"x-fork-driver": "sheet", "x-fork-question-set": "teaching"}, False, None, ""),
     ("on", {"x-fork-driver": "sheet"}, True, None, ""),
 ])
@@ -456,7 +459,7 @@ def test_the_next_turn_starts_from_the_last_sheet(monkeypatch, value, needed):
     seen = _scripted(monkeypatch, [{"content": "Thanks."}])
     _run(user_message="second", **who)
     sheet = _sheet_in(seen[0]["messages"])
-    assert sheet["givens"][0]["value"] == value and sheet["givens"][0]["source"] == "user"
+    assert sheet["givens"][0]["value"] == value and sheet["givens"][0]["source"] == ""
     assert sheet["missing"][0]["input"] == needed and sheet["missing"][0]["asked"] is True
     other = f"carry-o-{needed}"
     _owned_conversation(other, "carry-u", "carry other")
@@ -1433,12 +1436,13 @@ def test_a_step_result_is_credited_to_its_step_only_with_the_sign_code_wrote(mon
                        conversation_id=conv, sheet_mode=True))
     row = trace_store.records(_today(), conv)[0]
     assert [st["result"]["value"] for st in row["sheet"]["steps"]] == [float(level + rise)]
-    assert bool([f for f in row["figures"] if f.get("step") == "s1"]) is credited
-    # The figure with the wrong sign is shown as written and marked: it is not
-    # the step's, nor "working" on the givens' sizes.
+    assert bool([f for f in row["figures"] if f.get("source")]) is credited
+    # The figure with the wrong sign is shown as written and marked with what
+    # the step holds: it is not credited, nor "working" on the givens' sizes.
     assert said in shown
     assert [f for f in row["figures"] if f.get("working")] == []
-    assert [f["flag"] for f in row["figures"]] == ["traces to s1" if credited else "no step result holds this figure"]
+    assert [f["flag"] for f in row["figures"]] == [
+        "traces to s1" if credited else f"traces to s1, which holds {level + rise:g} m"]
 
 
 @pytest.mark.parametrize("level,rise,reply", [
@@ -1824,7 +1828,7 @@ def test_a_word_default_inside_another_word_of_the_answer_does_not_silence_its_l
     text = _one_step_turn(monkeypatch, givens, step, wording,
                           f"beam {steel:g} mm2 steel, fy 420 MPa, 300 mm wide, {depth:g} mm deep, fc 30 MPa",
                           f"beam-{steel:g}-{len(wording)}")
-    assert "Assumed, not given, for the" in text and "design code aci" in text
+    assert "Assumed, not given, for the" in text and "design code the US code (ACI 318)" in text
 
 
 @pytest.mark.parametrize("a,b", [(12.0, 4.0), (7.5, 3.0)])

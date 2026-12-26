@@ -52,9 +52,9 @@ def test_diaphragm_wall_panel_volume_rejects_non_positive(args, error_part):
     ("args", "key", "expected"),
     [
         (dict(foundation_width_m=2, foundation_length_m=3, column_load_kn=500,
-              soil_bearing_capacity_kn_m2=200, foundation_depth_m=1.5), "bearing_pressure_kn_m2", 83.33),
+              soil_bearing_capacity_kn_m2=200, foundation_depth_m=1.5, soil_unit_weight_kn_m3=18), "bearing_pressure_kn_m2", 83.33),
         (dict(foundation_width_m=2.5, foundation_length_m=4, column_load_kn=800,
-              soil_bearing_capacity_kn_m2=150, foundation_depth_m=1.0), "bearing_pressure_kn_m2", 80.0),
+              soil_bearing_capacity_kn_m2=150, foundation_depth_m=1.0, soil_unit_weight_kn_m3=18), "bearing_pressure_kn_m2", 80.0),
     ],
 )
 def test_foundation_bearing_pressure_computes(args, key, expected):
@@ -66,9 +66,9 @@ def test_foundation_bearing_pressure_computes(args, key, expected):
     ("args",),
     [
         (dict(foundation_width_m=0, foundation_length_m=3, column_load_kn=500,
-              soil_bearing_capacity_kn_m2=200, foundation_depth_m=1.5),),
+              soil_bearing_capacity_kn_m2=200, foundation_depth_m=1.5, soil_unit_weight_kn_m3=18),),
         (dict(foundation_width_m=2, foundation_length_m=0, column_load_kn=500,
-              soil_bearing_capacity_kn_m2=200, foundation_depth_m=1.5),),
+              soil_bearing_capacity_kn_m2=200, foundation_depth_m=1.5, soil_unit_weight_kn_m3=18),),
     ],
 )
 def test_foundation_bearing_pressure_rejects_non_positive(args):
@@ -135,9 +135,9 @@ def test_rebar_by_area_computes(args, key, expected):
 @pytest.mark.parametrize(
     ("args", "key", "expected"),
     [
-        (dict(wind_velocity_m_s=20, formwork_area_m2=50, formwork_height_m=4, formwork_width_m=6, shape_factor=1.3),
+        (dict(wind_velocity_m_s=20, formwork_area_m2=50, formwork_height_m=4, formwork_width_m=12.5, shape_factor=1.3),
          "wind_force_kn", 15.938),
-        (dict(wind_velocity_m_s=10, formwork_area_m2=20, formwork_height_m=3, formwork_width_m=5, shape_factor=1.0),
+        (dict(wind_velocity_m_s=10, formwork_area_m2=20, formwork_height_m=4, formwork_width_m=5, shape_factor=1.0),
          "wind_force_kn", 1.226),
     ],
 )

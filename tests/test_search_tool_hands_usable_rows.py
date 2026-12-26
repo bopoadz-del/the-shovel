@@ -227,3 +227,55 @@ async def test_the_tool_hands_a_payload_within_the_runtime_cap(corpus, monkeypat
         assert "rows_withheld" not in payload
     else:
         assert payload["rows_withheld"] > 0
+
+
+@pytest.mark.parametrize("room, closed", [(0, [True, False, False]), (90, [True, True, False]), (900, [True] * 3)])
+def test_closing_words_push_no_lower_row_out_and_the_best_row_has_them_first(room, closed):
+    from app.agents.base.tools import search_rows_within_cap
+
+    rows = [dict(_row(i, 20)) for i in range(3)]
+    for row in rows:
+        row["snippet"] = doc_index.Passage(row["snippet"] + " or within twenty eight days of the later of these two dates.", row["snippet"])
+    fits = [rows[0]] + [{**r, "snippet": r["snippet"].cut} for r in rows[1:]]
+    payload = search_rows_within_cap(rows, len(json.dumps({"results": fits})) + room)
+    assert [r["document_id"] for r in payload["results"]] == ["d0", "d1", "d2"] and "rows_withheld" not in payload
+    assert [r["snippet"].endswith("dates.") for r in payload["results"]] == closed
+
+
+# ── 4. a passage closes the sentence it ends in ──────────────────────────
+
+
+@pytest.mark.parametrize("first, other", [(14, 28), (7, 56)])
+@pytest.mark.parametrize("after", [0, 300])
+def test_a_clause_is_not_cut_before_its_last_words(first, other, after):
+    """The contract's clause gave one time for the advance and another for
+    each month; the passage stopped nine words short and only the first was
+    read, so every month was worked on the wrong wait."""
+    clause = (f"The engineer shall within {first} days after receiving a statement for the advance issue the advance "
+              f"certificate or within {other} days after receiving a statement issue the interim certificate.").split()
+    words = _filler(100) + clause + _filler(after, "next")
+    passage = doc_index._matching_passage(" ".join(words), "lorem55 lorem75 engineer", 100)
+    assert f"within {other} days after receiving a statement issue the interim certificate." in passage
+    assert "next" not in passage and passage.endswith("..." if after else "certificate.")
+
+
+@pytest.mark.parametrize("words, end, more, closes", [
+    ("a b c d e", 3, 2, 5), ("a b c d e", 3, 1, 3), ("long Sentence. b c d e f", 2, 2, 2), ("a b Sentence.) d e f g", 2, 2, 3),
+    ("a b No. 5 pipe laid here today", 2, 2, 2), ("a b Really? d e f g h", 2, 3, 3)])
+def test_where_a_cut_closes(words, end, more, closes):
+    assert doc_index._sentence_close(words.split(), end, more) == closes
+
+
+@pytest.mark.parametrize("whole, cut", [("due in 14 days, or later.", "due in 14 days"), ("one clause", "one clause")])
+def test_a_passage_carries_itself_without_its_closing_words(whole, cut):
+    """``Passage.__new__`` keeps both; a row is shortened to the second, and a
+    row whose text is no passage stays as it is."""
+    from app.agents.base.tools import _without_closing_words
+    from app.core import doc_index
+
+    passage = doc_index.Passage.__new__(doc_index.Passage, whole, cut)
+    assert (passage, passage.cut, isinstance(passage, str)) == (whole, cut, True)
+    row = {"page": 4, "snippet": passage}
+    assert _without_closing_words(row) == {"page": 4, "snippet": cut} and row["snippet"] == whole
+    plain = {"page": 5, "snippet": whole}
+    assert _without_closing_words(plain) is plain

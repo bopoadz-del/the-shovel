@@ -107,6 +107,11 @@ def card_inputs(name: str) -> Dict[str, str]:
     return inputs
 
 
+def display_name(name: str) -> str:
+    """A workflow's name as people read it: "Variation order manager"."""
+    return name.replace("_", " ").strip().capitalize()
+
+
 def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
 
@@ -229,5 +234,11 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
                         "passages), and call run_workflow again with them in params, keyed as "
                         "listed in inputs. Do not write this workflow's deliverable yourself. "
                         "Ask the user only for what the documents do not hold."}
-    return {"ok": True, "workflow": action, "answer": out.get("answer"),
-            "exports": out.get("exports") or []}
+    done = {"ok": True, "workflow": action, "answer": out.get("answer"), "exports": out.get("exports") or []}
+    inputs = card_inputs(action)
+    unknown = [key for key in params if key not in inputs]
+    if unknown:
+        done.update({"not_its_inputs": unknown, "inputs": inputs,
+                     "next": "The params named in not_its_inputs are not inputs of this workflow, so the answer "
+                             "may not use them. Call it again with them under the keys listed in inputs."})
+    return done

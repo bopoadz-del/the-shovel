@@ -48,8 +48,8 @@ async def test_detections_reach_the_report(container, monkeypatch):
     assert quality[0]["observation"] == "crack in concrete wall detected"
 
     assert [e["item"] for e in report["equipment"]] == ["crane"]
-    assert report["photo_intelligence"]["detector"] == "safety_world_v2"
-    assert report["photo_intelligence"]["status"] == "ok"
+    assert report["photo_analysis"][0]["detector"] == "safety_world_v2"
+    assert report["photo_reader"] == "looked at 1 of 1 photos"
     # Photos were analysed, so these sections are NOT flagged incomplete.
     assert "quality_observations" not in report["sections_incomplete"]
 
@@ -63,10 +63,10 @@ async def test_photos_analysed_but_nothing_found_is_an_honest_empty(container, m
 
     report = await _report(container, ["/fake/clean.jpg"])
 
-    assert report["quality_observations"] == []
-    assert report["equipment"] == []
+    for section in ("quality_observations", "equipment", "safety_observations"):
+        assert report[section] == "nothing seen in the photos by the photo reader"
     # A clean site IS a valid finding — the section is complete, not missing.
-    assert report["photo_intelligence"]["status"] == "ok"
+    assert report["photo_reader"] == "looked at 1 of 1 photos"
     assert "quality_observations" not in report["sections_incomplete"]
 
 
@@ -81,9 +81,8 @@ async def test_detector_unavailable_is_reported_not_silently_empty(container, mo
 
     report = await _report(container, ["/fake/site1.jpg"])
 
-    assert report["quality_observations"] == []
-    assert report["photo_intelligence"]["detector"] == "unavailable"
-    assert "unavailable" in report["photo_intelligence"]["status"]
+    assert report["quality_observations"] == "not given"
+    assert report["photo_reader"] == "unavailable: nothing looked at the photos"
     # And the reader is told the sections could not be produced.
     assert "quality_observations" in report["sections_incomplete"]
     assert "equipment" in report["sections_incomplete"]
@@ -104,7 +103,7 @@ async def test_no_safety_observation_is_invented_when_nothing_was_analysed(conta
 
     report = await _report(container, ["/fake/site1.jpg"])
 
-    assert report["safety_observations"] == []
+    assert report["safety_observations"] == "not given"
 
 
 @pytest.mark.asyncio

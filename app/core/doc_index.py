@@ -403,6 +403,20 @@ def _ocr_dpi_for_page(width_pt: float, height_pt: float,
     return max(50, int(base_dpi * (max_pixels / px) ** 0.5))
 
 
+class UnreadPage(str):
+    """The empty text of a page whose picture could not be read, with the
+    ``reason``. A page that was read and holds nothing is a plain ""."""
+
+    reason: str = ""
+
+    @classmethod
+    def because(cls, exc: BaseException) -> "UnreadPage":
+        page = cls("")
+        page.reason = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("a page picture was not read: %s", page.reason)
+        return page
+
+
 def _ocr_pdf_page(page) -> str:
     """OCR a single ``fitz`` page via a rendered pixmap.
 
@@ -410,15 +424,16 @@ def _ocr_pdf_page(page) -> str:
     ``_ocr_dpi_for_page`` (large CAD sheets scale down instead of ballooning
     — see F26), and the pixmap is dropped and the temp PNG deleted before
     returning, so OCR'ing a long scan one page at a time can never accumulate
-    bitmaps and OOM the 2 GB box. Never raises — returns "" on any error.
+    bitmaps and OOM the 2 GB box. Never raises — an error gives an
+    ``UnreadPage``: empty like a blank page, but it says why.
     """
     try:
         import pytesseract
         from PIL import Image
 
         from app.blocks.ocr import _ocr_lang
-    except Exception:
-        return ""
+    except Exception as exc:  # noqa: BLE001
+        return UnreadPage.because(exc)
     base_dpi = int(os.getenv("PDF_OCR_DPI", "150"))
     max_px = int(os.getenv("PDF_OCR_MAX_PIXELS", "6000000"))
     tmp_path: str | None = None
@@ -433,8 +448,8 @@ def _ocr_pdf_page(page) -> str:
         pix.save(tmp_path)
         with Image.open(tmp_path) as img:
             return pytesseract.image_to_string(img, lang=_ocr_lang())
-    except Exception:
-        return ""
+    except Exception as exc:  # noqa: BLE001
+        return UnreadPage.because(exc)
     finally:
         pix = None  # free the bitmap immediately
         if tmp_path and os.path.exists(tmp_path):
@@ -852,6 +867,8 @@ def _extract_pdf(
     ocr_skipped = False
     pages_in_file = 0
     ocr_unusable_pages = 0
+    ocr_failed_pages: list[int] = []
+    ocr_failed_reason = ""
     try:
         if ocr_budget is None:
             page_cap = pdf_ocr_page_cap(filename)
@@ -911,7 +928,13 @@ def _extract_pdf(
                         if page_cap > 0 and ocr_attempts < page_cap:
                             ocr_attempts += 1
                             ocr_text = _ocr_pdf_page(page)
-                            if ocr_text.strip():
+                            if isinstance(ocr_text, UnreadPage):
+                                # Not a blank page: on the ledger beside the
+                                # pages whose reading was too poor to keep.
+                                ocr_failed_pages.append(i + 1)
+                                ocr_failed_reason = ocr_failed_reason or ocr_text.reason
+                                ocr_unusable_pages += 1
+                            elif ocr_text.strip():
                                 if ocr_page_usable(ocr_text):
                                     _add(ocr_text, i)
                                     chars += len(ocr_text)
@@ -1030,7 +1053,20 @@ def _extract_pdf(
     if ocr_skipped:
         meta["ocr_skipped_too_large"] = True
         meta["ocr_skip_reason"] = "ocr_skipped_over_size_ceiling"
+    meta.update(_unread_pages_meta(ocr_failed_pages, ocr_failed_reason, bool(parts)))
     return "\n".join(parts), meta
+
+
+def _unread_pages_meta(pages: list[int], reason: str, any_text: bool) -> dict[str, Any]:
+    """What the ledger is told of pages whose picture could not be read. A
+    file that gave no text at all because of them failed; it is not empty."""
+    if not pages:
+        return {}
+    meta: dict[str, Any] = {"ocr_failed_pages": pages, "ocr_failed_reason": reason}
+    if not any_text:
+        meta["extract_failed"] = "PageReadingFailed"
+        meta["extract_failed_detail"] = f"{len(pages)} page(s) are pictures that could not be read ({reason})"[:300]
+    return meta
 
 
 def _pdf_should_batch(file_path: str) -> bool:
@@ -1152,6 +1188,8 @@ def _extract_pdf_batched(
     empty_text_pages = 0
     pages_read = 0
     ocr_unusable_pages = 0
+    ocr_failed_pages: list[int] = []
+    ocr_failed_reason = ""
     for start in range(0, n_pages, batch):
         end = min(start + batch, n_pages)
         remaining = max(0, budget - ocr_attempts)
@@ -1177,6 +1215,8 @@ def _extract_pdf_batched(
         empty_text_pages += int((bmeta or {}).get("empty_text_pages") or 0)
         pages_read += int((bmeta or {}).get("pages_read") or 0)
         ocr_unusable_pages += int((bmeta or {}).get("ocr_unusable_pages") or 0)
+        ocr_failed_pages.extend((bmeta or {}).get("ocr_failed_pages") or [])
+        ocr_failed_reason = ocr_failed_reason or str((bmeta or {}).get("ocr_failed_reason") or "")
         for key in (
             "ocr_low_quality",
             "ocr_truncated",
@@ -1213,6 +1253,8 @@ def _extract_pdf_batched(
         meta["page_starts"] = page_starts
     if _mostly_without_text(empty_text_pages, pages_read) and ocr_attempts == 0:
         meta["ocr_required"] = True
+    meta.update({k: v for k, v in _unread_pages_meta(ocr_failed_pages, ocr_failed_reason, bool(parts)).items()
+                 if k not in meta})
     return "\n".join(parts), meta
 
 
@@ -1275,18 +1317,25 @@ def _extract_pptx(file_path: str) -> str:
     return text
 
 
-def _extract_msg(file_path: str) -> str:
+def _letter_failed(name: str, detail: str) -> tuple[str, dict[str, Any]]:
+    """What the ledger is told of a letter that could not be read."""
+    logger.warning("an Outlook message was not read: %s: %s", name, detail)
+    return "", {"extract_failed": name, "extract_failed_detail": detail[:300]}
+
+
+def _extract_msg_with_meta(file_path: str) -> tuple[str, dict[str, Any]]:
     """Extract text from an Outlook .msg file (OLE compound document).
 
     Reads the subject, sender, and plain-text body streams. This makes
     project correspondence searchable without relying on the full
     extract-msg package (which conflicts with our beautifulsoup4 pin).
-    Never raises.
+    Never raises: a letter that cannot be read is named as failed, never
+    given back as an empty letter.
     """
     try:
         import olefile
-    except Exception:
-        return ""
+    except Exception as exc:  # noqa: BLE001
+        return _letter_failed(type(exc).__name__, str(exc))
 
     def _read_stream(ole, stream_name):
         if not ole.exists(stream_name):
@@ -1299,7 +1348,7 @@ def _extract_msg(file_path: str) -> str:
     try:
         with file_crypto.open_plaintext(file_path) as readable_path:
             if not olefile.isOleFile(readable_path):
-                return ""
+                return _letter_failed("NotAnOutlookMessage", "the file is not an Outlook message, whatever its name says")
             ole = olefile.OleFileIO(readable_path)
             try:
                 subject = _read_stream(ole, "__substg1.0_0E04001F") or _read_stream(ole, "__substg1.0_0E04001E") or ""
@@ -1307,8 +1356,8 @@ def _extract_msg(file_path: str) -> str:
                 body = _read_stream(ole, "__substg1.0_1000001F") or _read_stream(ole, "__substg1.0_1000001E") or ""
             finally:
                 ole.close()
-    except Exception:
-        return ""
+    except Exception as exc:  # noqa: BLE001
+        return _letter_failed(type(exc).__name__, str(exc))
 
     parts = []
     if sender:
@@ -1317,16 +1366,17 @@ def _extract_msg(file_path: str) -> str:
         parts.append(f"Subject: {subject}")
     if body:
         parts.append(body)
-    return "\n\n".join(parts)
+    return "\n\n".join(parts), {}
 
 
-def _extract_doc(file_path: str) -> str:
+def _extract_doc_with_meta(file_path: str) -> tuple[str, dict[str, Any]]:
     """Extract text from a legacy binary Microsoft Word .doc file.
 
     Tries external converters in order of reliability:
     ``antiword`` (Linux), ``catdoc`` (Linux), ``textract``
     (if installed), then Windows Word COM automation (if Word is installed
-    and pywin32 is available). Never raises.
+    and pywin32 is available). Never raises: a letter no converter could open
+    is named as failed; one a converter opened and found empty is empty.
     """
     import shutil
     import subprocess
@@ -1354,7 +1404,9 @@ def _extract_doc(file_path: str) -> str:
             os.path.basename(file_path),
         )
 
+    opened, tried = False, []
     for cmd in converters:
+        name = os.path.basename(cmd[0])
         try:
             with file_crypto.open_plaintext(file_path) as readable_path:
                 result = subprocess.run(
@@ -1367,19 +1419,23 @@ def _extract_doc(file_path: str) -> str:
                 )
             text = (result.stdout or "").strip()
             if text:
-                return text
-        except Exception:
-            continue
+                return text, {}
+            if result.returncode == 0:
+                opened = True
+            else:
+                tried.append(f"{name}: {(result.stderr or '').strip() or f'exit {result.returncode}'}")
+        except Exception as exc:  # noqa: BLE001
+            tried.append(f"{name}: {type(exc).__name__}")
 
     # Optional textract fallback (not a declared dependency — user-install only).
     try:
         import textract
 
         with file_crypto.open_plaintext(file_path) as readable_path:
-            return textract.process(readable_path).decode("utf-8", errors="replace").strip()
+            return textract.process(readable_path).decode("utf-8", errors="replace").strip(), {}
     except Exception:
         logger.warning(
-            "swallowed %s in _extract_doc() — continuing",
+            "swallowed %s in _extract_doc_with_meta() — continuing",
             "Exception", exc_info=True,
         )
 
@@ -1392,14 +1448,17 @@ def _extract_doc(file_path: str) -> str:
             word.Visible = False
             doc = word.Documents.Open(readable_path)
             try:
-                return doc.Range().Text
+                return doc.Range().Text, {}
             finally:
                 doc.Close(SaveChanges=False)
                 word.Quit()
-    except Exception:
-        return ""
-
-    return ""
+    except Exception as exc:  # noqa: BLE001
+        if opened:
+            return "", {}
+        tried.append(f"Word: {type(exc).__name__}")
+    detail = "; ".join(tried)
+    logger.warning("a .doc file was not read: %s", detail)
+    return "", {"extract_failed": "NoConverterReadTheFile", "extract_failed_detail": detail[:300]}
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -5028,8 +5087,37 @@ def _matching_window_start(words: list[str], query: str, width: int) -> int:
     return max(0, min(start, len(words) - width))
 
 
-def _matching_passage(text: str, query: str, width: int) -> str:
-    """The ``width`` words of ``text`` that best match ``query``.
+def _sentence_close(words: list[str], end: int, more: int) -> int:
+    """Where a passage cut at ``end`` closes, at most ``more`` words on: the
+    end of the text when that is as near, else the end of the sentence it
+    stands in, else ``end`` itself. A clause cut before its last words says
+    something else: "within 14 days ..." without the "or within 28 days" that
+    follows it. A full stop after a short word ("No.") closes nothing."""
+    if len(words) - end <= more:
+        return len(words)
+    for i in range(end, end + more + 1):
+        word = words[i - 1].rstrip(")\"'\u201d\u2019")
+        if word[-1:] in (".", "?", "!") and len(_term(word)) > 3:
+            return i
+    return end
+
+
+class Passage(str):
+    """A passage that closes the sentence it ends in. ``cut`` is the same
+    passage without the closing words, for a reader short of room."""
+
+    cut: str
+
+    def __new__(cls, whole: str, cut: str) -> "Passage":
+        self = super().__new__(cls, whole)
+        self.cut = cut
+        return self
+
+
+def _matching_passage(text: str, query: str, width: int) -> Passage:
+    """The ``width`` words of ``text`` that best match ``query``, and up to a
+    third as many again to close the sentence they end in (``cut``: without
+    those).
 
     A chunk no longer than ``width`` comes back unchanged. A longer one is cut
     around the query's matching terms, never from the start by position: the
@@ -5038,14 +5126,16 @@ def _matching_passage(text: str, query: str, width: int) -> str:
     """
     words = (text or "").split()
     if len(words) <= width:
-        return " ".join(words)
+        return Passage(" ".join(words), " ".join(words))
     start = _matching_window_start(words, query, width)
-    end = start + width
-    body = " ".join(words[start:end])
-    return ("... " if start else "") + body + (" ..." if end < len(words) else "")
+    whole, cut = (
+        ("... " if start else "") + " ".join(words[start:end]) + (" ..." if end < len(words) else "")
+        for end in (_sentence_close(words, start + width, width // 3), start + width)
+    )
+    return Passage(whole, cut)
 
 
-def _join_chunk_texts(kept: list[Any], query: str = "") -> str:
+def _join_chunk_texts(kept: list[Any], query: str = "") -> Passage:
     """The kept chunks as one snippet body, each bounded to its passage that
     matches ``query``, in score order."""
     width = _search_snippet_words()
@@ -5054,12 +5144,37 @@ def _join_chunk_texts(kept: list[Any], query: str = "") -> str:
         passage = _matching_passage(chunk.text or "", query, width)
         if passage:
             parts.append(passage)
-    return " ... ".join(parts)
+    return Passage(" ... ".join(parts), " ... ".join(p.cut for p in parts))
+
+
+def _passage_starts(kept: list[Any]) -> list[int]:
+    """The character each kept chunk starts at in its document's text, as
+    ``fetch_document`` counts it (the chunks in order, two characters between
+    them). Empty when the chunks do not say which piece they are, or the
+    store cannot be read."""
+    from app.core.rag.vector_store import get_store
+
+    out: list[int] = []
+    for c in kept:
+        project, index = getattr(c, "project_id", None), getattr(c, "chunk_index", None)
+        if project is None or index is None:
+            return []
+        try:
+            before = get_store().chars_before_chunk(project, c.doc_id, index)
+        except Exception:
+            logger.debug("where a passage starts could not be read for %s", c.doc_id, exc_info=True)
+            before = None
+        if before is None:
+            return []
+        out.append(before)
+    return out
 
 
 def _row_document_fields(doc_id: str, kept: list[Any]) -> dict[str, Any]:
     """What a result row says about where its passages sit: the pages of the
-    kept chunks (in passage order, unknown pages left out) and the stored
+    kept chunks (in passage order, unknown pages left out), or, for a
+    document whose text carries no page numbers, the characters they start at
+    (``starts``: ``fetch_document`` reads from there); and the stored
     document type and role. A field the store does not hold is left out."""
     out: dict[str, Any] = {}
     pages: list[int] = []
@@ -5069,6 +5184,8 @@ def _row_document_fields(doc_id: str, kept: list[Any]) -> dict[str, Any]:
             pages.append(page)
     if pages:
         out["pages"] = pages
+    elif starts := _passage_starts(kept):
+        out["starts"] = starts
     try:
         doc = _projects.get_document(doc_id) or {}
     except Exception:
@@ -5425,6 +5542,8 @@ def _search_project_documents_traced(
             page = getattr(c, "page", None)
             if page:
                 row["page"] = page
+            elif start := _passage_starts([c]):
+                row["start"] = start[0]
             rows.append(row)
         trace = _search_trace(retrieved, {did: picked}, [did], skipped)
         trace.update(legs)

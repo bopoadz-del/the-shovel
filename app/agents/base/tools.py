@@ -65,13 +65,21 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
                 "hint": f"Delegation loop detected: agent '{agent_name}' is already in the delegation chain; answer directly.",
             },
         }
-    sub = await target.chat(
-        message,
-        api_key=api_key,
-        project_id=project_id,
-        _depth=_depth + 1,
-        _call_stack=_call_stack + [agent_name],
-    )
+    from app.agents import answer_exit
+
+    # The specialist's turn keeps a record of its own. The user's turn has its
+    # own back when the reply is in, so what it does next is noted there.
+    _turn, record = answer_exit.begin_turn(message)
+    try:
+        sub = await target.chat(
+            message,
+            api_key=api_key,
+            project_id=project_id,
+            _depth=_depth + 1,
+            _call_stack=_call_stack + [agent_name],
+        )
+    finally:
+        answer_exit.reset_turn(record)
     return {
         "name": "delegate_to_agent",
         "ok": True,
@@ -182,6 +190,11 @@ def _serialized_len(payload: dict) -> int:
     return len(json.dumps(payload, default=str))
 
 
+def _without_closing_words(row: dict) -> dict:
+    cut = getattr(row.get("snippet"), "cut", None)
+    return row if cut is None else {**row, "snippet": cut}
+
+
 def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = None) -> dict:
     """The search result as a tool payload that fits ``cap`` characters.
 
@@ -189,12 +202,15 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
     first row that would overflow and every row after it are left out whole
     and counted, so the message is never cut mid-row and never needs paging
     (a cut result made the model re-run the same search once per window).
+    The best row's passage closes its sentence first; the others are counted
+    without their closing words (``doc_index.Passage.cut``), which are added
+    in rank order where room is left, so they push no row out.
     Only a first row that cannot fit on its own is shortened, by whole words
     from the end of its snippet. ``extra`` fields ride in the payload and are
     measured with it.
     """
     kept: list[dict] = []
-    for row in results:
+    for row in [*results[:1], *map(_without_closing_words, results[1:])]:
         if _serialized_len(_search_payload(kept + [row], len(results) - len(kept) - 1, extra)) > cap:
             break
         kept.append(row)
@@ -208,10 +224,14 @@ def search_rows_within_cap(results: list[dict], cap: int, extra: dict | None = N
             if _serialized_len(_search_payload([first], withheld, extra, shortened=True)) <= cap:
                 return _search_payload([first], withheld, extra, shortened=True)
         return _search_payload([], len(results), extra)
+    for i, whole in enumerate(results[: len(kept)]):
+        closed = _search_payload([*kept[:i], whole, *kept[i + 1:]], len(results) - len(kept), extra)
+        if _serialized_len(closed) <= cap:
+            kept[i] = whole
     return _search_payload(kept, len(results) - len(kept), extra)
 
 
-@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", params={
+@tool("list_project_documents", stores=False, owner="base", display_name='Project document list', kind="search", opens_no_document=True, params={
     "limit": Param("nr", 1, 200, label="number of documents", kind="integer", required=False),
     "offset": Param("nr", 0, 100000, label="documents to skip", kind="integer", required=False),
     "filename": Param(label="words the file name has", kind="text", required=False, for_reader=True),
@@ -334,7 +354,17 @@ async def handle_fetch_document(call: ToolCall) -> dict:
         start = max(0, int(args.get("start") or 0))
     except (TypeError, ValueError, OverflowError):
         start = 0
-    content, doc, err = (await _off_loop(_fetch_document_content, project_id, doc_id, filename, start))
+    # A page is opened as asked or refused: a value that is no page number
+    # never becomes the start of the document.
+    page = None
+    if args.get("page") not in (None, ""):
+        asked = str(args["page"]).strip()
+        page = int(asked) if asked.isdecimal() and len(asked) <= 9 else 0
+        if page < 1:
+            return {"name": name, "ok": False, "result": {
+                "status": "error", "error": f"page must be a whole number from 1, not {asked[:40]!r}"}}
+    where = (project_id, doc_id, filename, start) if page is None else (project_id, doc_id, filename, start, page)
+    content, doc, err = (await _off_loop(_fetch_document_content, *where))
     if err == document_ref.NOT_FOUND:
         searched = [(project_id, document_ref.OWN), *(await _off_loop(_fetch_corpora, project_id))]
         return {"name": name, "ok": False, "result": (
@@ -372,6 +402,7 @@ async def handle_fetch_document(call: ToolCall) -> dict:
                      f"call fetch_document again with document_id={doc.get('id')} "
                      f"and start={read_to} for the next part"),
             "source": content["source"],
+            **({"page_says": content["page_says"]} if content.get("page_says") else {}),
             "partial_read": content.get("partial_read"),
             "content": body,
         }
@@ -548,10 +579,11 @@ async def handle_remember_fact(call: ToolCall) -> dict:
 
 def calculation_statement(result: dict) -> list[Statement]:
     """What a calculator result states: each numeric output its formula
-    DECLARES (``app.lib.formula_registry``: outputs and their units), the
-    declared main output first. Nothing is read from a list of names here;
+    DECLARES (``app.lib.formula_registry``), in the unit the result gives for
+    it (``sheet.result_unit``), the declared main output first. Nothing is read from a list of names here;
     a formula with no declaration, or a result that is not a success,
     states nothing (the caller then says what was asked and why)."""
+    from app.agents.driver.sheet import result_unit
     from app.lib import formula_registry
 
     body = result if isinstance(result, dict) else {}
@@ -570,7 +602,7 @@ def calculation_statement(result: dict) -> list[Statement]:
     order = sorted(spec.outputs, key=lambda k: k != spec.main_output)
     out: list[Statement] = []
     for key in order:
-        unit = spec.outputs[key]
+        unit = result_unit(figures, key, spec.outputs[key])
         value = figures.get(key)
         if unit in ("", "-") or isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
@@ -593,7 +625,7 @@ def _output_name(key: str, unit: str) -> str:
 
 
 @tool("construction_calc", stores=False, owner="base", display_name='Platform calculator',
-      kind="computed", statement=calculation_statement,
+      kind="computed", statement=calculation_statement, opens_no_document=True,
       # Owner ruling (4 Dec): the calculation tool's error/refusal wording
       # is English canonical, whatever the question's language.
       error_language="en", params={
