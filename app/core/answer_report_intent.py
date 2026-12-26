@@ -131,6 +131,15 @@ def answer_export_capability_note() -> str:
             "the buttons are labelled."
         ),
     ]
+    from app.core import google_sheets
+
+    if google_sheets.on():
+        lines.append(
+            "Beside them is 'Google Sheet': it shows the user a card of what "
+            "will be written into their own Google account, and the sheet is "
+            "made only when they press Write on that card. Never say a sheet "
+            "is written."
+        )
     if declined:
         lines.append(
             f"Not offered: {declined}. Say so plainly and offer one of the "

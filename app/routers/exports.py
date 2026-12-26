@@ -22,7 +22,7 @@ import os
 import re
 import tempfile
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Annotated, Any, Dict, Iterator, List, Optional, Tuple
 
 from datetime import datetime, timezone
 
@@ -32,9 +32,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
 from app.dependencies import require_user
+from app.core.offload import off_loop
 from app.core import projects as projects_store
 from app.core import agent_memory
-from app.core import byte_store, doc_index, privileges
+from app.core import byte_store, doc_index, google_sheets, privileges, sheet_delivery
 from app.core.answer_report_intent import (
     answer_export_declined_message,
     answer_export_format_pattern,
@@ -323,6 +324,41 @@ class EvmExportRequest(BaseModel):
     currency: str = ""
     bac: float = 0
     periods: List[Dict[str, Any]] = Field(..., description="PV/EV/AC per period")
+
+
+_XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+TO_FILE, TO_SHEET = "file", "google_sheet"
+#: Where a workbook goes: to the browser, or, once the user confirms it, into
+#: their own Google Sheets.
+Destination = Annotated[str, Query(pattern=f"^({TO_FILE}|{TO_SHEET})$",
+                                   description="file = download (default); google_sheet = a card to confirm")]
+
+
+def _may_go_to(to: str, fmt: str = "xlsx") -> None:
+    """Refuse before any work: the block is off, or the file is no workbook."""
+    if to == TO_FILE:
+        return
+    if not google_sheets.on():
+        raise HTTPException(404, "Not found")
+    if fmt != "xlsx":
+        raise HTTPException(422, "Only a workbook can become a Google Sheet.")
+
+
+async def _hand_over(path: str, name: str, to: str, auth: Dict[str, Any], project_id: str,
+                     headers: Optional[Dict[str, str]] = None, conversation_id: Optional[str] = None) -> Any:
+    """Where every Excel route ends: the download, or a card to confirm."""
+    if to == TO_FILE:
+        return FileResponse(path, media_type=_XLSX_MEDIA, filename=name, headers=headers)
+    data = await off_loop(_take_file, path)
+    return await sheet_delivery.offer(data, name, auth, project_id, conversation_id=conversation_id)
+
+
+def _take_file(path: str) -> bytes:
+    """The bytes of a rendered file, which is then not left behind."""
+    with open(path, "rb") as f:
+        data = f.read()
+    os.unlink(path)
+    return data
 
 
 def _check_owner(project_id: str, user_id: str) -> Dict[str, Any]:
@@ -655,6 +691,7 @@ async def export_schedule(
     req: ScheduleExportRequest,
     format: str = "xlsx",
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Export an activity list to xlsx, docx, or pdf.
 
@@ -662,6 +699,7 @@ async def export_schedule(
     Body: `{"activities": [...], "project_name": "...", "start_date": "...", "notes": "..."}`.
     Returns the file via FileResponse — the browser triggers a download.
     """
+    _may_go_to(to, (format or "xlsx").lower())
     proj = _check_owner(project_id, auth["user_id"])
     if not req.activities:
         raise HTTPException(400, "activities is required and must be non-empty")
@@ -687,6 +725,8 @@ async def export_schedule(
         raise HTTPException(400, f"Unsupported format '{format}'. Use xlsx, docx, or pdf.")
 
     download_name = f"{name.replace(' ', '_')}_schedule.{ext}"
+    if fmt == "xlsx":
+        return await _hand_over(path, download_name, to, auth, project_id)
     return FileResponse(path, media_type=media, filename=download_name)
 
 
@@ -696,12 +736,14 @@ async def export_cost_boq(
     req: CostBoqExportRequest,
     background_tasks: BackgroundTasks,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Generate a FORMULA-LINKED cost-BOQ workbook (Cover / BOQ_Detail with
     =Qty*Rate / BOQ_Summary with cross-sheet links + % + cumulative /
     Cost_Charts). Pass ``categories`` directly, or ``document_id`` to derive
     them from an uploaded priced BOQ. Returns the .xlsx as a download AND (unless
     ``ingest`` is false) persists it into the project so it lands in RAG."""
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     name = req.project_name or proj.get("name") or "Project"
     categories = req.categories
@@ -753,11 +795,8 @@ async def export_cost_boq(
                 "cost-boq RAG ingest failed for project %s; download still served",
                 project_id, exc_info=True)
 
-    return FileResponse(
-        path,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        filename=f"{name.replace(' ', '_')}_cost_BOQ.xlsx",
-    )
+    return await _hand_over(path, f"{name.replace(' ', '_')}_cost_BOQ.xlsx",
+                            to, auth, project_id)
 
 
 PRODUCED_SESSION_DETAIL = (
@@ -925,8 +964,6 @@ async def _boq_processor_block():
     user (LANE5 #984/#992)."""
     import importlib
 
-    from app.core.offload import off_loop
-
     module = await off_loop(importlib.import_module, "app.blocks.boq_processor")
     return module.BOQProcessorBlock
 
@@ -937,6 +974,7 @@ async def price_boq(
     req: PriceBoqRequest,
     background_tasks: BackgroundTasks,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Price an UNPRICED BOQ from the typed rate-card and return a formula-linked
     cost workbook. The rates are ESTIMATED from the rate-card medians (NOT real
@@ -945,6 +983,7 @@ async def price_boq(
     RAG-ingest failure never breaks it."""
     from app.lib import boq_pricing
 
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     name = req.project_name or proj.get("name") or "Project"
     # Ownership before asset-type validation so a foreign document_id
@@ -1024,14 +1063,8 @@ async def price_boq(
     if req.ingest and privileges.caller_may_add_to_project_rag(auth.get("role")):
         _persist_and_index(project_id, name, path, background_tasks)
 
-    return FileResponse(
-        path,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        filename=f"{name.replace(' ', '_')}_priced_BOQ_ESTIMATED.xlsx",
-    )
-
-
-_XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return await _hand_over(path, f"{name.replace(' ', '_')}_priced_BOQ_ESTIMATED.xlsx",
+                            to, auth, project_id)
 
 
 @router.post("/v1/projects/{project_id}/export/cost-schedule")
@@ -1039,10 +1072,12 @@ async def export_cost_schedule(
     project_id: str,
     req: CostScheduleExportRequest,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Generate a cost-loaded L2 schedule workbook: CPM (ES/EF/LS/LF/float/
     critical) + cost per activity, a cumulative cost baseline (S-curve, live
     =prev+curr), a manpower histogram (man-days =Dur*Manpower), and a summary."""
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     if not req.activities:
         raise HTTPException(400, "activities is required and must be non-empty")
@@ -1064,8 +1099,8 @@ async def export_cost_schedule(
     wb = generate_cost_loaded_schedule(meta, activities)
     fd, path = tempfile.mkstemp(prefix="cost_sched_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(path, media_type=_XLSX_MEDIA,
-                        filename=f"{name.replace(' ', '_')}_cost_loaded_schedule.xlsx")
+    return await _hand_over(path, f"{name.replace(' ', '_')}_cost_loaded_schedule.xlsx",
+                            to, auth, project_id)
 
 
 def _workbook_from_wbs_activities(
@@ -1118,6 +1153,7 @@ async def export_schedule_from_brief(
     project_id: str,
     req: ScheduleFromBriefRequest,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Cost-loaded L2 schedule from a brief: generate_wbs -> bridge -> workbook
     (CPM, man-days S-curve, manpower histogram, milestones). This backs the
@@ -1128,6 +1164,7 @@ async def export_schedule_from_brief(
     a template is never substituted. A BOQ-scope WBS ask that would
     otherwise emit the template scaffold is refused with 422.
     """
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     if req.conversation_id:
         _require_conversation_in_project(project_id, req.conversation_id, auth)
@@ -1178,9 +1215,8 @@ async def export_schedule_from_brief(
         )
         fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
         wb.save(path)
-        return FileResponse(
-            path, media_type=_XLSX_MEDIA,
-            filename=f"{name.replace(' ', '_')}_schedule.xlsx",
+        return await _hand_over(
+            path, f"{name.replace(' ', '_')}_schedule.xlsx", to, auth, project_id, conversation_id=req.conversation_id,
             headers={"X-Activities": str(len(acts)), "X-WBS-Source": "conversation"},
         )
 
@@ -1215,8 +1251,8 @@ async def export_schedule_from_brief(
     )
     fd, path = tempfile.mkstemp(prefix="sched_brief_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(path, media_type=_XLSX_MEDIA,
-                        filename=f"{name.replace(' ', '_')}_schedule.xlsx")
+    return await _hand_over(path, f"{name.replace(' ', '_')}_schedule.xlsx",
+                            to, auth, project_id)
 
 
 @router.post("/v1/projects/{project_id}/export/schedule-from-document")
@@ -1224,11 +1260,13 @@ async def export_schedule_from_document(
     project_id: str,
     req: ScheduleFromDocumentRequest,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Cost-loaded L2 schedule DRIVEN BY real documents: document_engine
     extracts equipment lead times + target milestones -> long-lead procurement
     injected into the WBS -> bridge -> workbook. Backs the document-aware chat
     'Schedule (Excel)' offer."""
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     if not req.document_ids:
         raise HTTPException(400, "document_ids is required and must be non-empty")
@@ -1286,9 +1324,8 @@ async def export_schedule_from_document(
     wb = generate_cost_loaded_schedule(meta, bridged)
     fd, path = tempfile.mkstemp(prefix="sched_doc_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(
-        path, media_type=_XLSX_MEDIA,
-        filename=f"{name.replace(' ', '_')}_schedule.xlsx",
+    return await _hand_over(
+        path, f"{name.replace(' ', '_')}_schedule.xlsx", to, auth, project_id,
         headers={"X-Procurement-Items": str(len(lead_times)),
                  "X-Target-Milestones": str(len(target_milestones))},
     )
@@ -1299,9 +1336,11 @@ async def export_evm(
     project_id: str,
     req: EvmExportRequest,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Generate an EVM workbook from PV/EV/AC + BAC. CV/SV/CPI/SPI/EAC/ETC/VAC
     are all live formulas so the client can audit performance."""
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     if not req.periods:
         raise HTTPException(400, "periods is required and must be non-empty")
@@ -1311,8 +1350,7 @@ async def export_evm(
         {"project": name, "currency": req.currency, "bac": req.bac}, req.periods)
     fd, path = tempfile.mkstemp(prefix="evm_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(path, media_type=_XLSX_MEDIA,
-                        filename=f"{name.replace(' ', '_')}_EVM.xlsx")
+    return await _hand_over(path, f"{name.replace(' ', '_')}_EVM.xlsx", to, auth, project_id)
 
 
 # ── Conversation message export (Document Export Layer phase 1) ────────────
@@ -1677,23 +1715,33 @@ def _parse_markdown_tables(text: str) -> Tuple[List[List[List[str]]], List[str]]
     """
     tables: List[List[List[str]]] = []
     prose: List[str] = []
-    current: List[List[str]] = []
+    for table, row in _message_lines(text):
+        if table is None:
+            prose.append(row)
+        elif table == len(tables):
+            tables.append([row])
+        else:
+            tables[table].append(row)
+    return tables, prose
+
+
+def _message_lines(text: str) -> Iterator[Tuple[int | None, Any]]:
+    """The message's own lines in order: ``(table number, cells)`` for a row
+    of a pipe-table, ``(None, line)`` for a line of prose."""
+    table, open_ = 0, False
     for raw in (text or "").splitlines():
         line = raw.strip()
         if line.startswith("|") and line.endswith("|") and line.count("|") >= 2:
             cells = [c.strip() for c in line.strip("|").split("|")]
             if all(set(c) <= {"-", ":", " "} and "-" in c for c in cells):
                 continue  # header/body separator row
-            current.append(cells)
+            open_ = True
+            yield table, cells
             continue
-        if current:
-            tables.append(current)
-            current = []
+        if open_:
+            table, open_ = table + 1, False
         if line:
-            prose.append(line)
-    if current:
-        tables.append(current)
-    return tables, prose
+            yield None, line
 
 
 def _render_message_xlsx(
@@ -1771,6 +1819,7 @@ async def export_conversation_schedule(
     project_id: str,
     conversation_id: str,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Export the WBS staged on this conversation — never a fresh scaffold.
 
@@ -1778,6 +1827,7 @@ async def export_conversation_schedule(
     xlsx" bind here. 404 when no WBS was built in the conversation;
     422 when a BOQ-scope WBS was requested and only a template remains.
     """
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     _require_conversation_in_project(project_id, conversation_id, auth)
     from app.core.conversation_wbs import (
@@ -1813,15 +1863,109 @@ async def export_conversation_schedule(
     fd, path = tempfile.mkstemp(prefix="sched_conv_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
     download_name = f"{name.replace(' ', '_')}_schedule.xlsx"
-    _save_produced_to_session(
-        project_id, conversation_id, auth["user_id"], path, download_name,
-        source={"render": "schedule_workbook", "project": name,
-                "staged": staged})
-    return FileResponse(
-        path, media_type=_XLSX_MEDIA,
-        filename=download_name,
+    if to == TO_FILE:
+        _save_produced_to_session(
+            project_id, conversation_id, auth["user_id"], path, download_name,
+            source={"render": "schedule_workbook", "project": name,
+                    "staged": staged})
+    return await _hand_over(
+        path, download_name, to, auth, project_id, conversation_id=conversation_id,
         headers={"X-Activities": str(len(acts)), "X-WBS-Source": "conversation"},
     )
+
+
+def _answer_workbook(proj: Dict[str, Any], conversation_id: str, chosen: Dict[str, Any], answer_text: str,
+                     shape: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """One stored answer as a workbook: the schedule staged in its chat when
+    the answer is that schedule, else its own tables and words. Returns the
+    path and the staged schedule it was built from, if it was."""
+    from app.core.conversation_wbs import (
+        load_conversation_wbs,
+        message_looks_like_wbs_answer,
+    )
+    project_name = proj.get("name") or "Project"
+    staged = load_conversation_wbs(conversation_id)
+    if not (staged and message_looks_like_wbs_answer(chosen.get("content") or "")):
+        return _render_message_xlsx(project_name, answer_text, conversation_id, **shape), None
+    wb = _workbook_from_wbs_activities(
+        staged.get("activities") or [], project_name,
+        start_date=staged.get("start_date"),
+        target_milestones=staged.get("target_milestones") or None,
+        wbs_tree=staged.get("wbs_tree"),
+        not_built=staged.get("refused"),
+        # the week the staged dates were made on, else the project profile's
+        working_week=(staged.get("working_week")
+                      or _working_week(_ProjectWorkingWeek(), proj)),
+        project_profile=proj.get("profile"),
+    )
+    fd, path = tempfile.mkstemp(
+        prefix=f"export-{conversation_id[:8]}-", suffix=".xlsx",
+    )
+    os.close(fd)
+    wb.save(path)
+    return path, staged
+
+
+def _answer_file_name(project_name: str, conversation_id: str, shape: Dict[str, Any], ext: str) -> str:
+    """A produced document is named after the document it is."""
+    if shape:
+        return f"{_sanitize_filename(shape['title'][:80])}.{ext}"
+    return f"{_sanitize_filename(project_name)}-{conversation_id[:8]}.{ext}"
+
+
+def _figures_in_order(text: str) -> List[Tuple[str, str, List[str]]]:
+    """Every cell ``_render_message_xlsx`` writes for ``text``, in the text's
+    own order: its tab, its name and the figures printed in it."""
+    from app.agents.citation_provenance import _figure_mentions
+    from app.lib.markdown_docx import strip_inline_markdown
+    from app.lib.sheet_cells import cell_name
+
+    out: List[Tuple[str, str, List[str]]] = []
+    prose, rows = 0, {}
+    for table, line in _message_lines(text):
+        if table is None:
+            cells, tab, row = [line], sheet_delivery.MESSAGE_TAB, 4 + prose
+            prose += 1
+        else:
+            rows[table] = rows.get(table, 0) + 1
+            cells, tab, row = line, f"Table {table + 1}", rows[table]
+        for column, cell in enumerate(cells, start=1):
+            printed = [m.group(0).strip() for m, _ in _figure_mentions(strip_inline_markdown(cell))]
+            out.append((tab, cell_name(row, column), printed))
+    return out
+
+
+def _for_sheet(path: str, text: str, figures: List[Dict[str, Any]], cited: List[str]) -> Tuple[bytes, int]:
+    return sheet_delivery.for_sheet(_take_file(path), figures, cited, _figures_in_order(text))
+
+
+def _sheet_of_answer(proj: Dict[str, Any], conversation_id: str, chosen: Dict[str, Any],
+                     produced: bool) -> Tuple[bytes, str, int]:
+    """One stored answer as the workbook of a Google Sheet: the bytes, the
+    name, and how many cells that hold a digit stayed text."""
+    project_name = proj.get("name") or "Project"
+    text, shape, cited = chosen.get("content") or "", {}, []
+    if produced:
+        document = _requested_document(text, chosen.get("citations"), project_name)
+        text, shape, cited = document["body"], {"title": document["title"]}, document["citations"]
+    path, staged = _answer_workbook(proj, conversation_id, chosen, text, shape)
+    data, stayed = _for_sheet(path, "" if staged else text, chosen.get("provenance") or [], cited)
+    return data, _answer_file_name(project_name, conversation_id, shape, "xlsx"), stayed
+
+
+def answer_sheet(project_id: str, conversation_id: str, message_id: str, part: str,
+                 auth: Dict[str, Any]) -> Tuple[bytes, str, int]:
+    """The same from the stored answer's id, with today's access."""
+    proj = _check_owner(project_id, auth["user_id"])
+    _require_conversation_in_project(project_id, conversation_id, auth)
+    chosen = agent_memory.get_message(conversation_id, message_id)
+    if chosen is None or chosen.get("role") != "assistant":
+        raise HTTPException(404, "That answer is not stored in this conversation")
+    return _sheet_of_answer(proj, conversation_id, chosen, part == DOCUMENT)
+
+
+#: ``deliveries.part`` of an answer sent as the document asked for.
+DOCUMENT = "document"
 
 
 @router.post("/v1/projects/{project_id}/conversations/{conversation_id}/export")
@@ -1857,6 +2001,9 @@ async def export_conversation_message(
     ),
     request: Request = None,  # type: ignore[assignment]
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
+    title: Annotated[str, Query(max_length=google_sheets.TITLE_MAX,
+                                description="Name of the Google Sheet; not used for a download")] = "",
 ):
     """Export conversation answers as a downloadable file.
 
@@ -1871,6 +2018,7 @@ async def export_conversation_message(
     ``docx`` renders markdown; ``xlsx`` turns pipe-tables into worksheets.
     ``pdf`` is 501 by decision (2026-07-24, operator).
     """
+    _may_go_to(to, (format or "docx").lower())
     proj = _check_owner(project_id, auth["user_id"])
     _require_conversation_in_project(project_id, conversation_id, auth)
     project_name = proj.get("name") or "Project"
@@ -1923,6 +2071,12 @@ async def export_conversation_message(
             raise HTTPException(400, f"Unsupported format '{format}'")
         safe_name = _sanitize_filename(project_name)
         download_name = f"{safe_name}-{_sanitize_filename(heading)}.{ext}"
+        if to == TO_SHEET:
+            recorded = {(m.get("content") or "").strip(): m.get("provenance") or [] for m in assistant_msgs}
+            data, stayed = await off_loop(
+                _for_sheet, path, joined, [e for p in pairs for e in recorded.get(p["answer"], [])], [])
+            return await sheet_delivery.offer(data, download_name, auth, project_id,
+                                              conversation_id=conversation_id, text_cells=stayed)
         _save_produced_to_session(
             project_id, conversation_id, auth["user_id"], path, download_name,
             source={"render": "answers", "format": ext, "project": project_name,
@@ -1944,6 +2098,11 @@ async def export_conversation_message(
             raise HTTPException(404, f"message_index {message_index} out of range")
 
     produced = (scope or "message").lower() == "document"
+    if to == TO_SHEET:
+        data, name, stayed = await off_loop(_sheet_of_answer, proj, conversation_id, chosen, produced)
+        return await sheet_delivery.offer(
+            data, title.strip() or name, auth, project_id, conversation_id=conversation_id,
+            message_id=chosen["id"], part=DOCUMENT if produced else "", text_cells=stayed)
     answer_text = chosen.get("content") or ""
     shape: Dict[str, Any] = {}
     if produced:
@@ -1966,40 +2125,9 @@ async def export_conversation_message(
         media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         ext = "docx"
     elif fmt == "xlsx":
-        from app.core.conversation_wbs import (
-            load_conversation_wbs,
-            message_looks_like_wbs_answer,
-        )
-        staged = load_conversation_wbs(conversation_id)
-        if (
-            staged
-            and message_looks_like_wbs_answer(chosen.get("content") or "")
-        ):
-            acts = staged.get("activities") or []
+        path, staged = _answer_workbook(proj, conversation_id, chosen, answer_text, shape)
+        if staged:
             render_source["staged"] = staged
-            wb = _workbook_from_wbs_activities(
-                acts, project_name,
-                start_date=staged.get("start_date"),
-                target_milestones=staged.get("target_milestones") or None,
-                wbs_tree=staged.get("wbs_tree"),
-                not_built=staged.get("refused"),
-                # the week the staged dates were made on, else the project profile's
-                working_week=(staged.get("working_week")
-                              or _working_week(_ProjectWorkingWeek(), proj)),
-                project_profile=proj.get("profile"),
-            )
-            fd, path = tempfile.mkstemp(
-                prefix=f"export-{conversation_id[:8]}-", suffix=".xlsx",
-            )
-            os.close(fd)
-            wb.save(path)
-        else:
-            path = _render_message_xlsx(
-                project_name,
-                answer_text,
-                conversation_id,
-                **shape,
-            )
         media = _XLSX_MEDIA
         ext = "xlsx"
     elif fmt == "pdf":
@@ -2007,11 +2135,7 @@ async def export_conversation_message(
     else:
         raise HTTPException(400, f"Unsupported format '{format}'")
 
-    if produced:
-        # A produced document is named after the document it is.
-        download_name = f"{_sanitize_filename(shape['title'][:80])}.{ext}"
-    else:
-        download_name = f"{_sanitize_filename(project_name)}-{conversation_id[:8]}.{ext}"
+    download_name = _answer_file_name(project_name, conversation_id, shape, ext)
     _save_produced_to_session(
         project_id, conversation_id, auth["user_id"], path, download_name,
         source=render_source)
@@ -2023,6 +2147,7 @@ async def export_schedule_from_boq(
     project_id: str,
     req: ScheduleFromBOQRequest,
     auth: Dict[str, Any] = Depends(require_user),
+    to: Destination = TO_FILE,
 ):
     """Cost-loaded L2 schedule DERIVED FROM the BOQ's own quantities.
 
@@ -2034,6 +2159,7 @@ async def export_schedule_from_boq(
     construction order, then handed to the SAME CPM, cost-loading bridge and
     workbook writer the template path uses.
     """
+    _may_go_to(to)
     proj = _check_owner(project_id, auth["user_id"])
     doc = _require_document_in_project(project_id, req.document_id)
     if not doc.get("file_path"):
@@ -2093,9 +2219,8 @@ async def export_schedule_from_boq(
     wb = generate_cost_loaded_schedule(meta, bridged)
     fd, path = tempfile.mkstemp(prefix="sched_boq_", suffix=".xlsx"); os.close(fd)
     wb.save(path)
-    return FileResponse(
-        path, media_type=_XLSX_MEDIA,
-        filename=f"{name.replace(' ', '_')}_BOQ_schedule.xlsx",
+    return await _hand_over(
+        path, f"{name.replace(' ', '_')}_BOQ_schedule.xlsx", to, auth, project_id,
         headers={
             "X-Activities": str(len(activities)),
             "X-Duration-Days": str(summary.get("total_duration_days", 0)),

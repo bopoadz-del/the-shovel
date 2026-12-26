@@ -5,6 +5,17 @@
 /** The block that lets the assistant read this user's own earlier chats. */
 export const EARLIER_CHATS = 'earlier_chats'
 
+/** The block that writes an answer into the user's own Google Sheets. */
+export const GOOGLE_SHEETS = 'google_sheets'
+
+/** Blocks whose cards wait for the user's press (GET /v1/confirmations). */
+const HAVE_CARDS = [GOOGLE_SHEETS]
+
+/** True when a block that puts up cards is on: only then are they read. */
+export function hasCards(blocksOn) {
+  return HAVE_CARDS.some((name) => isOn(blocksOn, name))
+}
+
 /** Blocks that need the user's time zone on a turn: a date said in the
  *  user's own day. */
 const NEED_ZONE = [EARLIER_CHATS]

@@ -756,6 +756,70 @@ class LlmMemoryReview(Base):
     decided_by: Mapped[str] = mapped_column(String, nullable=False, default="")
 
 
+class Confirmation(Base):
+    """confirmations table: something prepared for a user and not done until
+    they press the button on its card (app/core/confirm.py). What the card
+    holds (``payload``, ``card``, ``file``) is cleared as soon as it is over.
+    Migration 0045."""
+
+    __tablename__ = "confirmations"
+    __table_args__ = (Index("idx_confirmations_chat", "conversation_id"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    card: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[str] = mapped_column(String, nullable=False)
+    #: waiting | working | done | failed | cancelled | expired
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    counts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Path in the document byte store, while the card waits or works.
+    file: Mapped[str | None] = mapped_column(String, nullable=True)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    expires_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class Delivery(Base):
+    """deliveries table: one row for each thing sent off the platform for a
+    user, written before it leaves (app/core/deliveries.py). Ids, counts and
+    states, never contents. Migration 0045."""
+
+    __tablename__ = "deliveries"
+    __table_args__ = (Index("idx_deliveries_chat", "conversation_id"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    #: What this row is the one delivery of; a second one cannot be written.
+    key: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: The stored answer it was made from; NULL = made from something else.
+    message_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    target: Mapped[str] = mapped_column(String, nullable=False, default="")
+    part: Mapped[str] = mapped_column(String, nullable=False, default="")
+    #: waiting | writing | sent | delivered | read | failed | unknown
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    outside_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    url: Mapped[str | None] = mapped_column(String, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String, nullable=True)
+    counts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class IngestionJob(Base):
     """ingestion_jobs table — tracks async document ingestion status.
 

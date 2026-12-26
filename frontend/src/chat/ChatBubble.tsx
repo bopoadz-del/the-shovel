@@ -16,10 +16,11 @@ import { memo, useMemo } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { AlertTriangle, Download } from 'lucide-react'
+import { AlertTriangle, Download, Sheet } from 'lucide-react'
 import './ChatBubble.css'
 
 import type { ChatMessage, ExportDescriptor } from './types'
+import { GOOGLE_SHEET } from './confirmations.js'
 import ShowWorking from './ShowWorking'
 import { plainMetadata } from './userFacingText'
 import { citationMarkerFromHref, linkCitationMarkers } from './citationMarkers'
@@ -28,6 +29,8 @@ interface Props {
   message: ChatMessage
   onDownload?: (format: 'docx' | 'xlsx') => void
   onExport?: (descriptor: ExportDescriptor) => void
+  /** Prepare this answer as a Google Sheet; absent while that block is off. */
+  onSheet?: () => void
   /** Open this marker's entry in the Sources panel. */
   onCitation?: (marker: number) => void
 }
@@ -40,7 +43,7 @@ interface Props {
 // default shallow compare could NOT skip them, because ChatList builds a fresh
 // onDownload closure for every bubble on every render, so that prop always
 // "changed". We compare the fields a bubble actually renders instead.
-function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
+function ChatBubble({ message, onDownload, onExport, onSheet, onCitation }: Props) {
   const isUser = message.role === 'user'
   const markdown = useMemo(
     () => (isUser ? message.content : linkCitationMarkers(message.content, message.citations)),
@@ -165,14 +168,26 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
                 </button>
               </>
             )}
+            {onSheet && (
+              <button
+                type="button"
+                className="chat-bubble__download"
+                onClick={onSheet}
+                title="Prepare this answer as a Google Sheet; nothing is written until you confirm"
+                aria-label="Prepare as Google Sheet"
+              >
+                <Sheet size={13} />
+                <span>Google Sheet</span>
+              </button>
+            )}
             {exports.map((exp, i) => (
               <button
                 key={`${exp.endpoint}-${i}`}
                 type="button"
                 className="chat-bubble__download chat-bubble__download--export"
                 onClick={() => onExport?.(exp)}
-                title={`Generate and download: ${exp.label}`}
-                aria-label={`Download ${exp.label}`}
+                title={exp.format === GOOGLE_SHEET ? `Prepare: ${exp.label}` : `Generate and download: ${exp.label}`}
+                aria-label={exp.format === GOOGLE_SHEET ? `Prepare ${exp.label}` : `Download ${exp.label}`}
               >
                 <Download size={13} />
                 <span>{exp.label}</span>
@@ -188,7 +203,7 @@ function ChatBubble({ message, onDownload, onExport, onCitation }: Props) {
 }
 
 /* Re-render a bubble only when something it actually renders changed. The two
- * handlers (onDownload, onExport) back buttons that appear ONLY on a settled
+ * handlers (onDownload, onExport, onSheet) back buttons that appear ONLY on a settled
  * assistant message, and that message re-renders when it settles (streaming
  * flips false), so a fresh closure always lands before the button is clickable —
  * their identity never changes render output. Ignoring it here is what lets the
@@ -210,6 +225,7 @@ function propsEqual(prev: Props, next: Props): boolean {
     a.citations === b.citations &&
     a.sheet === b.sheet &&
     !!prev.onDownload === !!next.onDownload &&
+    !!prev.onSheet === !!next.onSheet &&
     !!prev.onCitation === !!next.onCitation
   )
 }

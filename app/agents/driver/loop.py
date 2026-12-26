@@ -266,7 +266,7 @@ def _unmatched_input_facts(args: Dict[str, Any], check) -> List[str]:
 
 
 def _add_offers(exports: List[Dict[str, Any]], offers: Any) -> None:
-    """Add a workflow's export offers to the turn's, each once: an offer equal
+    """Add a call's export offers to the turn's, each once: an offer equal
     to one already listed (the same descriptor, compared whole) is the same
     deliverable and is not offered twice."""
     for offer in offers or []:
@@ -850,6 +850,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
                                                             _depth=_depth, _call_stack=_call_stack,
                                                             user_message=user_message, history=history)
+                _add_offers(exports, result_of_call.get("exports"))
                 if result_of_call.get("ok", True):
                     # A failed run is credited with nothing; a rule that was
                     # read but refused to compute is not a calculation either.

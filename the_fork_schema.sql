@@ -213,6 +213,57 @@ CREATE TABLE rag_budget (
     consumed INTEGER NOT NULL DEFAULT 0
 );
 
+-- ── Confirm step and deliveries (app/core/confirm.py, app/core/deliveries.py) ─
+-- alembic 0045. A card holds its payload, text and file only while it is open.
+
+CREATE TABLE confirmations (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    project_id      TEXT,
+    conversation_id TEXT,
+    kind            TEXT NOT NULL,
+    payload         TEXT,
+    card            TEXT,
+    version         TEXT NOT NULL,
+    state           TEXT NOT NULL,
+    result          TEXT,
+    counts          TEXT,
+    file            TEXT,
+    worker          TEXT,
+    started_at      TEXT,
+    beat_at         TEXT,
+    created_at      TEXT NOT NULL,
+    expires_at      TEXT NOT NULL
+);
+CREATE INDEX ix_confirmations_user_id ON confirmations (user_id);
+CREATE INDEX idx_confirmations_chat ON confirmations (conversation_id);
+
+-- One row for each thing sent off the platform, written before it leaves.
+-- ``key`` cannot be written twice, so nothing is sent twice by itself.
+CREATE TABLE deliveries (
+    id              TEXT PRIMARY KEY,
+    key             TEXT NOT NULL UNIQUE,
+    user_id         TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    project_id      TEXT,
+    conversation_id TEXT,
+    message_id      TEXT,
+    kind            TEXT NOT NULL,
+    target          TEXT NOT NULL DEFAULT '',
+    part            TEXT NOT NULL DEFAULT '',
+    state           TEXT NOT NULL,
+    attempt         INTEGER NOT NULL DEFAULT 1,
+    worker          TEXT,
+    beat_at         TEXT,
+    outside_id      TEXT,
+    url             TEXT,
+    error_code      TEXT,
+    counts          TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX ix_deliveries_user_id ON deliveries (user_id);
+CREATE INDEX idx_deliveries_chat ON deliveries (conversation_id);
+
 -- ── RAG vector store (app/core/rag/vector_store.py) ─────────────────────────
 -- LEGACY, retired in place: the original 256-dim model2vec `chunks` table.
 -- Production reads/writes the namespaced chunks_v2 table instead, whose

@@ -6,6 +6,7 @@
  * works the same as before the redesign.
  */
 import { Fragment, useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { isUnstoredBrokenAnswer } from '../lib/streamOutcome'
 import AnswerFeedback from './AnswerFeedback'
 import ChatBubble from './ChatBubble'
@@ -22,7 +23,12 @@ interface Props {
   onSuggestion: (text: string) => void
   suggestionsDisabled: boolean
   onDownloadMessage?: (assistantIndex: number, format: 'docx' | 'xlsx', storedId?: string) => void
-  onExport?: (descriptor: ExportDescriptor) => void
+  onExport?: (descriptor: ExportDescriptor, assistantIndex: number, storedId?: string) => void
+  /** Prepare an answer as a Google Sheet; absent while that block is off. */
+  onSheet?: (assistantIndex: number, storedId?: string) => void
+  /** What waits for the user's press and what was sent, under the answer it
+   *  belongs to; what belongs to no answer on the page is asked for last. */
+  cardsOf?: (storedId: string | null, shown: readonly string[]) => ReactNode
   /** Open a marker's entry in the Sources panel. */
   onCitation?: (marker: number) => void
   /** When set with both ids, each settled answer gets a feedback control. */
@@ -60,6 +66,8 @@ export default function ChatList({
   suggestionsDisabled,
   onDownloadMessage,
   onExport,
+  onSheet,
+  cardsOf,
   onCitation,
   feedback,
 }: Props) {
@@ -113,6 +121,8 @@ export default function ChatList({
     }
   }
 
+  const storedIds = messages.flatMap((m) => (m.storedId ? [m.storedId] : []))
+
   return (
     <div className="chat-list" role="log" aria-live="polite" aria-label="Conversation">
       {messages.map((msg) => {
@@ -123,11 +133,25 @@ export default function ChatList({
           const idx = assistantIndexById.get(msg.id) ?? 0
           downloadHandler = (format) => onDownloadMessage(idx, format, msg.storedId)
         }
-        const bubble = <ChatBubble key={msg.id} message={msg} onDownload={downloadHandler} onExport={onExport} onCitation={onCitation} />
-        if (!isDownloadable || !feedback?.projectId || !feedback.conversationId) return bubble
+        const index = assistantIndexById.get(msg.id) ?? 0
+        const bubble = (
+          <ChatBubble
+            key={msg.id}
+            message={msg}
+            onDownload={downloadHandler}
+            onExport={onExport && ((descriptor) => onExport(descriptor, index, msg.storedId))}
+            onSheet={isDownloadable && onSheet ? () => onSheet(index, msg.storedId) : undefined}
+            onCitation={onCitation}
+          />
+        )
+        const cards = msg.storedId ? cardsOf?.(msg.storedId, storedIds) : null
+        if (!isDownloadable || !feedback?.projectId || !feedback.conversationId) {
+          return cards ? <Fragment key={msg.id}>{bubble}{cards}</Fragment> : bubble
+        }
         return (
           <Fragment key={msg.id}>
             {bubble}
+            {cards}
             <AnswerFeedback
               key={`${feedback.conversationId}:${msg.id}`}
               content={msg.content}
@@ -140,6 +164,7 @@ export default function ChatList({
           </Fragment>
         )
       })}
+      {cardsOf?.(null, storedIds)}
       <div ref={bottomRef} />
     </div>
   )

@@ -521,6 +521,15 @@ def _clear_chat_scratch(conversation_id: str) -> None:
             "could not clear chat scratch for conversation %s",
             conversation_id, exc_info=True,
         )
+    try:
+        from app.core import confirm, deliveries
+        confirm.forget_chat(conversation_id)
+        deliveries.forget_chat(conversation_id)
+    except Exception:
+        logger.warning(
+            "could not close what was waiting in conversation %s; the hourly clean-up closes it",
+            conversation_id, exc_info=True,
+        )
 
 
 def delete_conversation(conversation_id: str) -> bool:

@@ -1,4 +1,6 @@
 export declare const EARLIER_CHATS: string
+export declare const GOOGLE_SHEETS: string
+export declare function hasCards(blocksOn: readonly string[] | null | undefined): boolean
 export declare const DELETE_ALSO: string
 export declare function fetchBlocksOn(
   apiBase: string,

@@ -71,6 +71,10 @@ _CANON = {
 }
 
 
+#: Every unit named above, in its one spelling.
+_UNITS = frozenset(_CANON.values()) | {u for u, _ in _RULES}
+
+
 def infer_unit(description: str) -> Optional[str]:
     """Best-guess standard unit for a BOQ item from its description, else None."""
     d = (description or "").strip()
@@ -87,6 +91,11 @@ def canon_unit(u: str) -> str:
     """Normalise a unit token (mq->m2, cum->m3, nos->nr, tonne->t, ls->sum ...)."""
     u = (u or "").strip().lower().replace("²", "2").replace("³", "3").replace(" ", "")
     return _CANON.get(u, u)
+
+
+def is_unit(token: str) -> bool:
+    """Whether ``token`` is a unit bills are measured in, in any spelling."""
+    return canon_unit(token) in _UNITS
 
 
 def reconcile_unit(parsed_unit: str, description: str) -> Tuple[str, str, bool, Optional[str]]:

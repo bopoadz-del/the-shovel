@@ -1,0 +1,83 @@
+.confirm-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 8px 44px;
+  max-width: 480px;
+}
+
+.confirm-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.confirm-card--sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.confirm-card p {
+  margin: 0;
+}
+
+.confirm-card__title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.confirm-card__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.confirm-card__lines {
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.confirm-card__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.confirm-card button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.confirm-card button.confirm-card__go {
+  border-color: var(--accent, #2f6feb);
+  background: var(--accent, #2f6feb);
+  color: #fff;
+}
+
+.confirm-card button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.confirm-cards__problem {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .confirm-cards {
+    margin-left: 0;
+    max-width: none;
+  }
+}

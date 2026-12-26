@@ -10,7 +10,10 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, GOOGLE_SHEETS, hasCards, isOn, zoneToSend } from '../chat/blocks'
+import ConfirmCards from '../chat/ConfirmCard'
+import { GOOGLE_SHEET } from '../chat/confirmations.js'
+import { useConfirmations } from '../chat/useConfirmations'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
@@ -693,6 +696,8 @@ const DRIVE_OAUTH_ERRORS: Record<string, string> = {
   invalid_state: 'The connection attempt could not be verified. Try connecting again.',
   missing_code: 'Google returned no authorization code. Try connecting again.',
   exchange_failed: 'Google rejected the connection. Try again or check the Drive configuration.',
+  permission_not_given: 'The permission to make sheets was not ticked. Your Google connection stays as it was.',
+  another_account: 'That was another Google account. Your Google connection stays as it was.',
 }
 
 function driveOauthErrorFromWindow(): string | null {
@@ -1339,6 +1344,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     stopRequestRef.current = request
   }, [])
 
+  // Said beside the card when the trip to Google ended without the permission.
+  const [googleError] = useState(driveOauthErrorFromWindow)
   // The optional blocks the server lists as on; none until it answers.
   const [blocksOn, setBlocksOn] = useState<string[]>([])
   const blocksOnRef = useRef<string[]>([])
@@ -1353,6 +1360,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       live = false
     }
   }, [])
+  const confirmations = useConfirmations(conversationId, hasCards(blocksOn))
 
   const handleSelectConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
@@ -2029,6 +2037,18 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     }
   }
 
+  // An answer as a Google Sheet: the server prepares the workbook and
+  // answers with a card. Nothing is written until the card is pressed.
+  function prepareSheet(assistantIndex: number, storedId?: string, named: Record<string, unknown> = {}) {
+    if (!id || !conversationId) return
+    const ask = new URLSearchParams({
+      format: 'xlsx', scope: 'document', to: GOOGLE_SHEET,
+      ...(storedId ? { message_id: storedId } : { message_index: String(assistantIndex) }),
+      ...(typeof named.title === 'string' ? { title: named.title } : {}),
+    })
+    void confirmations.prepare(`/v1/projects/${id}/conversations/${conversationId}/export?${ask}`)
+  }
+
   async function exportConversation() {
     if (!id || !conversationId) return
     await downloadExport(
@@ -2138,7 +2158,21 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 : undefined
             }
             onCitation={openCitation}
-            onExport={(descriptor) => {
+            onSheet={isOn(blocksOn, GOOGLE_SHEETS) ? (index, storedId) => prepareSheet(index, storedId) : undefined}
+            cardsOf={hasCards(blocksOn) ? (storedId, shown) => (
+              <ConfirmCards
+                key={`cards-${storedId ?? 'chat'}`}
+                held={confirmations}
+                storedId={storedId}
+                shown={shown}
+                notAllowed={googleError}
+              />
+            ) : undefined}
+            onExport={(descriptor, index, storedId) => {
+              if (descriptor.format === GOOGLE_SHEET) {
+                prepareSheet(index, storedId, descriptor.payload)
+                return
+              }
               // Data-backed download offer (e.g. cost BOQ / A1–A9 Word). The
               // descriptor's endpoint is server-relative; generation happens
               // server-side on click (bounded), not in the chat hot path.

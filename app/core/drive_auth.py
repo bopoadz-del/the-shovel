@@ -21,6 +21,11 @@ logger = logging.getLogger(__name__)
 
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 
+#: Read the user's Drive files (the import).
+READ = "https://www.googleapis.com/auth/drive.readonly"
+#: Make files, and touch only the files this app made or the user picked.
+FILE = "https://www.googleapis.com/auth/drive.file"
+
 
 class DriveNotConnected(Exception):
     """No Google Drive token is stored for this user."""
@@ -146,11 +151,22 @@ async def _refresh_request(refresh_token: str) -> Dict[str, Any]:
     return resp.json()
 
 
-async def get_access_token(user_id: str) -> str:
-    """Return a valid access token for ``user_id``, refreshing if expired."""
+def scopes_of(token: Optional[Dict[str, Any]]) -> frozenset:
+    """What the user allowed. A token saved before the scopes were kept was
+    asked for with READ alone."""
+    if not token:
+        return frozenset()
+    return frozenset(token.get("scopes") or (READ,))
+
+
+async def get_access_token(user_id: str, needs: str = READ) -> str:
+    """Return a valid access token for ``user_id``, refreshing if expired.
+    ``needs`` is the permission the caller is about to use."""
     token = load_token(user_id)
     if not token:
         raise DriveNotConnected("Google Drive is not connected.")
+    if needs not in scopes_of(token):
+        raise DriveNotConnected("Google Drive is connected without this permission.")
     if token.get("expiry", 0) > time.time() + 60:
         return token["access_token"]
     refresh_token = token.get("refresh_token")

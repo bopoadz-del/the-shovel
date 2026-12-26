@@ -171,15 +171,19 @@ class GoogleDriveBlock(UniversalBlock):
                 return {"status": "error", "error": "Not authenticated"}
             try:
                 import httpx
-                from app.core import drive_mime
+                from app.core import drive_mime, google_sheets
                 async with httpx.AsyncClient(timeout=60) as client:
                     meta = await client.get(
                         f"{_DRIVE_API}/files/{file_id}",
                         headers={"Authorization": f"Bearer {access_token}"},
-                        params={"fields": "mimeType,name,shortcutDetails"},
+                        params={"fields": "mimeType,name,shortcutDetails,appProperties"},
                     )
                     meta.raise_for_status()
                     meta_json = meta.json()
+                    own = {"status": "error", "error": google_sheets.REFUSED_IMPORT, "operation": "download",
+                           "file_id": file_id, "made_here": True}
+                    if google_sheets.made_here(meta_json):
+                        return own
                     mime = meta_json.get("mimeType", "")
 
                     # Folder check (operator brief 2026-06-19, PR #85).
@@ -223,6 +227,14 @@ class GoogleDriveBlock(UniversalBlock):
                             }
                         file_id = target_id
                         mime = target_mime
+                        of_target = await client.get(
+                            f"{_DRIVE_API}/files/{file_id}",
+                            headers={"Authorization": f"Bearer {access_token}"},
+                            params={"fields": "appProperties"},
+                        )
+                        of_target.raise_for_status()
+                        if google_sheets.made_here(of_target.json()):
+                            return own
                     target = drive_mime.export_target(mime)
                     if target is not None:
                         # Known native type — use the operator-curated export

@@ -22,15 +22,20 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from app.dependencies import require_user
-from app.core import audit, byte_store, doc_index, drive_auth, jwt_auth, privileges, projects as store
+from app.core import (
+    audit, byte_store, doc_index, drive_auth, google_sheets, jwt_auth, privileges, projects as store,
+)
 from app.routers.projects import ALLOWED_DOC_EXTENSIONS
 
 router = APIRouter()
 
 _AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
-_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+_SCOPE = drive_auth.READ
 _DRIVE_API = "https://www.googleapis.com/drive/v3"
+
+#: The ``access`` a connect asks for when it is to make Google Sheets.
+SHEETS = "sheets"
 
 _STATE_TTL = 600  # seconds — OAuth states expire after 10 minutes.
 
@@ -51,7 +56,7 @@ def _sign_state(raw: str) -> str:
                     raw.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
 
-def _make_state(user_id: str, return_to: str = "") -> str:
+def _make_state(user_id: str, return_to: str = "", access: str = "") -> str:
     """Self-contained signed state: base64(payload).sig — no server storage.
 
     Carries the user this consent flow belongs to, an expiry, and the SPA
@@ -63,6 +68,8 @@ def _make_state(user_id: str, return_to: str = "") -> str:
         "n": secrets.token_urlsafe(8),
         "r": return_to,
     }
+    if access:
+        payload["a"] = access
     raw = base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":")).encode("utf-8")
     ).rstrip(b"=").decode("ascii")
@@ -147,6 +154,7 @@ async def _fetch_email(access_token: str) -> str:
 
 @router.get("/v1/drive/connect")
 async def drive_connect(return_to: str = Query("", description="SPA path to land back on"),
+                        access: str = Query("", description="'sheets' asks to make Google Sheets"),
                         auth: dict = Depends(require_user)):
     # Returns the Google consent URL as JSON — NOT a redirect. A browser cannot
     # attach the Bearer header to a top-level navigation, so the frontend
@@ -156,9 +164,11 @@ async def drive_connect(return_to: str = Query("", description="SPA path to land
     if not _configured():
         raise HTTPException(503, "Google Drive not configured — set "
                                  "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.")
-    state = _make_state(auth["user_id"], _safe_return_to(return_to))
+    if access and (access != SHEETS or not google_sheets.on()):
+        raise HTTPException(404, "Not found")
+    state = _make_state(auth["user_id"], _safe_return_to(return_to), access)
     from urllib.parse import urlencode
-    url = _AUTH_URL + "?" + urlencode({
+    asked = {
         "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
         "redirect_uri": _redirect_uri(),
         "response_type": "code",
@@ -166,8 +176,15 @@ async def drive_connect(return_to: str = Query("", description="SPA path to land
         "access_type": "offline",
         "prompt": "consent",
         "state": state,
-    })
-    return {"auth_url": url}
+    }
+    if access == SHEETS:
+        # One more permission beside what the user gave before, and the same
+        # Google account, so the import they already use goes on working.
+        asked.update(scope=drive_auth.FILE, include_granted_scopes="true")
+        email = (drive_auth.load_token(auth["user_id"]) or {}).get("email")
+        if email:
+            asked["login_hint"] = email
+    return {"auth_url": _AUTH_URL + "?" + urlencode(asked)}
 
 
 def _back_to_app(return_to: str, outcome: str, reason: str = "") -> RedirectResponse:
@@ -205,11 +222,22 @@ async def drive_callback(code: str = Query(""), state: str = Query(""),
         data = await _exchange_code(code)
         access_token = data["access_token"]
         email = await _fetch_email(access_token)
+        scopes = sorted(set(str(data.get("scope") or drive_auth.READ).split()))
+        if payload.get("a") == SHEETS:
+            # The connection the user has stays as it was unless this one
+            # gives everything it gave, for the same account, and the new
+            # permission too.
+            held = drive_auth.load_token(user_id)
+            if drive_auth.FILE not in scopes or not drive_auth.scopes_of(held) <= set(scopes):
+                return _back_to_app(return_to, "error", "permission_not_given")
+            if (held or {}).get("email") and held["email"] != email:
+                return _back_to_app(return_to, "error", "another_account")
         drive_auth.save_token(user_id, {
             "access_token": access_token,
             "refresh_token": data.get("refresh_token", ""),
             "expiry": time.time() + int(data.get("expires_in", 3600)),
             "email": email,
+            "scopes": scopes,
         })
     except drive_auth.DriveAuthError:
         logging.getLogger(__name__).warning(
@@ -225,11 +253,14 @@ async def drive_callback(code: str = Query(""), state: str = Query(""),
 @router.get("/v1/drive/status")
 async def drive_status(auth: dict = Depends(require_user)):
     token = drive_auth.load_token(auth["user_id"])
-    return {
-        "connected": token is not None,
+    status = {
+        "connected": drive_auth.READ in drive_auth.scopes_of(token),
         "email": (token or {}).get("email") or None,
         "configured": _configured(),
     }
+    if google_sheets.on():
+        status["can_write_sheets"] = drive_auth.FILE in drive_auth.scopes_of(token)
+    return status
 
 
 @router.post("/v1/drive/disconnect")
@@ -434,6 +465,10 @@ async def drive_index_folder_status(
     return job
 
 
+class _MadeHere(Exception):
+    """The Drive file is one the platform wrote: its own output, no source."""
+
+
 async def _walk_drive_folder_into_project(
     *,
     project_id: str,
@@ -478,7 +513,7 @@ async def _walk_drive_folder_into_project(
                 "q": q,
                 "pageSize": 200,
                 "orderBy": "folder,name",
-                "fields": "nextPageToken, files(id,name,mimeType,size,parents)",
+                "fields": "nextPageToken, files(id,name,mimeType,size,parents,appProperties)",
                 "supportsAllDrives": "true",
                 "includeItemsFromAllDrives": "true",
             }
@@ -505,10 +540,12 @@ async def _walk_drive_folder_into_project(
         meta = await client.get(
             f"{_DRIVE_API}/files/{file_id}",
             headers={"Authorization": f"Bearer {access_token}"},
-            params={"fields": "mimeType,name,shortcutDetails", "supportsAllDrives": "true"},
+            params={"fields": "mimeType,name,shortcutDetails,appProperties", "supportsAllDrives": "true"},
         )
         meta.raise_for_status()
         meta_json = meta.json()
+        if google_sheets.made_here(meta_json):
+            raise _MadeHere
         mime = meta_json.get("mimeType", mime)
         name = meta_json.get("name", name) or name
 
@@ -522,6 +559,14 @@ async def _walk_drive_folder_into_project(
                 raise ValueError("shortcut has no target")
             file_id = target_id
             mime = target_mime
+            of_target = await client.get(
+                f"{_DRIVE_API}/files/{file_id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                params={"fields": "appProperties", "supportsAllDrives": "true"},
+            )
+            of_target.raise_for_status()
+            if google_sheets.made_here(of_target.json()):
+                raise _MadeHere
 
         target = drive_mime.export_target(mime)
         if target is not None:
@@ -579,6 +624,9 @@ async def _walk_drive_folder_into_project(
                     else:
                         skipped.append({"name": child.get("name"), "reason": "max_depth cap"})
                     continue
+                if google_sheets.made_here(child):
+                    skipped.append({"name": child_name, "reason": google_sheets.REFUSED_IMPORT})
+                    continue
                 # Pre-flight extension check (override for native Google types).
                 mime = child.get("mimeType", "")
                 name_raw = child.get("name") or "unnamed"
@@ -594,6 +642,9 @@ async def _walk_drive_folder_into_project(
                     raw_bytes, exported_ext = await _download_bytes(
                         client, child["id"], mime, name_raw,
                     )
+                except _MadeHere:
+                    skipped.append({"name": name_raw, "reason": google_sheets.REFUSED_IMPORT})
+                    continue
                 except Exception as e:
                     skipped.append({"name": name_raw, "reason": f"download failed: {str(e)[:80]}"})
                     continue
@@ -723,6 +774,9 @@ async def drive_import(project_id: str, req: DriveImportRequest,
                 ),
             },
         )
+
+    if result.get("made_here"):
+        raise HTTPException(422, google_sheets.REFUSED_IMPORT)
 
     if result.get("status") != "success":
         raise HTTPException(502, result.get("error", "Drive download failed."))
