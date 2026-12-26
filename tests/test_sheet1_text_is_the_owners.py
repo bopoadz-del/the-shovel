@@ -148,12 +148,20 @@ def test_every_sheet_line_is_approved(owner):
     assert PACKS[owner["id"]][2].get("approved") is True
 
 
-@pytest.mark.parametrize("dropped", ["package_cost_per_area", "monthly_values_to_delay_damages",
-                                     "formula:leed_points_estimate"])
-def test_a_line_dropped_or_moved_off_the_sheet_is_not_on_it_and_stays_unapproved(dropped):
+@pytest.mark.parametrize("dropped", ["package_cost_per_area", "monthly_values_to_delay_damages"])
+def test_a_line_dropped_off_the_sheet_is_not_on_it_and_stays_unapproved(dropped):
     assert dropped not in {o["id"] for o in OWNER}
     line = PACKS[dropped][2]
     assert line["approved"] is False
+    assert "stage" not in line
+
+
+def test_the_line_moved_off_the_sheet_is_not_on_it_and_is_on_by_the_owners_word():
+    # leed_points_estimate moved to the design sheet (owner, 11 Dec) and is on
+    # with every formula (owner, 26 Dec): its words were run and hold.
+    assert "formula:leed_points_estimate" not in {o["id"] for o in OWNER}
+    line = PACKS["formula:leed_points_estimate"][2]
+    assert line["approved"] is True
     assert "stage" not in line
 
 

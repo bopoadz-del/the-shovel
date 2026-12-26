@@ -1271,10 +1271,10 @@ def test_an_index_line_cuts_a_long_name_to_80_characters(name):
 
 @pytest.mark.parametrize("found, rest", [(13, 1), (20, 8)])
 def test_a_lookup_of_more_than_twelve_found_ids_returns_twelve(found, rest):
-    # The smallest entries, in the catalogue's order, so twelve fit the size cap.
+    # The smallest entries, asked smallest first, so the first twelve fit the size cap
+    # whichever lines are on (a line that is on carries its words and is larger).
     every = catalogue.entries()
-    small = set(sorted((len(json.dumps(e, default=str)), e["id"]) for e in every)[:found])
-    ids = [e["id"] for e in every if (len(json.dumps(e, default=str)), e["id"]) in small]
+    ids = [i for _, i in sorted((len(json.dumps(e, default=str)), e["id"]) for e in every)[:found]]
     out = catalogue.lookup(ids)
     assert len(out["entries"]) == 12
     assert out["not_returned"] == ids[12:] and len(out["not_returned"]) == rest
