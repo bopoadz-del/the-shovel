@@ -59,8 +59,9 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
 - `DELETE /v1/projects/{id}` **archives** the project. It leaves every list,
   chat and search; its records, index and files all stay on the server, and an
   admin can restore it (`POST /v1/admin/projects/{id}/restore`).
-- `POST /v1/admin/projects/{id}/purge` (admin only) **permanently removes** an
-  archived project:
+- `POST /v1/admin/projects/{id}/purge` (admin only; the button is under
+  "Archived projects" on the Admin page) **permanently removes** an archived
+  project:
   - its files: uploaded and generated documents, chat attachments, preview
     copies, working copies of bill readings, staged schedules, the project
     memory ledger, the answer dataset and training files;
@@ -73,7 +74,7 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
   a document of another project still uses is kept and counted
   (`files_kept_in_use`). A file that could not be removed is named in
   `files_not_removed` with the reason. The master corpus and the
-  general-knowledge library cannot be purged.
+  general-knowledge layers cannot be purged.
 - `DELETE /v1/projects/{id}/documents/{doc_id}` removes one document: its
   record, its index entry, its file, the copies made from it, and any document
   the platform made out of it (the workbook derived from a bill). A file that

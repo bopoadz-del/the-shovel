@@ -31,6 +31,7 @@
  *   POST /v1/admin/debug/project-reindex          → re-index a project
  *   DELETE /v1/projects/{id}                      → archive a project
  *
+ * Archived projects and their permanent delete live in ./ArchivedProjects.tsx.
  * The model's notes (keep / discard) live in ./MemoryNotes.tsx.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
@@ -42,6 +43,7 @@ import {
 import AppHeader from '../components/AppHeader'
 import AddUser from './AddUser'
 import UserRole from './UserRole'
+import ArchivedProjects from './ArchivedProjects'
 import MemoryNotes from './MemoryNotes'
 import { apiGet, apiPost, apiDelete, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
@@ -143,6 +145,8 @@ export default function AdminPage() {
           refreshKey={refreshKey}
           onPickProject={(pid) => navigate(`/projects/${pid}`)}
         />
+
+        <ArchivedProjects />
 
         <UsersSection />
 
