@@ -1,0 +1,15 @@
+/* Same look as ShowWorking, the bubble's other folded part. */
+.steps-panel { margin-top: 0.5rem; border-top: 1px solid var(--border); padding-top: 0.4rem; font-size: 0.88rem; line-height: 1.4; color: var(--text-primary); }
+.steps-panel__summary { cursor: pointer; color: var(--text-secondary); }
+.steps-panel__list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.steps-panel__row { border: 1px solid var(--border); border-radius: 6px; padding: 0.35rem 0.5rem; overflow-wrap: anywhere; min-width: 0; }
+.steps-panel__row--running, .steps-panel__row--needs, .steps-panel__row--unfinished { border-style: dashed; }
+.steps-panel__row--failed { border-color: #c0392b; }
+.steps-panel__head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-secondary); }
+.steps-panel__mark { margin-left: auto; border-radius: 999px; padding: 0 0.45rem; background: var(--bg-panel); color: var(--text-primary); }
+.steps-panel__found { margin-top: 0.15rem; color: var(--text-secondary); }
+
+/* A finger-sized control on a phone, as the bubble's buttons are. */
+@media (max-width: 768px) {
+  .steps-panel__summary { padding: 8px 0; }
+}

@@ -242,4 +242,7 @@ test('only a broken answer the server never stored has nothing behind it', () =>
   assert.equal(isUnstoredBrokenAnswer({ brokeOff: 'Timed out.' }), true)
   assert.equal(isUnstoredBrokenAnswer({ brokeOff: 'Timed out.', storedId: 'm1' }), false)
   assert.equal(isUnstoredBrokenAnswer({}), false)
+  assert.equal(isUnstoredBrokenAnswer({ ended: 'stopped' }), true)
+  assert.equal(isUnstoredBrokenAnswer({ ended: 'stopped', storedId: 'm2' }), false)
+  assert.equal(isUnstoredBrokenAnswer({ ended: 'answer' }), false)
 })

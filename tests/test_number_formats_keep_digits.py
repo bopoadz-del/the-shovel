@@ -19,7 +19,8 @@ DISPLAY_ONLY = [
     ('app/agents/base/formulas/construction_formulas_planning.py', '"note": f"{value} {src} = {converted:.8g} {out[\'to_unit_read_as\']}" + (f" ({context})" if context else ""),'),
     ('app/agents/base/formulas/construction_formulas_planning.py', 'context = ", ".join(f"{CONVERSION_CONTEXT[k]} {v:g}" for k, v in out["context"].items())'),
     ('app/agents/base/formulas/construction_formulas_quantities.py', 'expr = f"{qty:g}*({expr})"'),
-    ('app/agents/driver/render.py', 'shown = f"{value:,.2f}".rstrip("0").rstrip(".") if abs(value) >= 1000 else f"{value:g}"'),
+    # render.shown_number: the headline's figure and a step row's figure on the page.
+    ('app/agents/driver/render.py', 'return f"{value:,.2f}".rstrip("0").rstrip(".") if abs(value) >= 1000 else f"{value:g}"'),
     ('app/agents/driver/tools.py', 'bits.append(f"more than {p.lo:g}, up to {p.hi:g}" if getattr(p, "above_lo", False)'),
     ('app/agents/driver/tools.py', 'else f"{p.lo:g} to {p.hi:g}")'),
     ('app/agents/hats/contracts/formulas/construction_formulas_commercial.py', 'f"{pct:g}% of {_money(base)} = {_money(daily)} "'),

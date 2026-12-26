@@ -26,10 +26,11 @@ export function brokenOffBubble(bubble, message) {
   return String(bubble.content || '').trim() ? { brokeOff: message } : { content: message, error: true }
 }
 
-/** True for an answer that broke off and was never stored: the server has no
- *  answer to download, to judge or to count for it. */
+/** True for an answer that broke off, or that the user stopped, and that has
+ *  no stored row the page knows of: there is no answer to download, to judge
+ *  or to count for it. A stop's reply names the row when one was stored. */
 export function isUnstoredBrokenAnswer(bubble) {
-  return Boolean(bubble.brokeOff) && !bubble.storedId
+  return (Boolean(bubble.brokeOff) || bubble.ended === 'stopped') && !bubble.storedId
 }
 
 /** True when the stream closed without its end event and with no answer text. */

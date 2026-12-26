@@ -94,7 +94,7 @@ _PARAMS = {"document_id": Param(label="document id", kind="text", required=True)
       reason_codes=table_rows.REASON_CODES, params={
     **_PARAMS, "sheet": Param(label="sheet number", kind="text", required=False),
     "page": Param(label="page of the listing", kind="text", required=False),
-    "match": Param(label="text the rows must hold", kind="text", required=False),
+    "match": Param(label="text the rows must hold", kind="text", required=False, for_reader=True),
     "match_column": Param(label="column letter to match in", kind="text", required=False),
     "view": Param(label="list the rows in view", kind="boolean", required=False),
     "ids": Param(label="row ids to read whole", kind="list", required=False),
@@ -154,7 +154,7 @@ async def handle_table_rows_read(call: ToolCall) -> dict:
     **_PARAMS, "row_ids": Param(label="row ids", kind="text", required=True),
     "column": Param(label="column letter", kind="text", required=True),
     "times_column": Param(label="second column letter", kind="text", required=False),
-    "label": Param(label="your name for these rows", kind="text", required=False),
+    "label": Param(label="your name for these rows", kind="text", required=False, for_reader=True),
 })
 async def handle_table_rows_aggregate(call: ToolCall) -> dict:
     """A deterministic count and sum over the workbook rows named by id."""
