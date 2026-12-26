@@ -1,11 +1,13 @@
 """The vision read of a zone of a drawing sheet.
 
 A zone of one .pdf page (a box in page points, or the whole page) is cut
-as an image and sent to the vision model the deploy names in the setting
-``DRAWING_VISION_MODEL``. The setting is read by name and holds a model
-name only; with it unset there is no read and the reply says so in plain
-words. The model is asked for the texts, dimensions and labels it sees, as
-JSON. Each number it returns is then checked against the page's own text
+as an image and sent to the platform's own configured provider and model,
+the way the bill page read sends a page (``bill_page_read.provider_ask``).
+The deploy setting ``DRAWING_VISION_MODEL`` is optional: it names another
+model for this read, a model name only; unset, no setting is needed. A
+model that does not take the image fails the call, and the reply says so in
+plain words. The model is asked for the texts, dimensions and labels it
+sees, as JSON. Each number it returns is then checked against the page's own text
 layer (:func:`app.core.drawing_sheet.confirm_numbers`): ``confirmed`` or
 ``unconfirmed``, and anything it could not read is ``unread``, never filled
 in. No area and no figure is worked here.
@@ -18,7 +20,8 @@ from typing import Any, Callable, Mapping, Sequence
 
 from app.core import bill_page_read, drawing_sheet
 
-#: The deploy setting naming the vision model (a model name, never a key).
+#: The optional deploy setting naming another model for this read (a model
+#: name, never a key). Unset: the platform's configured model reads the image.
 SETTING = "DRAWING_VISION_MODEL"
 #: Resolution of the cut zone sent to the model.
 ZONE_DPI = 200
@@ -33,7 +36,8 @@ PROMPT = (
 
 
 def vision_model() -> str:
-    """The model the deploy names for the vision read, or ``""`` when none."""
+    """The model the deploy names for the vision read, or ``""`` when it names
+    none and the platform's configured model does the read."""
     return os.environ.get(SETTING, "").strip()
 
 
@@ -74,35 +78,33 @@ def items_of_reply(text: Any) -> list[dict[str, Any]] | None:
     return items
 
 
-def provider_ask(model: str) -> Callable[[list[dict[str, Any]]], str]:
-    """``ask`` through the product's provider client, with the named model."""
+def provider_ask(model: str = "") -> Callable[[list[dict[str, Any]]], str]:
+    """``ask`` through the product's provider client: with the named model, or
+    with none named the configured provider and model."""
     import asyncio
 
     from app.core import llm_client
 
     def ask(messages: list[dict[str, Any]]) -> str:
         return asyncio.run(llm_client.complete(
-            messages, temperature=0.0, max_tokens=ZONE_MAX_TOKENS, model=model,
+            messages, temperature=0.0, max_tokens=ZONE_MAX_TOKENS, model=model or None,
             agent_name="drawing_vision"))
 
     return ask
 
 
 def read_zone(png: bytes, texts: Sequence[Mapping[str, Any]],
-              ask: Callable[[list[dict[str, Any]]], Any] | None) -> dict[str, Any]:
+              ask: Callable[[list[dict[str, Any]]], Any]) -> dict[str, Any]:
     """The vision read of one cut zone, every number checked against
-    ``texts`` (the page's text layer within the zone). ``ask`` is ``None``
-    when no vision model is set."""
-    if ask is None:
-        return {"read": False,
-                "reason": f"no vision model is set (deploy setting {SETTING}); the text layer "
-                          "and the shapes are the whole read of this sheet"}
+    ``texts`` (the page's text layer within the zone)."""
     messages = bill_page_read.page_read_messages(PROMPT, png)
     try:
         reply = ask(messages)
     except bill_page_read._CALL_ERRORS as exc:  # a failed call, never an empty zone
-        return {"read": False, "reason": "the vision model was not reached: "
-                                         + bill_page_read.attempt_error(exc)}
+        return {"read": False, "reason": "the model did not read the image: "
+                                         + bill_page_read.attempt_error(exc)
+                                         + "; the text layer and the shapes are the whole "
+                                           "read of this sheet"}
     items = items_of_reply(reply)
     if items is None:
         return {"read": False, "reason": "the vision model's reply held no list of items",

@@ -1534,6 +1534,14 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     (pid, add), blocks = stand_in
     blocks["drawing_qto"] = DrawingQTOBlock()
     monkeypatch.delenv(drawing_vision.SETTING, raising=False)
+    own = {}
+
+    async def own_client(messages, **kw):
+        own.update(model=kw.get("model"), image=messages[0]["content"][1]["image_url"]["url"][:22])
+        return json.dumps({"items": [{"text": dims[0], "type": "dimension"}]})
+
+    # no setting names a model: the platform's own configured model reads the sheet
+    monkeypatch.setattr(llm_client, "complete", own_client)
 
     async def read(name, args):
         doc = add(name, lambda path: None)
@@ -1546,7 +1554,9 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     assert [s["bbox_pt"] for s in first["closed_shapes"]] == [list(rect)]
     assert first["scale"]["status"] == "unconfirmed" and first["scale"]["stated"] == [
         f"1:{denominator}"]
-    assert first["vision"]["read"] is False and drawing_vision.SETTING in first["vision"]["reason"]
+    assert own == {"model": None, "image": "data:image/png;base64,"}
+    assert first["vision"]["read"] is True
+    assert [(i["text"], i["status"]) for i in first["vision"]["items"]] == [(dims[0], "confirmed")]
     x0, y0, x1, y1 = rect
     assert {p["edge"]: p["measured_mm"] for p in first["scale"]["pairs"]} == pytest.approx(
         {"top": (x1 - x0) * 25.4 / 72 * denominator, "right": (y1 - y0) * 25.4 / 72 * denominator},
@@ -1665,10 +1675,22 @@ async def test_a_sheets_scale_is_checked_on_its_own_dimensions_and_a_vision_read
     assert direct == {"read": True, "items": [
         {"text": second_dims[1], "type": "dimension", "status": "confirmed",
          "numbers": [{"number": second_dims[1], "status": "confirmed"}]}]}
+    # with the setting gone the same read goes to the platform's own model, and reads the same
     monkeypatch.delenv(drawing_vision.SETTING)
     assert drawing_vision.vision_model() == ""
-    unset = drawing_vision.read_zone(png, inside, None)
-    assert unset["read"] is False and drawing_vision.SETTING in unset["reason"]
+    asked.clear()
+    unset = await asyncio.to_thread(
+        drawing_vision.read_zone, png, inside, drawing_vision.provider_ask(drawing_vision.vision_model()))
+    assert asked == {"model": None, "image": "data:image/png;base64,"} and unset == direct
+
+    # a model that does not take the image: the call fails, and the reply says so, never an empty sheet
+    async def blind_client(messages, **kw):
+        raise RuntimeError("this model takes no image")
+
+    monkeypatch.setattr(llm_client, "complete", blind_client)
+    blind = await asyncio.to_thread(drawing_vision.read_zone, png, inside, drawing_vision.provider_ask())
+    assert blind["read"] is False and "did not read the image: RuntimeError" in blind["reason"]
+    assert "takes no image" not in blind["reason"]
 
 
 @pytest.mark.parametrize("rows", [
