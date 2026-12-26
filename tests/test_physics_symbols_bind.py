@@ -162,7 +162,8 @@ def test_the_aci_form_is_recognised_however_it_is_spelled(code):
 def test_a_code_not_held_is_refused_and_no_code_gets_the_default_form(fck, code):
     r = _run(MODULUS, {"fck_n_mm2": fck, "code": code})
     assert r["status"] == "error" and code in r["error"]
-    assert _run(MODULUS, {"fck_n_mm2": fck})["result"]["unit"] == "kg/cm2"
+    # the default is the SI figure in MPa (owner, 26 Dec 2026)
+    assert _run(MODULUS, {"fck_n_mm2": fck})["result"]["unit"] == "MPa"
 
 
 # ── third attempt: live still 0/6 on 7dc1133 — the ask TEXT re-injects E/I ───

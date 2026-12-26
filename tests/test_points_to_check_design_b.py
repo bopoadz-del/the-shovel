@@ -25,7 +25,7 @@ from app.agents.base.tools import calculation_statement
 from app.agents.core.computed_answer import Call, answer_turn
 from app.agents.driver.sheet import _held_output, result_unit
 from app.agents.figure_sources import _calculator_quantities
-from app.agents.base.formulas.design_code import HeldCodes, read_design_code
+from app.agents.base.formulas.design_code import read_design_code
 from app.lib import formula_registry
 from app.lib.construction_formulas import format_user_calculation_answer, run_calculation
 
@@ -238,17 +238,27 @@ def test_the_erection_check_does_not_require_what_it_does_not_use(missing):
 
 @pytest.mark.parametrize("code,unit", [("metric_technical", "kg/cm2"), ("ACI 318-19", "MPa")])
 def test_the_modulus_is_never_declared_as_money(code, unit):
-    assert formula_registry.get("modulus_of_elasticity_concrete").outputs["value"] == "kg/cm2"
+    # declared in MPa, its default unit (owner, 26 Dec 2026); the unit output names each answer's
+    assert formula_registry.get("modulus_of_elasticity_concrete").outputs["value"] == "MPa"
     assert modulus_of_elasticity_concrete(30, code)["unit"] == unit
 
 
 @pytest.mark.parametrize("fck", [30, 42])
-@pytest.mark.parametrize("code", ["EC2", "Eurocodes", "BS 8110", "EN 1992-1-1", "IS 456", "SBC 304", "ACI 318 and EC2",
+@pytest.mark.parametrize("code", ["BS 8110", "IS 456", "SBC 304", "ACI 318 and EC2",
                                   "BS 8110 and ACI 318", "a house rule"])
 def test_a_code_with_no_form_is_refused_by_name(fck, code):
     env = run_calculation("modulus_of_elasticity_concrete", {"fck_n_mm2": fck, "code": code})
     assert env["status"] == "error" and not env.get("raised"), env
     assert repr(code) in env["error"] and "ACI 318" in env["error"] and "metric_technical" in env["error"]
+
+
+@pytest.mark.parametrize("fck,ecm", [(30, 32837), (42, 35654)])
+@pytest.mark.parametrize("code", ["EC2", "Eurocodes", "EN 1992-1-1"])
+def test_a_name_of_eurocode_2_is_worked_to_its_table(fck, ecm, code):
+    # EN 1992-1-1 Table 3.1, Ecm = 22 ((fck + 8) / 10)^0.3 GPa (owner, 26 Dec 2026)
+    env = run_calculation("modulus_of_elasticity_concrete", {"fck_n_mm2": fck, "code": code})
+    assert env["status"] == "success", env
+    assert (env["result"]["value"], env["result"]["unit"]) == (ecm, "MPa")
 
 
 @pytest.mark.parametrize("line,words", [
@@ -263,10 +273,11 @@ def test_a_line_that_still_teaches_the_old_answer_is_off(line, words):
 
 @pytest.mark.parametrize("fck,technical,aci", [(30, 262354, 25743), (28, 253458, 24870)])
 def test_every_way_of_writing_a_held_form_gives_it(fck, technical, aci):
-    for code in ("metric_technical", "Metric Technical", "metric", "metric-technical form", "kg/cm2", "", None):
+    for code in ("metric_technical", "Metric Technical", "metric", "metric-technical form", "kg/cm2"):
         r = modulus_of_elasticity_concrete(fck, code)
         assert (r["value"], r["unit"]) == (technical, "kg/cm2") and "note" not in r
-    for code in ("ACI", "per ACI 318-19", "aci318", "ACI 318-19 (SI)", "American Concrete Institute"):
+    # no code is the SI figure, the ACI form (owner, 26 Dec 2026)
+    for code in ("ACI", "per ACI 318-19", "aci318", "ACI 318-19 (SI)", "American Concrete Institute", "", None):
         r = modulus_of_elasticity_concrete(fck, code)
         assert (r["value"], r["unit"]) == (aci, "MPa") and "note" not in r
 
@@ -275,7 +286,8 @@ def test_every_way_of_writing_a_held_form_gives_it(fck, technical, aci):
 
 @pytest.mark.parametrize("fck,code,figure,unit,printed", [
     (28, "ACI 318-19", 24870, "MPa", "24,870 MPa"), (35, "aci", 27806, "MPa", "27,806 MPa"),
-    (28, "metric_technical", 253458, "kg/cm2", "253,458 kg/cm"), (35, None, 283375, "kg/cm2", "283,375 kg/cm"),
+    (28, "metric_technical", 253458, "kg/cm2", "253,458 kg/cm"), (35, None, 27806, "MPa", "27,806 MPa"),
+    (30, "EC2", 32837, "MPa", "32,837 MPa"),
 ])
 def test_the_modulus_is_printed_in_the_unit_it_was_worked_in(fck, code, figure, unit, printed):
     name = "modulus_of_elasticity_concrete"
@@ -310,7 +322,8 @@ def test_result_unit(result, output, declared, unit):
 
 @pytest.mark.parametrize("name", ["ACI 318-19", "EC2", "BS 8110", "Eurocode", "metric technical"])
 def test_the_modulus_reads_a_code_with_the_departments_one_reader(name):
-    form, refusal = read_design_code(name, HeldCodes("ACI 318-19", metric_technical=True))
+    from app.agents.hats.design.formulas.construction_formulas import _MODULUS_CODES
+    form, refusal = read_design_code(name, _MODULUS_CODES)
     out = modulus_of_elasticity_concrete(30, name)
     assert out == refusal if refusal else out == modulus_of_elasticity_concrete(30, form)
 

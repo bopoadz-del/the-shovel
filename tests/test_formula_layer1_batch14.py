@@ -215,7 +215,9 @@ def test_f104_b_ec_rho_cap(rho):
 # ---------------------------------------------------------------- F105 lap length
 F105 = "rebar_lap_length"
 _F105_OUT = ("lap_length_mm",)
-_F105_BASE = {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30}
+# ACI with the confinement term named: with no code the lap is the platform's
+# rule of thumb, and with no confinement term both ends are given (owner, 26 Dec 2026).
+_F105_BASE = {"bar_diameter_mm": 25, "fy_mpa": 420, "fc_mpa": 30, "code": "aci", "confinement_ratio": 1.5}
 
 
 @pytest.mark.parametrize("params, lap", [
@@ -358,7 +360,7 @@ _F107_OUT = ("capacity_kn",)
 @pytest.mark.parametrize("params, cap", [
     ({"bolt_area_mm2": 300}, 83.70),                                 # 0.75 x 372 x 300 (stated Fnv)
     ({"bolt_area_mm2": 300, "n_shear_planes": 2}, 167.40),           # x 2 planes
-    ({"bolt_area_mm2": "M20", "shear_strength_mpa": 469}, 86.18),    # 0.75 x 469 x 245
+    ({"bolt_area_mm2": "M20", "shear_strength_mpa": 469}, 110.51),   # 0.75 x 469 x 314.16 (AISC body area)
     ({"bolt_area_mm2": "M20", "code": "EC", "grade": "8.8"}, 94.08),   # 0.6 x 800 x 245 / 1.25
     ({"bolt_area_mm2": "M20", "code": "EC", "grade": "10.9"}, 98.0),   # 0.5 x 1000 x 245 / 1.25
 ])
@@ -369,8 +371,8 @@ def test_f107_t(params, cap):
 @pytest.mark.parametrize("params, cap", [
     # 53.954 ksi = 371.9997 MPa: 0.75 x 372.0 x 300 = 83.70
     ({"bolt_area_mm2": 300, "shear_strength_mpa": "53.954 ksi"}, 83.70),
-    # 68.0215 ksi = 468.992 MPa: 0.75 x 468.992 x 245 = 86.18
-    ({"bolt_area_mm2": "M20", "shear_strength_mpa": "68.0215 ksi"}, 86.18),
+    # 68.0215 ksi = 468.992 MPa: 0.75 x 468.992 x 314.16 (AISC body area of M20) = 110.50
+    ({"bolt_area_mm2": "M20", "shear_strength_mpa": "68.0215 ksi"}, 110.50),
 ])
 def test_f107_u_strength(params, cap):
     assert _ok(F107, params)["capacity_kn"] == pytest.approx(cap, abs=0.01)

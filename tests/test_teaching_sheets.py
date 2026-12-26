@@ -128,10 +128,10 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # 68 -> 70 and 61 -> 62.)
 _SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 48,
                          "sheet:time_and_supply": 71,
-                         "sheet:measurement": 36, "sheet:design": 84, "sheet:site_quality_and_safety": 73}
+                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 73}
 _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 34,
                             "sheet:time_and_supply": 62,
-                            "sheet:measurement": 36, "sheet:design": 83, "sheet:site_quality_and_safety": 64}
+                            "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 64}
 
 
 def _held(sheet, packs, basis, layout):

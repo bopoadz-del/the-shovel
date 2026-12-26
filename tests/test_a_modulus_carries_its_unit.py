@@ -11,6 +11,9 @@ So three different numbers were in play for one quantity, and nothing in the
 payload said which unit it was in. The value now carries its unit and its own
 MPa conversion, and the ACI 318-19 SI form is available on request -- that is
 what an ACI question asks for.
+
+Owner, 26 Dec 2026: the default is the SI figure in MPa, named as the default;
+kg/cm2 only when the metric-technical form is asked for.
 """
 import math
 
@@ -27,24 +30,31 @@ def _result(params):
     return out["result"]
 
 
-# ── the default form is unchanged, but now says what it is ─────────────────
+METRIC = {"code": "metric_technical"}
 
-def test_the_default_value_is_unchanged():
+
+# ── the metric form is unchanged when asked for, and says what it is ───────
+
+@pytest.mark.parametrize("fck", [40, 25])
+def test_the_metric_value_is_unchanged_when_asked_for(fck):
     # 1 N/mm² = 10.197 kg/cm², then Ec = 15000 √(f'c).
-    assert _result({"fck_n_mm2": 40})["value"] == pytest.approx(
-        round(15_000 * math.sqrt(40 * 10.197)), abs=0.5)
-    assert _result({"fck_n_mm2": 25})["value"] == pytest.approx(
-        round(15_000 * math.sqrt(25 * 10.197)), abs=0.5)
+    assert _result({"fck_n_mm2": fck, **METRIC})["value"] == pytest.approx(
+        round(15_000 * math.sqrt(fck * 10.197)), abs=0.5)
 
 
-def test_the_default_value_names_its_unit():
-    r = _result({"fck_n_mm2": 35})
-    assert r["unit"] == "kg/cm2"
-    assert r["value"] == pytest.approx(round(15_000 * math.sqrt(35 * 10.197)), abs=0.5)
+@pytest.mark.parametrize("fck", [35, 28])
+def test_the_default_value_is_si_in_mpa_and_names_its_code(fck):
+    r = _result({"fck_n_mm2": fck})
+    assert r["unit"] == "MPa"
+    assert r["value"] == pytest.approx(round(4700 * math.sqrt(fck)), abs=0.5)
+    assert "ACI 318-19" in r["defaults_note"] and "assumed default" in r["defaults_note"]
+    metric = _result({"fck_n_mm2": fck, **METRIC})
+    assert metric["unit"] == "kg/cm2"
+    assert metric["value"] == pytest.approx(round(15_000 * math.sqrt(fck * 10.197)), abs=0.5)
 
 
 def test_the_mpa_conversion_is_done_here_not_guessed():
-    r = _result({"fck_n_mm2": 35})
+    r = _result({"fck_n_mm2": 35, **METRIC})
     kg = round(15_000 * math.sqrt(35 * 10.197))
     assert r["value_mpa"] == pytest.approx(round(kg * 0.0980665), abs=1.0)
     assert r["value_mpa"] != pytest.approx(28_062.0, abs=1.0)
@@ -64,17 +74,17 @@ def test_the_aci_form_names_the_clause():
     assert "19.2.2.1b" in _result({"fck_n_mm2": 35, "code": "aci"})["standard"]
 
 
-@pytest.mark.parametrize("fck,code", [(35, "something else"), (30, "EC2")])
+@pytest.mark.parametrize("fck,code", [(35, "something else"), (30, "BS 8110")])
 def test_an_unknown_code_is_refused_and_no_code_keeps_the_default_form(fck, code):
     out = cf.run_calculation(CALC, {"fck_n_mm2": fck, "code": code})
     assert out["status"] == "error" and code in out["error"] and "metric_technical" in out["error"]
     r = _result({"fck_n_mm2": fck})
-    assert r["unit"] == "kg/cm2"
-    assert r["value"] == pytest.approx(round(15_000 * math.sqrt(fck * 10.197)), abs=0.5)
+    assert r["unit"] == "MPa"
+    assert r["value"] == pytest.approx(round(4700 * math.sqrt(fck)), abs=0.5)
 
 
 def test_the_two_forms_are_different_numbers():
-    metric = _result({"fck_n_mm2": 35})
+    metric = _result({"fck_n_mm2": 35, **METRIC})
     aci = _result({"fck_n_mm2": 35, "code": "aci"})
     assert metric["value_mpa"] != pytest.approx(aci["value"], abs=1.0), (
         "if these were the same number the unit confusion would not matter")

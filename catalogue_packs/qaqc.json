@@ -214,7 +214,7 @@
     },
     {
       "id": "formula:modulus_of_rupture",
-      "fingerprint": "sha256:321336cff5f8de63",
+      "fingerprint": "sha256:5b88914cce3b1cbe",
       "approved": true,
       "purpose": "Flexural tensile strength of concrete from its characteristic strength, by the code given: by default the metric-technical form 2.4 times the square root of f'c in kg/cm2 (converted exactly to MPa, 1 kg/cm2 being 0.0980665 N/mm2), with a split-cylinder figure (1.78 times that root) and that split-cylinder figure as a percentage of the compressive; any name of ACI 318, ACI 318-19, aci318, per ACI 318-19 and American Concrete Institute among them, gives ACI 318-19 0.62 times the square root of f'c in MPa, and a code it does not hold, such as Acidic, is refused by its own name. At 30 MPa the default gives 4.117 MPa, a split-cylinder figure of 3.053 MPa and 10.2 per cent, and ACI 3.396 MPa; at 40 MPa 4.753, 3.525 and 8.8, and ACI 3.921 MPa. The default form is labelled when no code is given.",
       "not_to_be_confused_with": [

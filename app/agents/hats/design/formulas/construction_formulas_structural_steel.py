@@ -174,6 +174,20 @@ def _bolt_tensile_area_mm2(value):
     return area, None
 
 
+def _bolt_body_area_mm2(value):
+    """Nominal unthreaded body area (mm²), pi * d**2 / 4, of a metric
+    designation the tensile-area table holds; an area given as a number is
+    used as given."""
+    area, error = _bolt_tensile_area_mm2(value)
+    if error or not isinstance(value, str):
+        return area, error
+    token = "".join(value.split()).upper()
+    if token not in _ISO_TENSILE_STRESS_AREA_MM2:
+        return area, None
+    diameter = float(token[1:])
+    return math.pi * diameter ** 2 / 4.0, None
+
+
 #: Declared constant of bolt_shear_capacity, assumed only for an AISC run.
 _BOLT_K = Constants(
     a325_n_shear_strength=Constant(372.0, "MPa", "nominal shear strength of an A325-N bolt, threads in the shear plane",
@@ -196,7 +210,9 @@ def _bolt_class_key(value):
 @formula(
     owner='design',
     display_name='Bolt shear capacity',
-    description='Design shear capacity of a bolt over its shear planes, to the selected code. A nominal metric size is the tensile stress area.',
+    description=('Design shear capacity of a bolt over its shear planes, to the selected code. A nominal metric '
+                 'size is the nominal body area to AISC, whose shear strength already allows for threads, and the '
+                 'tensile stress area to the Eurocode; an area given as a number is used as given.'),
     inputs={
         'bolt_area_mm2': Param('mm2', 1, 20000, label='bolt area'),
         'shear_strength_mpa': Param('MPa', 10, 2000, label='bolt shear strength'),
@@ -230,7 +246,10 @@ def bolt_shear_capacity(
     cc, refused = read_design_code(code, _CODES)
     if refused:
         return refused
-    ab, area_error = _bolt_tensile_area_mm2(bolt_area_mm2)
+    # AISC 360-16 §J3.6 takes Ab, the nominal unthreaded body area, because Fnv
+    # already allows for threads; EN 1993-1-8 Table 3.4 takes the tensile stress area.
+    ab, area_error = (_bolt_tensile_area_mm2(bolt_area_mm2) if cc == _EC
+                      else _bolt_body_area_mm2(bolt_area_mm2))
     if area_error:
         return {"error": area_error}
     n = int(n_shear_planes)
@@ -275,7 +294,9 @@ def bolt_shear_capacity(
     else:
         cap_n = 0.75 * fub * ab * n
         std = "AISC 360-16 §J3.6 (LRFD, phi=0.75)"
-        expr = f"0.75*Fnv*Ab*n = 0.75*{fub}*{ab}*{n}"
+        body = " (Ab = pi*d^2/4, the nominal body area)" if isinstance(bolt_area_mm2, str) and \
+            "".join(bolt_area_mm2.split()).upper() in _ISO_TENSILE_STRESS_AREA_MM2 else ""
+        expr = f"0.75*Fnv*Ab*n = 0.75*{fub}*{round(ab, 1)}*{n}{body}"
     cap_kn = cap_n / 1000.0
     said_of = []
     if cc == _EC:

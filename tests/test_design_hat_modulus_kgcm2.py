@@ -16,7 +16,8 @@ _NMM2_TO_KGCM2 = 10.197
 
 
 def test_c40_uses_the_technical_conversion():
-    r = modulus_of_elasticity_concrete(40)
+    # kg/cm2 only when the metric-technical form is asked for (owner, 26 Dec 2026)
+    r = modulus_of_elasticity_concrete(40, code="metric_technical")
     expect = round(15000 * math.sqrt(40 * _NMM2_TO_KGCM2))
     assert r["value"] == pytest.approx(expect, abs=0.5)
     assert r["value"] == pytest.approx(302941, abs=0.5)
