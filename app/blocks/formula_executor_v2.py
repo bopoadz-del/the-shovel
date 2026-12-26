@@ -2,26 +2,24 @@
 
 Reasoning Engine Plan 4. Supersedes the pattern-matching FormulaExecutorBlock.
 
-Flow: build prompt -> LLM writes Python -> run in the Plan-3 sandbox ->
+Flow: build prompt -> LLM writes Python -> run in the sandbox process ->
 cache a success on the session -> retry with the error message on a failure.
 
-Sandbox contract note: Plan 3's ``run_sandboxed`` has NO ``timeout_seconds``
-parameter and no internal timeout. To keep the configurable ``timeout_seconds``
-behaviour the plan asks for, each sandbox call is run in a daemon worker thread
-joined with a timeout (see ``_run_sandboxed_with_timeout``). A genuinely
-runaway snippet leaves the daemon thread orphaned but cannot block the process;
-RestrictedPython already bars I/O and dangerous builtins.
+The code runs in a child process of its own
+(``app.core.sandbox_process.run_in_process``), the one the ``run_code`` tool
+uses: the kernel keeps it off files, the network and other processes, its
+environment carries no secret, and it is killed when ``timeout_seconds`` is up.
 """
 
 import os
 import re
-import threading
 from typing import Any, Dict, Optional
 
 import httpx
 
 from app.core.universal_base import UniversalBlock
-from app.core.sandbox import run_sandboxed, SandboxResult
+from app.core.offload import off_loop_in
+from app.core.sandbox_process import run_in_process
 
 from app.prompts.codegen_system import build_codegen_prompt
 
@@ -68,38 +66,21 @@ def _error(
     }
 
 
-def _run_sandboxed_with_timeout(
-    code: str, variables: Dict[str, Any], timeout_seconds: int
-) -> SandboxResult:
-    """Run ``run_sandboxed`` in a daemon thread joined with ``timeout_seconds``.
+#: The sandbox's own reasons for not running the code. New code would meet the
+#: same answer, so none is asked for.
+_NOT_THE_CODE = frozenset({"Busy", "SandboxUnavailable"})
 
-    The Plan-3 sandbox has no native timeout, so this wrapper supplies one.
-    On timeout a synthetic failed :class:`SandboxResult` is returned and the
-    worker thread is left to finish on its own (it cannot touch the host).
-    """
-    box: Dict[str, SandboxResult] = {}
 
-    def _worker() -> None:
-        box["result"] = run_sandboxed(code, state=variables)
+def _cut_short(ran: Dict[str, Any]) -> Dict[str, int]:
+    """How many characters of the result or the print were left out, if any."""
+    return {name: ran[name] for name in ("result_cut_chars", "stdout_cut_chars") if ran.get(name)}
 
-    thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
-    thread.join(timeout=timeout_seconds)
-    if thread.is_alive():
-        return SandboxResult(
-            success=False,
-            error=f"Execution timed out after {timeout_seconds}s",
-            error_type="TimeoutError",
-        )
-    return box.get(
-        "result",
-        SandboxResult(
-            success=False,
-            error="Sandbox produced no result",
-            error_type="RuntimeError",
-        ),
-    )
 
+async def _run(code: str, variables: Dict[str, Any], timeout_seconds: int) -> Dict[str, Any]:
+    """Run ``code`` in the locked child process (``app.core.sandbox_process``),
+    never in this one: it is killed at ``timeout_seconds``, holds no secret and
+    reads no file of the app. Waited for in the sandbox's own threads."""
+    return await off_loop_in("sandbox", run_in_process, code, variables, timeout_seconds)
 
 
 class KernelCheckUnavailable(RuntimeError):
@@ -228,21 +209,23 @@ class FormulaExecutorV2Block(UniversalBlock):
         # --- cache hit: re-run the previously generated code, skip the LLM --
         if session is not None and key in session.code_cache:
             cached_code = session.code_cache[key]
-            sandbox = _run_sandboxed_with_timeout(
-                cached_code, variables, timeout_seconds,
-            )
-            if sandbox.success:
+            sandbox = await _run(cached_code, variables, timeout_seconds)
+            if sandbox["success"]:
                 return {
                     "status": "success",
                     "provenance": "improvised",
                     "certified": False,
                     "generated_code": cached_code,
-                    "result": sandbox.result,
-                    "stdout": sandbox.stdout,
+                    "result": sandbox["result"],
+                    "stdout": sandbox["stdout"],
+                    **_cut_short(sandbox),
                     "attempts": 0,
                     "cache_hit": True,
                     "task": task,
                 }
+            if sandbox.get("error_type") in _NOT_THE_CODE:
+                return _error(sandbox["error"], generated_code=cached_code,
+                              error_type=sandbox["error_type"], attempts=0, task=task)
             # stale cache (e.g. variable set changed) — fall through to regen
 
         # --- generate -> run -> retry loop ---------------------------------
@@ -279,10 +262,8 @@ class FormulaExecutorV2Block(UniversalBlock):
 
             code = _strip_fences(raw)
             last_code = code
-            sandbox = _run_sandboxed_with_timeout(
-                code, variables, timeout_seconds,
-            )
-            if sandbox.success:
+            sandbox = await _run(code, variables, timeout_seconds)
+            if sandbox["success"]:
                 if session is not None:
                     # Caching contract: this mutates the SAME ProjectSession
                     # object the caller passed in (threaded by reference
@@ -297,17 +278,21 @@ class FormulaExecutorV2Block(UniversalBlock):
                     "provenance": "improvised",
                     "certified": False,
                     "generated_code": code,
-                    "result": sandbox.result,
-                    "stdout": sandbox.stdout,
+                    "result": sandbox["result"],
+                    "stdout": sandbox["stdout"],
+                    **_cut_short(sandbox),
                     "attempts": attempt,
                     "cache_hit": False,
                     "task": task,
                 }
             # failed — carry context into the next attempt
-            last_error = sandbox.error or "Sandbox execution failed"
-            last_error_type = sandbox.error_type
+            last_error = sandbox.get("error") or "Sandbox execution failed"
+            last_error_type = sandbox.get("error_type")
+            if last_error_type in _NOT_THE_CODE:
+                return _error(last_error, generated_code=code, error_type=last_error_type,
+                              attempts=attempt, task=task)
             prior_code = code
-            prior_error = sandbox.error or last_error
+            prior_error = last_error
 
         return _error(
             last_error,
