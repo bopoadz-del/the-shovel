@@ -82,7 +82,7 @@ def test_figures_written_as_text_score_the_risk_and_an_unscored_one_is_counted(c
 
 
 @pytest.mark.parametrize("overhead, profit, risk, total", [
-    ("15", "8%", "0", 123_000), ("10%", 5, "0.5%", 115_500),
+    ("15", "8%", "0", 123_000), ("10%", 5, "0.5%", 115_500), ("8,5", 5, 0, 113_500),
 ])
 def test_percentages_written_as_text_are_used(container, overhead, profit, risk, total):  # noqa: F811
     cost = asyncio.run(container.change_order_impact({}, {
@@ -91,7 +91,7 @@ def test_percentages_written_as_text_are_used(container, overhead, profit, risk,
     assert cost["total"] == pytest.approx(total) and cost["not_added_because_not_given"] == []
 
 
-@pytest.mark.parametrize("written", ["about ten", "8,5"])
+@pytest.mark.parametrize("written", ["about ten", "8 or 5"])
 def test_a_percentage_that_is_not_a_number_is_asked_for_and_never_replaced(container, written):  # noqa: F811
     out = asyncio.run(container.change_order_impact({}, {
         "change_type": "x", "direct_cost": 10_000, "overhead_percent": written}))

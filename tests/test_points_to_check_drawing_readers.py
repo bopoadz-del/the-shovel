@@ -57,6 +57,7 @@ from app.document_engine.reasoner import DocumentReasoner
 from app.infra.monitoring import MonitoringBlock
 from app.schemas.project_session import ProjectSession
 from app.schemas.schedule import ScheduleScope
+from tests.conftest import requires_construction_kit
 
 MM, M, KM, YARDS, DECIMETRES, NO_UNIT = 4, 6, 7, 10, 14, 0
 US_SURVEY_FEET, MILS = 21, 9
@@ -472,6 +473,7 @@ def test_the_model_states_the_type_and_the_brief_is_not_read_for_it(project, par
     ("Office tower, 8 MW demand, wind turbulence study", "building"),
     ("School with new windows and a data hall", "school"),
 ])
+@requires_construction_kit
 def test_the_schedule_tool_takes_no_type_from_the_brief(project, stated):
     """The tool of the workflow's name, as the model calls it."""
     class _Asker:
@@ -1125,6 +1127,7 @@ def test_no_part_of_a_drawings_result_holds_a_quantity_nobody_gave(tmp_path, tex
 
 @pytest.mark.parametrize("from_file", [True, False])
 @pytest.mark.parametrize("text, given_m3", _NOTES)
+@requires_construction_kit
 def test_auto_pipeline_prices_a_drawing_on_the_given_quantities_only(tmp_path, text, given_m3, from_file):
     source = ({"file_path": _drawing_pdf(tmp_path / "s.pdf", text)} if from_file
               else {"extracted_text": "DRAWING S-1\n" + text})
@@ -1194,6 +1197,7 @@ def test_quantities_given_with_a_drawing_are_handed_on(m3, slab):
 
 
 @pytest.mark.parametrize("rows, kept", [([{"value": 4, "raw": "4 m3"}, {"value": 5}], [5]), ([{"value": 6, "raw": "6 m2"}], [])])
+@requires_construction_kit
 def test_measurements_read_from_words_are_set_apart(rows, kept):
     used, left_out = stated_quantities.not_from_words(rows)
     assert [m["value"] for m in used] == kept and left_out == {"read_but_not_used": rows[:1]}
@@ -1305,6 +1309,7 @@ def test_a_risk_panel_keeps_its_reading(panels, status, high_risk):
 
 
 @pytest.mark.parametrize("domain", list(cross_domain_reasoner._DOMAIN_TOOLS))
+@requires_construction_kit
 def test_every_suggested_tool_is_one_the_platform_runs(domain):
     actions = asyncio.run(ConstructionContainer().route("__list__", None, {}))["known_actions"]
     runs = set(actions) | set(BLOCK_REGISTRY) | {"search_project_documents"}
