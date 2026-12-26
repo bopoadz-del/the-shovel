@@ -34,7 +34,7 @@ import numbers
 import os
 import re
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _LOG = logging.getLogger(__name__)
 
@@ -47,6 +47,73 @@ _KB_PATH = os.path.join(
     os.path.dirname(__file__), "..", "knowledge", "construction_kb.json"
 )
 _KB_OVERRIDE_ENV = "CONSTRUCTION_KB_FILE"
+
+#: What a formula line may call, and the one constant it may name.
+_FORMULA_FUNCTIONS = frozenset({"Abs", "Max", "Min", "ceiling", "exp", "floor", "log", "sqrt"})
+_FORMULA_CONSTANTS = frozenset({"pi"})
+_FORMULA_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
+                  ast.Pow, ast.UAdd, ast.USub, ast.Load)
+
+
+def _line_refusal(text: Any, declared: Iterable[str]) -> Optional[str]:
+    """Why a formula line is not taken, or None. It may hold numbers, the
+    names in ``declared`` and :data:`_FORMULA_FUNCTIONS`, whoever wrote it: a
+    name the entry does not declare is an input no check covers. Read as a
+    syntax tree, never run."""
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+    except (AttributeError, SyntaxError, ValueError, RecursionError, MemoryError):    # the last two: nested too deep
+        return f"the formula {str(text)[:200]!r} cannot be read"
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    names = set(declared)
+    values = names | _FORMULA_CONSTANTS
+    functions = _FORMULA_FUNCTIONS - names
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            if node.id not in (functions if id(node) in called else values):
+                return f"the formula {text!r} names {node.id}, which the entry does not declare"
+        elif isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.keywords:
+                return f"the formula {text!r} calls something other than a listed function"
+        elif isinstance(node, ast.Constant):
+            if type(node.value) not in (int, float):
+                return f"the formula {text!r} holds a value that is not a number"
+        elif not isinstance(node, _FORMULA_NODES):
+            return f"the formula {text!r} may hold only numbers, declared variables and arithmetic"
+    return None
+
+
+def _entry_refusal(entry: Any) -> Optional[str]:
+    """Why an entry is refused when the file is read, or None: one of its
+    formula lines (the expression, a variable's ``at_most`` bounds) is not
+    taken by :func:`_line_refusal`."""
+    if not isinstance(entry, dict):
+        return "it is not an object"
+    variables = entry.get("variables") or {}
+    if not isinstance(variables, dict):
+        return "its variables are not an object"
+    lines = [entry["expression"]] if entry.get("type") == "formula" and entry.get("expression") else []
+    for name, spec in variables.items():
+        bounds = (spec.get("at_most") or []) if isinstance(spec, dict) else []
+        if not isinstance(bounds, list):
+            return f"the at_most of {name} is not a list"
+        lines.extend(bounds)
+    return next(filter(None, (_line_refusal(line, variables) for line in lines)), None)
+
+
+def _taken(entries: Any) -> List[Dict[str, Any]]:
+    """The entries of a knowledge file that are served; each one refused is
+    named in the log."""
+    kept = []
+    for entry in entries or []:
+        refusal = _entry_refusal(entry)
+        if refusal:
+            name = entry.get("id") if isinstance(entry, dict) else entry
+            _LOG.error("knowledge entry %r refused: %s", name, refusal)
+        else:
+            kept.append(entry)
+    return kept
+
 
 _LOCK = threading.RLock()
 _KB_CACHE: Optional[Dict[str, Any]] = None
@@ -83,6 +150,7 @@ def _load_kb() -> Dict[str, Any]:
                 data = json.load(f)
             if not isinstance(data, dict) or "entries" not in data:
                 data = {"schema_version": "0", "kb_version": "invalid", "entries": []}
+            data["entries"] = _taken(data["entries"])
             _KB_CACHE = data
             _KB_KEY = key
         except (OSError, ValueError):
@@ -284,6 +352,19 @@ def _not_a_number_words(value: Any) -> str:
     return f"a {type(value).__name__}"
 
 
+def _formula(text: str, declared: Iterable[str], **how: Any) -> Any:
+    """A formula line as a sympy expression. ``sympify`` runs the text it is
+    given as Python, so the line is held to numbers, the entry's declared
+    variables and the listed functions first (:func:`_line_refusal`)."""
+    import sympy
+
+    symbols = {name: sympy.Symbol(name) for name in declared}
+    refusal = _line_refusal(text, symbols)
+    if refusal:
+        raise ValueError(refusal)
+    return sympy.sympify(text.strip(), locals=symbols, **how)
+
+
 def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[str]:
     """Why a supplied value is refused by a bound that other inputs set, or
     None. A variable may declare ``at_most``: expressions in the entry's
@@ -294,7 +375,6 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
     import sympy
 
     variables = entry.get("variables") or {}
-    symbols = {name: sympy.Symbol(name) for name in variables}
     for name, spec in variables.items():
         v = _as_number(values.get(name))
         bounds = spec.get("at_most") if isinstance(spec, dict) else None
@@ -302,7 +382,7 @@ def _bound_by_others(entry: Dict[str, Any], values: Dict[str, Any]) -> Optional[
             continue
         form = f": {spec['form']}" if spec.get("form") else ""
         for bound in bounds:
-            expr = sympy.sympify(bound, locals=symbols)
+            expr = _formula(bound, variables)
             given = {str(s): values.get(str(s)) for s in expr.free_symbols}
             if any(_as_number(x) is None for x in given.values()):
                 continue
@@ -527,11 +607,10 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     expr_str = entry["expression"]
     # evaluate=False keeps sympy from collapsing the parsed tree before
     # substitution; we run .evalf() once at the end for the final float.
-    # The entry's declared variables are symbols, whatever their name: without
-    # ``locals`` sympify reads a name sympy reserves (S, Q, E, I, N, O) as its
-    # own object, so the stated value is never substituted.
-    declared = {name: sympy.Symbol(name) for name in (entry.get("variables") or {})}
-    expr = sympy.sympify(expr_str, locals=declared, evaluate=False)
+    # The entry's declared variables are symbols, whatever their name: a name
+    # sympy reserves (S, Q, E, I, N, O) would else be read as its own object,
+    # and the stated value never substituted.
+    expr = _formula(expr_str, entry.get("variables") or {}, evaluate=False)
     missing = _missing_inputs(expr, values)
     if missing:
         raise ValueError(f"{', '.join(missing)} not given")
@@ -548,8 +627,12 @@ def evaluate(rule_id: str, **values: Any) -> Dict[str, Any]:
     # rounded once, at the end: the same exact figures the bounds are checked
     # with, so a B exactly at its bound gives a swelling factor of exactly 1,
     # never 0.9999999999999999.
-    subs = {symbol: _exact_figure(values[symbol.name])
-            for symbol in expr.free_symbols if symbol.name in values}
+    # Every one is a number: sympy would run a text it is given as Python.
+    inputs = [symbol for symbol in expr.free_symbols if symbol.name in values]
+    for symbol in inputs:
+        if _as_number(values[symbol.name]) is None:
+            raise ValueError(f"{symbol.name} needs a number, not {_not_a_number_words(values[symbol.name])}")
+    subs = {symbol: _exact_figure(values[symbol.name]) for symbol in inputs}
     result = expr.subs(subs)
     try:
         result_f = float(result)

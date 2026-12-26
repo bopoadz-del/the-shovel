@@ -109,16 +109,26 @@ def _close_job(job: Optional[int]) -> None:
         close(job)
 
 
-def run_in_process(code: str, values: Dict[str, Any], time_limit_s: float,
-                   memory_mb: int = MEMORY_MB) -> Dict[str, Any]:
-    """One run of ``code`` with ``values`` as its variables, in a child
-    process. Always returns ``{success, result, stdout, error, error_type}``;
-    the child is gone when this returns."""
+def values_refusal(values: Dict[str, Any]) -> Optional[str]:
+    """Why ``values`` cannot be handed to a run, or ``None``: they travel to
+    the child as JSON."""
     try:
         json.dumps(values)
     except (TypeError, ValueError) as exc:
-        return _stopped(f"values must be plain data (numbers, text, lists, objects): {exc}", "TypeError")
-    if not _slots.acquire(timeout=BUSY_WAIT_S):
+        return f"values must be plain data (numbers, text, lists, objects): {exc}"
+    return None
+
+
+def run_in_process(code: str, values: Dict[str, Any], time_limit_s: float,
+                   memory_mb: int = MEMORY_MB, wait_s: Optional[float] = None) -> Dict[str, Any]:
+    """One run of ``code`` with ``values`` as its variables, in a child
+    process, started within ``wait_s`` (``BUSY_WAIT_S`` when not given) or
+    refused as busy. Always returns ``{success, result, stdout, error,
+    error_type}``; the child is gone when this returns."""
+    refusal = values_refusal(values)
+    if refusal:
+        return _stopped(refusal, "TypeError")
+    if not _slots.acquire(timeout=BUSY_WAIT_S if wait_s is None else wait_s):
         return _stopped("the sandbox is busy with other runs; call again", "Busy")
     try:
         # An empty folder of its own: a relative path finds nothing of the app.
