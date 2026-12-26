@@ -231,6 +231,15 @@ class LearningEngineBlock(UniversalBlock):
                 "Exception", exc_info=True,
             )
 
+    def forget_project(self, project_id: str) -> int:
+        """Drop the patterns learned from the project. Returns how many."""
+        with self._state_lock:
+            by_category = (self._state.get("patterns") or {}).pop(project_id, None)
+            if not by_category:
+                return 0
+            self._save_state()
+        return sum(len(rows) for rows in by_category.values())
+
     async def process(self, input_data: Any, params: Dict = None) -> Dict:
         params = params or {}
         data = input_data if isinstance(input_data, dict) else {}

@@ -49,23 +49,44 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
 
 - Default: documents are kept **indefinitely**.
 - Set `DATA_RETENTION_DAYS=<n>` to enable a retention window.
-- `POST /v1/governance/purge` deletes documents (records **and** files) older
-  than that window. Run it on a schedule (cron) to enforce retention.
+- `POST /v1/governance/purge` deletes documents (record, index entry **and**
+  files) older than that window, one audit entry each. Run it on a schedule (cron) to enforce retention.
 - `GET /v1/governance` reports the current data directory and retention setting.
 
 ## Deletion on request
 
-- `DELETE /v1/projects/{id}` removes the project, its document records, its
-  project memory, **and the document files on disk** — it returns the count of
-  files purged.
-- `DELETE /v1/projects/{id}/documents/{doc_id}` removes one document (record +
-  file).
+- `DELETE /v1/projects/{id}` **archives** the project. It leaves every list,
+  chat and search; its records, index and files all stay on the server, and an
+  admin can restore it (`POST /v1/admin/projects/{id}/restore`).
+- `POST /v1/admin/projects/{id}/purge` (admin only) **permanently removes** an
+  archived project:
+  - its files: uploaded and generated documents, chat attachments, preview
+    copies, working copies of bill readings, staged schedules, the project
+    memory ledger, the answer dataset and training files;
+  - its index and search chunks;
+  - its rows: documents, facts, chats and messages, notes, workflows,
+    learning records, and the project itself;
+  - its entries in the shared trace, retrieval and learning files.
+
+  The answer and the audit entry `project.purged` give the counts. A file that
+  a document of another project still uses is kept and counted
+  (`files_kept_in_use`). A file that could not be removed is named in
+  `files_not_removed` with the reason. The master corpus and the
+  general-knowledge library cannot be purged.
+- `DELETE /v1/projects/{id}/documents/{doc_id}` removes one document: its
+  record, its index entry, its file and the copies made from it. A file that
+  could not be removed is named in `files_not_removed`.
+- A permanent delete is refused (503) while the document storage cannot be
+  read, so no record is dropped for a file that was not seen.
+- Not removed by any of these: the audit log (it names documents and is the
+  record of the deletion), the server's own running logs, originals kept in Google Drive or Aconex, and
+  storage or database backups, which expire on their own schedule.
 - `DELETE /v1/projects/{id}/memory/{key}` forgets a single stored fact.
 
 ## Audit trail
 
 Every create/upload/delete/purge is appended to `DATA_DIR/audit.log` with a UTC
-timestamp. Read it per project via `GET /v1/projects/{id}/audit`. The log is
+timestamp. A purged project's entries stay. Read it per project via `GET /v1/projects/{id}/audit`. The log is
 append-only — entries are never rewritten.
 
 ## Confidentiality

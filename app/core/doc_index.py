@@ -1496,6 +1496,10 @@ def _legacy_index_dir() -> str:
     return os.path.join(_data_dir(), "doc_index")
 
 
+def legacy_index_file(project_id: str) -> str:
+    return os.path.join(_legacy_index_dir(), f"{project_id}.json")
+
+
 # ── text extraction ───────────────────────────────────────────────────────────
 
 def _strip_nul(text: str, meta: dict[str, Any]) -> str:
@@ -4958,7 +4962,7 @@ def purge_project_index(project_id: str) -> None:
             session.commit()
     # Legacy per-project JSON file.
     try:
-        path = os.path.join(_legacy_index_dir(), f"{project_id}.json")
+        path = legacy_index_file(project_id)
         if os.path.isfile(path):
             os.remove(path)
     except OSError as exc:

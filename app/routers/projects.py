@@ -871,7 +871,9 @@ async def download_document(
 
 @router.delete("/v1/projects/{project_id}")
 async def delete_project(project_id: str, auth: dict = Depends(require_user)):
-    """Delete a project: its document records, facts, AND files on disk.
+    """Archive a project: it leaves every list, chat and search. Its records
+    and its files stay until an admin purges it
+    (``POST /v1/admin/projects/{id}/purge``).
 
     A general-knowledge layer and the master corpus (alias and backing
     source) are refused for every caller, admin included
@@ -1405,12 +1407,11 @@ async def restore_document_bytes(
     )
     if updated is None:
         raise HTTPException(404, f"Document '{document_id}' not found")
-    if previous and previous != filepath and byte_store.inspect_path(previous).state == byte_store.PRESENT:
-        try:
-            if os.path.realpath(previous).startswith(os.path.realpath(byte_store.store_root()) + os.sep):
-                os.remove(previous)
-        except OSError:
-            logger.warning("could not remove replaced document bytes %s", previous, exc_info=True)
+    # The row points at the new file now, so the old one goes unless another
+    # document still points to it.
+    from app.core import project_purge
+
+    replaced = project_purge.remove_files([previous], project_purge.new_report())
 
     await audit.arecord(
         "document.bytes_restored",
@@ -1418,6 +1419,7 @@ async def restore_document_bytes(
         document_id=document_id,
         name=doc.get("original_name"),
         size=size,
+        files_not_removed=replaced["files_not_removed"],
         user_id=auth["user_id"],
     )
     from app.core import privileges
@@ -1609,7 +1611,9 @@ async def delete_document(
     project_id: str, document_id: str, session_id: Optional[str] = None,
     auth: dict = Depends(require_user),
 ):
-    """Delete a single document — its record and its file on disk.
+    """Delete a single document — its record, its index entry, its file on
+    disk and the copies made from it. A file that could not be removed is
+    named in ``files_not_removed``.
 
     A project document: by the project's owner, as before. A file attached to
     a chat: only from that chat (``session_id``), by the user who attached
@@ -1626,18 +1630,23 @@ async def delete_document(
             404, f"Document '{document_id}' not found in project '{project_id}'"
         )
     # Stored file + row + chunks + index entry, in one place (projects.purge_document).
-    purged = store.purge_document(document_id)
+    try:
+        purged = store.purge_document(document_id)
+    except byte_store.StoreUnavailable as exc:
+        raise HTTPException(503, "Document storage is unavailable") from exc
+    left = {"files_not_removed": purged["files_not_removed"]} if "files_not_removed" in purged else {}
     file_removed = purged["file_removed"]
     index_pruned = purged["index_pruned"]
     await audit.arecord("document.deleted", project_id=project_id,
                  document_id=document_id, file_removed=file_removed,
                  index_pruned=index_pruned, user_id=auth["user_id"],
-                 chat_file=bool(meta.get("session_id")))
+                 chat_file=bool(meta.get("session_id")), **left)
     return {
         "status": "deleted",
         "document_id": document_id,
         "file_removed": file_removed,
         "index_pruned": index_pruned,
+        **left,
     }
 
 
@@ -1676,6 +1685,30 @@ async def governance_status(auth: dict = Depends(require_user)):
     }
 
 
+def _purge_expired(days: int, user_id: str) -> Dict[str, Any]:
+    """Purge the documents older than ``days``. Each one gets its own audit
+    entry (which document, and any file that stayed), then one summary."""
+    counts: Dict[str, Any] = {"documents_purged": 0, "files_removed": 0, "files_not_removed": []}
+    for doc in store.purge_documents_older_than(days):
+        left = doc.get("files_not_removed", [])
+        audit.record(
+            "document.deleted",
+            project_id=doc.get("project_id"),
+            document_id=doc.get("id"),
+            name=doc.get("original_name"),
+            reason="governance_purge",
+            retention_days=days,
+            file_removed=doc["file_removed"],
+            files_not_removed=left,
+            user_id=user_id,
+        )
+        counts["documents_purged"] += 1
+        counts["files_removed"] += int(doc["file_removed"])
+        counts["files_not_removed"] += left
+    audit.record("governance.purge", user_id=user_id, **counts)
+    return counts
+
+
 @router.post("/v1/governance/purge")
 async def governance_purge(auth: dict = Depends(require_user)):
     """Purge documents older than DATA_RETENTION_DAYS (no-op if unset)."""
@@ -1685,36 +1718,10 @@ async def governance_purge(auth: dict = Depends(require_user)):
     if days <= 0:
         return {"status": "skipped",
                 "reason": "DATA_RETENTION_DAYS is not set", "purged": 0}
-    purged = store.purge_documents_older_than(days)
-    files_removed = 0
-    # Audit each purged document individually — the summary "governance.purge"
-    # entry below records only a count, not the IDs. Without per-row entries
-    # there's no forensic trail of which specific documents the bulk purge
-    # removed (the "BOQ disappeared with no explanation" failure mode).
-    for doc in purged:
-        await audit.arecord(
-            "document.deleted",
-            project_id=doc.get("project_id"),
-            document_id=doc.get("id"),
-            name=doc.get("original_name"),
-            reason="governance_purge",
-            retention_days=days,
-            user_id=auth["user_id"],
-        )
-        fp = doc.get("file_path")
-        if fp and os.path.exists(fp):
-            try:
-                os.remove(fp)
-                files_removed += 1
-            except OSError:
-                logger.warning(
-                    "swallowed %s in governance_purge() — continuing",
-                    "OSError", exc_info=True,
-                )
-    await audit.arecord("governance.purge",
-                 documents_purged=len(purged), files_removed=files_removed, user_id=auth["user_id"])
-    return {
-        "status": "purged",
-        "documents_purged": len(purged),
-        "files_removed": files_removed,
-    }
+    from app.core.offload import off_loop
+
+    try:
+        counts = await off_loop(_purge_expired, days, auth["user_id"])
+    except byte_store.StoreUnavailable as exc:
+        raise HTTPException(503, "Document storage is unavailable") from exc
+    return {"status": "purged", **counts}

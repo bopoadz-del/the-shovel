@@ -1,0 +1,488 @@
+"""A permanent delete removes the files, the log rows and the table rows, keeps
+what another project uses, and names every file it could not remove."""
+import json
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import column, func, insert, inspect, select, table, update
+
+from app.agents.driver import trace_store
+from app.blocks.learning_engine import LearningEngineBlock
+from app.core import (
+    agent_memory, audit, byte_store, conversation_wbs, doc_index, jsonl_events, jwt_auth,
+    llm_memory, project_purge, projects, shovel_memory, users,
+)
+from app.core.construction_learning import ConstructionLearningEngine
+from app.core.models import Document, DocIndexEntry
+from app.core.rag import audit as rag_audit
+from app.core.rag import dataset_log
+from app.lib import new_domain_candidates
+from app.main import app
+from scripts.bill_plan_once import default_work_dir
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture(autouse=True)
+def _own_storage(tmp_path, monkeypatch):
+    """The database stays; every file goes under this test's own folder."""
+    from app.core.db import get_database_url
+
+    monkeypatch.setenv("DATABASE_URL", get_database_url())
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LEARNING_ENGINE_STORAGE", str(tmp_path / "data" / "le.json"))
+    monkeypatch.setenv("LEARNING_ENGINE_ENABLED", "1")
+    monkeypatch.delenv("DOCUMENT_STORE_ROOT", raising=False)
+    monkeypatch.delenv("CONSTRUCTION_LEARNING_STORAGE", raising=False)
+    monkeypatch.delenv("DATA_ENCRYPTION_KEY", raising=False)
+    (tmp_path / "data").mkdir()
+    ConstructionLearningEngine.reset_shared_instance_cache()
+    LearningEngineBlock.reset_shared_instance_cache()
+    trace_store._LAST_SHEET.clear()
+    yield
+    ConstructionLearningEngine.reset_shared_instance_cache()
+    LearningEngineBlock.reset_shared_instance_cache()
+
+
+def _headers(role):
+    uid = f"purge-{role}"
+    users.ensure_user_exists(uid, role=role, email=f"{uid}@local")
+    return {"Authorization": f"Bearer {jwt_auth.create_token(uid)}"}
+
+
+def _project(name="Purge"):
+    users.ensure_user_exists("purge-user", role="user", email="purge-user@local")
+    return projects.create_project(f"{name} {uuid.uuid4().hex[:6]}", user_id="purge-user")["id"]
+
+
+def _document(pid, name, words, **extra):
+    stored_as = f"{uuid.uuid4().hex[:8]}_{name}"
+    path = byte_store.allocate_path(stored_as)
+    byte_store.write_bytes(path, words.encode())
+    return projects.add_document(pid, name, stored_as, path, len(words), **extra)
+
+
+def _write(path, words):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(words)
+    return path
+
+
+def _holding(folder, words):
+    """The files under ``folder`` that hold ``words``."""
+    rag_audit.flush()
+    found = []
+    for root, _dirs, names in os.walk(folder):
+        for name in names:
+            with open(os.path.join(root, name), "rb") as f:
+                if words.encode() in f.read():
+                    found.append(os.path.relpath(os.path.join(root, name), folder))
+    return sorted(found)
+
+
+def _rows_naming(pid):
+    """Tables with a row of the project, the audit events aside."""
+    with projects.SessionLocal() as s:
+        named = {
+            name for (_schema, name), cols in inspect(s.connection()).get_multi_columns().items()
+            if any(c["name"] == "project_id" for c in cols) and name != "audit_events"
+        }
+        out = set()
+        for name in named:
+            t = table(name, column("project_id"))
+            if s.execute(select(func.count()).select_from(t).where(t.c.project_id == pid)).scalar():
+                out.add(name)
+        return out
+
+
+def _fill(pid, words):
+    """Everything the app keeps for a project, written by the app's own code
+    where it has a function for it. Returns the chat's id."""
+    doc = _document(pid, "contract.txt", words)
+    _document(pid, "photo.jpg", words, metadata={"session_id": "chat", "uploader_id": "u"})
+    excluded = _document(pid, "left_out.txt", words)
+    projects.exclude_document(excluded["id"], by="owner", reason="test", at="2026-01-01T00:00:00Z")
+    raw = _write(byte_store.allocate_path(f"{uuid.uuid4().hex}.bill.raw.json"), words)
+    projects.update_document_metadata(doc["id"], {"raw_reads": {"file_path": raw}})
+    _write(projects._preview_cache_path(doc), words)
+    _write(os.path.join(default_work_dir(doc["id"], os.environ["DATA_DIR"]), "page_00000.json"), words)
+    doc_index._upsert_index_entry(pid, doc["id"], "document", {"document_id": doc["id"], "filename": words})
+    _write(doc_index.legacy_index_file(pid), words)
+    chat = f"ws-{pid}-1700000000000"
+    agent_memory.get_or_create_conversation(chat, "project-assistant", project_id=pid, owner_id="purge-user")
+    agent_memory.append_message(chat, "user", words)
+    llm_memory.init_db()
+    _write(str(conversation_wbs.staged_wbs_path(chat)), words)
+    shovel_memory._save_registry(pid, {"version": 1, "records": [{"content": words}]})
+    dataset_log.append_dataset_record(pid, dataset_log.DatasetRecord(
+        question=words, answer="", verdict="refused", evidence_plan=[], retrieved_ids=[], citations=[]))
+    _write(os.path.join(os.environ["DATA_DIR"], "learning", f"training_scenarios_{pid}_1700000000.jsonl"), words)
+    digest = trace_store_digest(words)
+    trace_store.put_system(digest, f"system {words}")
+    trace_store.save({"question": words, "sheet": {"q": words}, "full": {"system": digest}},
+                     chat, user_id="u", project_id=pid)
+    rag_audit.write({"project_id": pid, "user_message_preview": words})
+    jsonl_events.record_unsupported_formula(question="q", project_id=pid, user_id=None, missing_id=words)
+    new_domain_candidates.log_new_domain_candidate(pid, words)
+    learned = ConstructionLearningEngine.shared_instance()
+    learned.record_duration(pid, "pour", 5, 6, words)
+    learned.procurement.record_delivery("steel", words, 10, 12, project_id=pid)
+    learned.defects.record_defect("pour", "concrete", "major", words, project_id=pid)
+    learned._save_state()
+    patterns = LearningEngineBlock.shared_instance()
+    patterns._state.setdefault("patterns", {}).setdefault(pid, {})["routing_decisions"] = [{"text": words}]
+    patterns._save_state()
+    return chat
+
+
+def trace_store_digest(words):
+    from app.agents.driver.trace_record import system_digest
+
+    return system_digest(f"system {words}")
+
+
+@pytest.mark.parametrize("mine, theirs", [
+    ("ALPHASECRETVALUE", "NEIGHBOURWORDS"), ("BETACONFIDENTIAL", "OTHERCLIENT")])
+def test_the_admin_purge_leaves_no_file_and_no_row_and_touches_no_neighbour(client, tmp_path, mine, theirs):
+    pid, neighbour = _project(), _project("Neighbour")
+    _fill(pid, mine)
+    chat = _fill(neighbour, theirs)
+    before = _holding(tmp_path, theirs)
+    rows_before = _rows_naming(neighbour)
+    assert len(_holding(tmp_path, mine)) >= 16 and {"documents", "conversations"} <= _rows_naming(pid)
+
+    assert client.delete(f"/v1/projects/{pid}", headers=_headers("admin")).json()["status"] == "archived"
+    assert len(_holding(tmp_path, mine)) >= 16  # archiving removes nothing
+    r = client.post(f"/v1/admin/projects/{pid}/purge", headers=_headers("admin"))
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert _holding(tmp_path, mine) == []
+    assert _rows_naming(pid) == set()
+    assert body["files_not_removed"] == [] and body["documents_removed"] == 3
+    assert body["conversations_removed"] == 1 and body["rows_removed"] >= 5
+    assert body["files_removed"] >= 11 and body["log_rows_removed"] == 7
+    assert _holding(tmp_path, theirs) == before and _rows_naming(neighbour) == rows_before
+    assert trace_store.last_sheet(chat, "u", neighbour) == {"q": theirs}
+    logged = [e for e in audit.read_audit(project_id=pid) if e["event"] == "project.purged"]
+    assert [e["files_removed"] for e in logged] == [body["files_removed"]]
+
+
+@pytest.mark.parametrize("pointer", ["file_path", "stored_as", "respelled"])
+def test_a_file_another_project_points_to_is_kept(client, pointer):
+    pid, neighbour = _project(), _project("Neighbour")
+    doc = _document(pid, "shared.txt", "shared words")
+    path = doc["file_path"]
+    recorded = {
+        "file_path": {"file_path": path},
+        "stored_as": {"stored_as": doc["stored_as"]},
+        "respelled": {"file_path": os.path.join(os.path.dirname(path), ".", os.path.basename(path))},
+    }[pointer]
+    other = projects.add_document(neighbour, "shared.txt", **recorded)
+    projects.archive_project(pid)
+    report = {}
+    assert projects.purge_archived_project(pid, report) == "purged"
+    assert os.path.exists(path)
+    assert (report["files_removed"], report["files_kept_in_use"]) == (0, 1)
+    assert projects.purge_document(other["id"])["file_removed"] is True
+    assert not os.path.exists(path)
+
+
+@pytest.mark.parametrize("name", ["elsewhere.txt", "ledger.xlsx"])
+def test_a_path_outside_the_storage_folder_is_named_not_removed(client, tmp_path, name):
+    outside = _write(str(tmp_path / "other-app" / name), "not ours")
+    link = os.path.join(os.environ["DATA_DIR"], f"link-{name}")
+    os.symlink(outside, link)
+    pid = _project()
+    projects.add_document(pid, name, file_path=outside)
+    projects.add_document(pid, f"link {name}", file_path=link)
+    projects.archive_project(pid)
+    body = client.post(f"/v1/admin/projects/{pid}/purge", headers=_headers("admin")).json()
+    assert os.path.exists(outside)
+    assert body["files_not_removed"] == [
+        {"file": outside, "reason": project_purge.OUTSIDE_STORAGE},
+        {"file": link, "reason": project_purge.OUTSIDE_STORAGE}]
+    entry = [e for e in audit.read_audit(project_id=pid) if e["event"] == "project.purged"][-1]
+    assert entry["files_not_removed"] == body["files_not_removed"]
+
+
+def _refuse(monkeypatch, name):
+    """The disk refuses to remove files called ``name``."""
+    real = os.remove
+
+    def remove(path, *a, **k):
+        if os.path.basename(str(path)) == name:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(project_purge.os, "remove", remove)
+
+
+@pytest.mark.parametrize("door", ["project", "document", "corpus", "retention"])
+def test_a_file_the_disk_refuses_to_remove_is_reported_by_every_permanent_delete(client, monkeypatch, door):
+    pid = _project()
+    doc = _document(pid, "stuck.txt", "words")
+    _refuse(monkeypatch, doc["stored_as"])
+    left = [{"file": doc["stored_as"], "reason": "Permission denied"}]
+    admin, owner = _headers("admin"), _headers("user")
+    if door == "project":
+        projects.archive_project(pid)
+        body = client.post(f"/v1/admin/projects/{pid}/purge", headers=admin).json()
+        event = "project.purged"
+    elif door == "document":
+        body = client.delete(f"/v1/projects/{pid}/documents/{doc['id']}", headers=owner).json()
+        event = "document.deleted"
+        assert body["file_removed"] is False
+    elif door == "corpus":
+        body = client.post("/v1/admin/corpus/delete-docs", headers=admin, json={
+            "project_id": pid, "doc_ids": [doc["id"]], "mode": "delete"}).json()
+        assert body["deleted"] == 1
+        event = None
+    else:
+        _age(doc["id"], 9)
+        monkeypatch.setenv("DATA_RETENTION_DAYS", "5")
+        body = client.post("/v1/governance/purge", headers=admin).json()
+        event = "document.deleted"
+    assert body["files_not_removed"] == left
+    if event:
+        entry = [e for e in audit.read_audit(project_id=pid) if e["event"] == event][-1]
+        assert entry["files_not_removed"] == left
+
+
+def _age(doc_id, days):
+    when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    with projects.SessionLocal() as s:
+        s.execute(update(Document).where(Document.id == doc_id).values(uploaded_at=when))
+        s.commit()
+
+
+@pytest.mark.parametrize("old, new", [(9, 1), (400, 4)])
+def test_the_retention_purge_removes_every_copy_and_the_index_entry(client, monkeypatch, old, new):
+    pid = _project()
+    stale, fresh = _document(pid, "stale.txt", "stale"), _document(pid, "fresh.txt", "fresh")
+    for doc, age in ((stale, old), (fresh, new)):
+        _age(doc["id"], age)
+        _write(projects._preview_cache_path(doc), "copy")
+        doc_index._upsert_index_entry(pid, doc["id"], "document", {"document_id": doc["id"], "filename": "x"})
+    monkeypatch.setenv("DATA_RETENTION_DAYS", "5")
+    body = client.post("/v1/governance/purge", headers=_headers("admin")).json()
+    assert body["status"] == "purged" and body["documents_purged"] >= 1 and body["files_removed"] >= 1
+    assert not os.path.exists(stale["file_path"]) and not os.path.exists(projects._preview_cache_path(stale))
+    assert os.path.exists(fresh["file_path"]) and os.path.exists(projects._preview_cache_path(fresh))
+    with projects.SessionLocal() as s:
+        entries = s.scalars(select(DocIndexEntry.document_id).where(DocIndexEntry.project_id == pid)).all()
+    assert entries == [fresh["id"]]
+
+
+@pytest.mark.parametrize("backend", ["efs", "local"])
+def test_nothing_is_deleted_while_the_store_cannot_be_read(client, monkeypatch, tmp_path, backend):
+    pid = _project()
+    doc = _document(pid, "kept.txt", "words")
+    _age(doc["id"], 9)
+    monkeypatch.setenv("DATA_RETENTION_DAYS", "5")
+    if backend == "efs":  # the mount is gone: the folder is on the container's own disk
+        monkeypatch.setenv("DOCUMENT_BYTE_STORE", "efs")
+        monkeypatch.setattr(byte_store, "is_durable_mount", lambda _root: False)
+    else:  # something else sits where the store should be
+        monkeypatch.setenv("DOCUMENT_STORE_ROOT", _write(str(tmp_path / "blocked"), ""))
+    admin = _headers("admin")
+    codes = [client.delete(f"/v1/projects/{pid}/documents/{doc['id']}", headers=_headers("user")).status_code,
+             client.post("/v1/governance/purge", headers=admin).status_code]
+    projects.archive_project(pid)
+    codes.append(client.post(f"/v1/admin/projects/{pid}/purge", headers=admin).status_code)
+    assert codes == [503, 503, 503]
+    assert projects.get_document(doc["id"]) is not None and os.path.exists(doc["file_path"])
+
+
+@pytest.mark.parametrize("pid, code", [("master_corpus", 403), ("nope-1", 404), ("active", 409)])
+def test_what_may_not_be_purged_is_refused(client, pid, code):
+    pid = _project() if pid == "active" else pid
+    assert client.post(f"/v1/admin/projects/{pid}/purge", headers=_headers("admin")).status_code == code
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../data-of-another", "a/b"])
+def test_a_folder_name_never_leads_out_of_its_parent(name):
+    root = os.environ["DATA_DIR"]
+    kept = _write(os.path.join(root, "dataset", "a", "b", "qa.jsonl"), "x")
+    beside = _write(os.path.join(root, "data-of-another", "x.txt"), "x")
+    report = project_purge.remove_folder(os.path.join(root, "dataset"), name, project_purge.new_report())
+    assert os.path.exists(kept) and os.path.exists(beside)
+    assert report == project_purge.new_report()
+
+
+@pytest.mark.parametrize("kind", ["link", "stuck"])
+def test_a_folder_that_cannot_be_removed_is_reported(monkeypatch, tmp_path, kind):
+    parent = os.path.join(os.environ["DATA_DIR"], "dataset")
+    if kind == "link":
+        kept = _write(str(tmp_path / "elsewhere" / "qa.jsonl"), "x")
+        os.makedirs(parent)
+        os.symlink(os.path.dirname(kept), os.path.join(parent, "p1"))
+        reason = project_purge.OUTSIDE_STORAGE
+    else:
+        kept = _write(os.path.join(parent, "p1", "qa.jsonl"), "x")
+
+        def refuse(path, *a, **k):
+            raise PermissionError(13, "Permission denied", path)
+        monkeypatch.setattr(os, "unlink", refuse)
+        reason = "Permission denied"
+    report = project_purge.remove_folder(parent, "p1", project_purge.new_report())
+    monkeypatch.undo()
+    assert os.path.exists(kept) and report["files_removed"] == 0
+    assert report["files_not_removed"][0]["reason"] == reason
+
+
+@pytest.mark.parametrize("error, said", [
+    (PermissionError(13, "Permission denied"), "Permission denied"), (OSError(5, "Input/output error"), "Input/output error")])
+def test_a_path_the_disk_will_not_answer_for_is_reported_not_taken_as_absent(monkeypatch, error, said):
+    path = _write(os.path.join(os.environ["DATA_DIR"], "x.txt"), "x")
+
+    def refuse(_path):
+        raise error
+    monkeypatch.setattr(project_purge.os, "lstat", refuse)
+    report = project_purge.remove_files([path, None, ""], project_purge.new_report())
+    assert [f["reason"] for f in report["files_not_removed"]] == [said]
+
+
+@pytest.mark.parametrize("where", ["", "learning"])
+def test_a_folder_recorded_as_a_documents_file_is_not_removed(where):
+    folder = os.path.join(os.environ["DATA_DIR"], where)
+    os.makedirs(folder, exist_ok=True)
+    report = project_purge.remove_files([folder], project_purge.new_report())
+    assert os.path.isdir(folder)
+    assert [f["reason"] for f in report["files_not_removed"]] == [project_purge.NOT_A_FILE]
+
+
+@pytest.mark.parametrize("pid", ["p1", "p_2"])
+def test_only_the_projects_own_training_files_are_found(pid):
+    folder = os.path.join(os.environ["DATA_DIR"], "learning")
+    assert project_purge.training_files(pid) == []
+    mine = _write(os.path.join(folder, f"training_scenarios_{pid}_17.jsonl"), "x")
+    for other in (f"training_scenarios_{pid}_b_17.jsonl", f"training_scenarios_{pid}_17.txt",
+                  "training_scenarios.jsonl", f"x_training_scenarios_{pid}_17.jsonl"):
+        _write(os.path.join(folder, other), "x")
+    assert project_purge.training_files(pid) == [mine]
+
+
+@pytest.mark.parametrize("mine", [1, 2])
+def test_rows_are_dropped_and_rows_written_meanwhile_are_carried_over(monkeypatch, tmp_path, mine):
+    path = str(tmp_path / "log.jsonl")
+    line = lambda p, n: json.dumps({"project_id": p, "n": n}) + "\n"
+    _write(path, "".join(line("p", i) for i in range(mine)) + line("q", 1) + "not json\n[1]\n")
+    swap = os.replace
+
+    def late(src, dst):  # another worker appends just before the swap
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line("q", 2) + line("p", 9))
+        swap(src, dst)
+    monkeypatch.setattr(jsonl_events.os, "replace", late)
+    assert jsonl_events.drop_rows(path, lambda row: row["project_id"] == "p") == mine + 1
+    with open(path, encoding="utf-8") as f:
+        assert f.read() == line("q", 1) + "not json\n[1]\n" + line("q", 2)
+    assert os.listdir(tmp_path / "data") == [] and os.path.exists(path)
+    assert [n for n in os.listdir(tmp_path) if n.endswith(".tmp")] == []
+
+
+@pytest.mark.parametrize("content", ["", '{"project_id": "q"}\n'])
+def test_a_log_without_the_project_is_left_as_it_is(tmp_path, content):
+    path = str(tmp_path / "log.jsonl")
+    assert jsonl_events.drop_rows(path, lambda row: True) == 0
+    _write(path, content)
+    before = os.stat(path).st_ino
+    assert jsonl_events.drop_rows(path, lambda row: row["project_id"] == "p") == 0
+    assert os.stat(path).st_ino == before
+    assert [n for n in os.listdir(tmp_path) if n.endswith(".tmp")] == []
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_system_message_another_projects_record_uses_is_kept(shared):
+    digest = trace_store_digest("one")
+    trace_store.put_system(digest, "system one")
+    for pid in ("p", "q") if shared else ("p",):
+        trace_store.save({"full": {"system": digest}}, "c", project_id=pid)
+    assert trace_store.forget_project("p") == 1
+    assert trace_store.get_system(digest) == ("system one" if shared else None)
+
+
+@pytest.mark.parametrize("name", ["a", "a_b"])
+def test_a_projects_older_chats_are_its_own_and_not_a_longer_named_neighbours(client, name):
+    pid = f"{name}{uuid.uuid4().hex[:6]}"
+    for project in (pid, f"{pid}-2"):
+        projects.create_project(f"P {project}", user_id="purge-user", project_id=project)
+    for chat, named in ((f"ws-{pid}-17", None), (f"ws-{pid}-2-17", None), (f"ws-{pid}9-17", None), (f"c-{pid}", pid)):
+        agent_memory.get_or_create_conversation(chat, "project-assistant", project_id=named)
+    assert sorted(agent_memory.project_conversation_ids(pid)) == sorted([f"c-{pid}", f"ws-{pid}-17"])
+
+
+@pytest.mark.parametrize("weight, severity", [(1, "minor"), (5, "critical")])
+def test_learned_observations_of_the_project_go_and_the_rest_stay(weight, severity):
+    engine = ConstructionLearningEngine.shared_instance()
+    for pid in ("p", "p2"):
+        engine.record_duration(pid, "pour", 5, 6)
+        engine.procurement.record_delivery("steel", pid, 10, 12, project_id=pid)
+        engine.defects.record_defect("pour", "concrete", severity, project_id=pid)
+    engine._save_state()
+    assert ConstructionLearningEngine.forget_project("p") == 3
+    stored = ConstructionLearningEngine.shared_instance()
+    assert list(stored.duration.to_dict()) == ["p2:pour"]
+    assert [r["project_id"] for r in stored.procurement.to_dict()["steel"]] == ["p2"]
+    entry = stored.defects.to_dict()["pour:concrete"]
+    assert [d["project_id"] for d in entry["defects"]] == ["p2"] and entry["total_weighted"] == weight
+    assert ConstructionLearningEngine.forget_project("p") == 0
+
+
+@pytest.mark.parametrize("texts", [["one"], ["one", "two"]])
+def test_learned_patterns_of_the_project_go(texts):
+    engine = LearningEngineBlock.shared_instance()
+    engine._state["patterns"] = {"p": {"routing_decisions": texts}, "q": {"routing_decisions": ["kept"]}}
+    engine._save_state()
+    assert engine.forget_project("p") == len(texts)
+    assert LearningEngineBlock()._state["patterns"] == {"q": {"routing_decisions": ["kept"]}}
+    assert engine.forget_project("p") == 0
+
+
+@pytest.mark.parametrize("name", ["future_kind_a", "future_kind_b"])
+def test_a_table_added_later_is_purged_by_its_project_column(client, name):
+    pid = _project()
+    rows = table(name, column("project_id"), column("words"))
+    with projects.engine.begin() as con:
+        con.exec_driver_sql(f"CREATE TABLE {name} (project_id VARCHAR, words VARCHAR)")
+        con.execute(insert(rows), [{"project_id": pid, "words": "x"}, {"project_id": "other", "words": "y"}])
+    try:
+        projects.archive_project(pid)
+        assert projects.purge_archived_project(pid) == "purged"
+        with projects.engine.connect() as con:
+            assert con.execute(select(rows.c.project_id)).scalars().all() == ["other"]
+    finally:
+        with projects.engine.begin() as con:
+            con.exec_driver_sql(f"DROP TABLE {name}")
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_replacing_a_documents_bytes_keeps_a_file_another_document_uses(client, shared):
+    pid = _project()
+    doc = _document(pid, "note.txt", "first")
+    if shared:
+        projects.add_document(_project("Neighbour"), "note.txt", file_path=doc["file_path"])
+    r = client.post(f"/v1/projects/{pid}/documents/{doc['id']}/bytes", headers=_headers("user"),
+                    files={"file": ("note.txt", b"second", "text/plain")})
+    assert r.status_code == 200, r.text
+    assert os.path.exists(doc["file_path"]) is shared
+    assert os.path.exists(projects.get_document(doc["id"])["file_path"])
+
+
+@pytest.mark.parametrize("error", [OSError(5, "I/O error", "trace.jsonl"), OSError(28, "No space left")])
+def test_a_shared_file_that_cannot_be_rewritten_is_reported(monkeypatch, error):
+    def refuse(_pid):
+        raise error
+    monkeypatch.setattr(trace_store, "forget_project", refuse)
+    report = project_purge.forget_in_shared_files("p", project_purge.new_report())
+    assert report["log_rows_removed"] == 0
+    assert [f["reason"] for f in report["files_not_removed"]] == [error.strerror]

@@ -261,6 +261,34 @@ def stamp(record_id: str, by: str, path_right: bool, at: Optional[str] = None,
     return stamped
 
 
+def _system_digest_of(row: Dict[str, Any]) -> str:
+    return str((row.get("full") or {}).get("system") or "")
+
+
+def forget_project(project_id: str) -> int:
+    """Drop the project's records from every day's file, its held sheets, and
+    the system messages only its records referenced. Returns the records
+    dropped."""
+    from app.core.jsonl_events import drop_rows
+
+    gone: set = set()
+    kept: set = set()
+
+    def belongs(row: Dict[str, Any]) -> bool:
+        mine = row.get("project") == project_id
+        (gone if mine else kept).add(_system_digest_of(row))
+        return mine
+
+    with _LOCK:
+        for key in [k for k in _LAST_SHEET if k[2] == project_id]:
+            del _LAST_SHEET[key]
+        removed = sum(drop_rows(str(path), belongs) for path in sorted(directory().glob("*.jsonl")))
+        for digest in gone - kept:
+            if _DIGEST.match(digest):
+                (_system_dir() / f"{digest}.txt").unlink(missing_ok=True)
+    return removed
+
+
 def export_rows(rows: Iterable[Dict[str, Any]],
                 may_open: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Dict[str, Any]:
     """The export: provider-neutral training rows from ``rows``, one per

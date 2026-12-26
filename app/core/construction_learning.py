@@ -147,6 +147,12 @@ class DurationCalibration:
                 }
         return summary
 
+    def forget_project(self, project_id: str) -> int:
+        """Drop the project's observations. Returns how many."""
+        with self._state_lock:
+            mine = [k for k in self._state if k.startswith(f"{project_id}:")]
+            return sum(len(self._state.pop(k)) for k in mine)
+
     def to_dict(self) -> Dict:
         return dict(self._state)
 
@@ -254,6 +260,16 @@ class ProcurementLeadTimeLearner:
                 "max_lead_days": max(actuals) if actuals else 0,
             }
         return summary
+
+    def forget_project(self, project_id: str) -> int:
+        """Drop the project's observations. Returns how many."""
+        forgotten = 0
+        with self._state_lock:
+            for category, rows in list(self._state.items()):
+                kept = [r for r in rows if r.get("project_id") != project_id]
+                forgotten += len(rows) - len(kept)
+                self._state[category] = kept
+        return forgotten
 
     def to_dict(self) -> Dict:
         return dict(self._state)
@@ -382,6 +398,18 @@ class DefectPatternDetector:
         """Get activity types with fail rate above threshold."""
         all_ranked = self.get_defect_risk_ranking(min_samples=1)
         return [r for r in all_ranked if r["fail_rate_pct"] >= threshold]
+
+    def forget_project(self, project_id: str) -> int:
+        """Drop the project's defects and their weight. Returns how many.
+        Inspection counts name no project and stay."""
+        forgotten = 0
+        with self._state_lock:
+            for entry in self._state.values():
+                mine = [d for d in entry["defects"] if d.get("project_id") == project_id]
+                entry["defects"] = [d for d in entry["defects"] if d not in mine]
+                entry["total_weighted"] -= sum(d["severity_weight"] for d in mine)
+                forgotten += len(mine)
+        return forgotten
 
     def to_dict(self) -> Dict:
         return dict(self._state)
@@ -553,6 +581,18 @@ class ConstructionLearningEngine:
                 "swallowed %s in _save_state() — continuing",
                 "Exception", exc_info=True,
             )
+
+    @classmethod
+    def forget_project(cls, project_id: str) -> int:
+        """Drop every observation recorded for the project from the stored
+        state. Returns how many. The held instances reload it."""
+        engine = cls()
+        forgotten = sum(part.forget_project(project_id)
+                        for part in (engine.duration, engine.procurement, engine.defects))
+        if forgotten:
+            engine._save_state()
+            cls.reset_shared_instance_cache()
+        return forgotten
 
     # ── Public API ──────────────────────────────────────────────────────
 

@@ -496,8 +496,11 @@ export function DocumentsPanel({
     setDeletingId(doc.id)
     setDeleteError(null)
     try {
-      await deleteDocument(projectId, doc.id)
+      const left = await deleteDocument(projectId, doc.id)
       onDocumentRemoved(doc.id)
+      if (left > 0) {
+        setDeleteError(`"${doc.original_name}" is out of the project, but its file could not be removed from storage. Tell your administrator.`)
+      }
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Delete failed.')
     } finally {
@@ -672,7 +675,8 @@ export function DocumentsPanel({
 
 // ── deleteDocument helper (DELETE verb not in api.ts) ──────────────────────
 
-async function deleteDocument(projectId: string, documentId: string): Promise<void> {
+/** Deletes the document; resolves to how many of its files the server could not remove. */
+async function deleteDocument(projectId: string, documentId: string): Promise<number> {
   const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8000'
   const token = getToken()
   const res = await fetch(`${API_BASE}/v1/projects/${projectId}/documents/${documentId}`, {
@@ -687,6 +691,8 @@ async function deleteDocument(projectId: string, documentId: string): Promise<vo
     } catch { /* not JSON */ }
     throw new Error(msg)
   }
+  const body = await res.json() as { files_not_removed?: unknown[] }
+  return body.files_not_removed?.length ?? 0
 }
 
 // ── DrivePanel ─────────────────────────────────────────────────────────────

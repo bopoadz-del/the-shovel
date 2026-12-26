@@ -19,7 +19,7 @@ import re
 import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from sqlalchemy import String, and_, cast, delete, func, or_, select, text as sqla_text
 from sqlalchemy.exc import IntegrityError
@@ -1240,8 +1240,8 @@ def approve_project(project_id: str) -> bool:
 
 def delete_project(project_id: str) -> bool:
     """HARD delete — removes the row and (via ON DELETE CASCADE) its documents
-    AND RAG chunks. Reserved for genuine admin cleanup; the user-facing Delete
-    action uses archive_project so the RAG is never destroyed."""
+    AND RAG chunks, not its files: ``purge_archived_project`` removes those
+    first. The user-facing Delete action uses archive_project."""
     _ensure_db()
     with _lock:
         with SessionLocal() as session:
@@ -1262,35 +1262,56 @@ _PURGE_PROTECTED_IDS = {
 }
 
 
-def purge_archived_project(project_id: str) -> str:
-    """PERMANENTLY remove an ARCHIVED project — its RAG chunks AND its row.
+def _every_document(project_id: str) -> List[Dict[str, Any]]:
+    """Every document row of the project: every chat's files, and the hidden,
+    excluded and tombstoned ones a listing leaves out."""
+    with SessionLocal() as session:
+        rows = session.scalars(select(Document).where(Document.project_id == project_id)).all()
+        return [_document_as_dict(row) for row in rows]
 
-    SAFETY (never-delete-RAG rule still holds for everything live):
-      * refuses protected master/backing/general-knowledge ids outright;
-      * refuses any project whose status is not 'archived' — so active
-        projects and the master corpus can never be purged through here.
-    Returns one of: 'protected' | 'not_found' | 'not_archived' | 'purged'.
+
+def purge_archived_project(project_id: str, report: Optional[Dict[str, Any]] = None) -> str:
+    """PERMANENTLY remove an ARCHIVED project: its files, its index and chunks,
+    its chats and every other row that carries its id, then its own row.
+
+    Refused for the master / backing / general-knowledge ids, for a project
+    that is not archived, and while the document store cannot be read.
+    Files go first: a purge that stops half way leaves the archived row, and
+    running it again finishes. ``report`` is filled with the counts and with
+    each file that could not be removed.
+    Returns one of: 'protected' | 'not_found' | 'not_archived' |
+    'storage_unavailable' | 'purged'.
     """
+    from app.core import agent_memory, doc_index, project_purge
+
     if project_id in _PURGE_PROTECTED_IDS:
         return "protected"
     _ensure_db()
+    with SessionLocal() as session:
+        project = session.get(Project, project_id)
+        if not project:
+            return "not_found"
+        if getattr(project, "status", "active") != "archived":
+            return "not_archived"
+    try:
+        byte_store.require_available()
+    except byte_store.StoreUnavailable:
+        logger.error("purge of project %s refused: document store unavailable", project_id, exc_info=True)
+        return "storage_unavailable"
+
+    out = report if report is not None else {}
+    out.update(project_purge.new_report())
+    docs = _every_document(project_id)
+    chats = agent_memory.project_conversation_ids(project_id)
+    project_purge.remove_project_files(project_id, docs, chats, out)
+    project_purge.forget_in_shared_files(project_id, out)
+    doc_index.purge_project_index(project_id)
     with _lock:
         with SessionLocal() as session:
-            project = session.get(Project, project_id)
-            if not project:
-                return "not_found"
-            if getattr(project, "status", "active") != "archived":
-                return "not_archived"
-    # Clear the vector store first, then hard-delete the row (cascade clears
-    # the chunks table). Both, belt-and-suspenders.
-    try:
-        from app.core import doc_index
-        doc_index.purge_project_index(project_id)
-    except Exception as exc:  # noqa: BLE001
-        import logging
-        logging.getLogger(__name__).warning(
-            "purge_archived_project: index purge failed for %s: %s", project_id, exc)
+            out["rows_removed"] = project_purge.delete_project_rows(session, project_id, chats)
+            session.commit()
     delete_project(project_id)
+    out.update(documents_removed=len(docs), conversations_removed=len(chats))
     return "purged"
 
 
@@ -1689,8 +1710,8 @@ def in_stored_data(path: str) -> bool:
 
 
 def documents_of_stored_file(path: str) -> List[Dict[str, Any]]:
-    """``project_id`` and ``metadata`` of the documents whose stored file, or
-    preview copy, is the file at ``path``."""
+    """``id``, ``project_id`` and ``metadata`` of the documents whose stored
+    file, or preview copy, is the file at ``path``."""
     real = os.path.realpath(path)
     name = os.path.basename(real)
 
@@ -1705,11 +1726,12 @@ def documents_of_stored_file(path: str) -> List[Dict[str, Any]]:
                    Document.stored_as, Document.file_path, Document.metadata_)
             .where(or_(Document.stored_as == name,
                        Document.file_path.in_([path, real]),
+                       Document.file_path.endswith(name, autoescape=True),
                        func.substr(Document.id, 1, _PREVIEW_ID_CHARS)
                        == os.path.splitext(name)[0]))
         ).all()
     return [
-        {"project_id": r.project_id, "metadata": coerce_document_metadata(r.metadata_)}
+        {"id": r.id, "project_id": r.project_id, "metadata": coerce_document_metadata(r.metadata_)}
         for r in rows
         if leads_here(r.file_path)
         or leads_here(r.stored_as and os.path.join(byte_store.store_root(), r.stored_as))
@@ -3110,25 +3132,21 @@ def delete_document(doc_id: str) -> Optional[Dict[str, Any]]:
 
 
 def purge_document(doc_id: str) -> Dict[str, Any]:
-    """Remove a document completely: its stored file, its row and chunks, and
-    its index entry. Returns ``{deleted, file_removed, index_pruned}``.
+    """Remove a document completely: its stored file and the copies made from
+    it, its row and chunks, and its index entry. Returns ``{deleted,
+    file_removed, index_pruned}``, and ``files_not_removed`` when a file could
+    not be removed. A file another document points to stays.
 
-    ``delete_document`` removes only the row and chunks; every caller that
-    stopped there left the file on the shared data volume and the entry in
-    the index. One function, so the delete route and the admin purge cannot
-    drift apart.
+    Raises ``byte_store.StoreUnavailable``, with nothing changed, while the
+    document store cannot be read.
     """
+    from app.core import project_purge
+
     doc = get_document(doc_id)
     if not doc:
         return {"deleted": False, "file_removed": False, "index_pruned": False}
-    fp = doc.get("file_path")
-    file_removed = False
-    if fp and os.path.exists(fp):
-        try:
-            os.remove(fp)
-            file_removed = True
-        except OSError:
-            logger.warning("could not remove stored file for %s", doc_id, exc_info=True)
+    byte_store.require_available()
+    report = project_purge.remove_document_files([doc], project_purge.new_report())
     delete_document(doc_id)
     index_pruned = False
     project_id = doc.get("project_id")
@@ -3139,26 +3157,25 @@ def purge_document(doc_id: str) -> Dict[str, Any]:
             index_pruned = _doc_index.drop_index_entry(project_id, doc_id)
         except Exception:  # noqa: BLE001 - never block a delete on index cleanup
             logger.warning("index entry cleanup failed for %s", doc_id, exc_info=True)
-    return {"deleted": True, "file_removed": file_removed, "index_pruned": index_pruned}
+    out = {"deleted": True, "file_removed": report["files_removed"] > 0, "index_pruned": index_pruned}
+    if report["files_not_removed"]:
+        out["files_not_removed"] = report["files_not_removed"]
+    return out
 
 
-def purge_documents_older_than(days: int) -> List[Dict[str, Any]]:
-    """Delete document rows older than `days`. Returns the purged rows
-    (Roadmap V2 · Epic 6 — data retention)."""
+def purge_documents_older_than(days: int) -> Iterator[Dict[str, Any]]:
+    """Purge each document older than ``days`` and yield its row together with
+    what ``purge_document`` did, one at a time."""
     _ensure_db()
     from datetime import timedelta
 
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     with SessionLocal() as session:
-        rows = session.scalars(
-            select(Document).where(Document.uploaded_at < cutoff)
-        ).all()
-        purged = [_document_as_dict(document) for document in rows]
-    with _lock:
-        with SessionLocal() as session:
-            session.execute(delete(Document).where(Document.uploaded_at < cutoff))
-            session.commit()
-    return purged
+        ids = session.scalars(select(Document.id).where(Document.uploaded_at < cutoff)).all()
+    for doc_id in ids:
+        doc = get_document(doc_id)
+        if doc:
+            yield {**doc, **purge_document(doc_id)}
 
 
 # ── readiness gate (Roadmap V2 · 0.2) ───────────────────────────────────────

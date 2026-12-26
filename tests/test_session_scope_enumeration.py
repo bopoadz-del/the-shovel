@@ -52,6 +52,7 @@ EXEMPT = {
     # the access check itself: it must see every owner of a file to refuse the
     # others; privileges._may_open_document applies the session rule to each
     "app/core/projects.py::documents_of_stored_file": "finds whose file a path is, for the access check",
+    "app/core/projects.py::_every_document": "a permanent purge removes every session's files too",
     "app/core/projects.py::_project_chunk_total": "exclusion plan of one named document (maintenance)",
     # tables that hold no chat-session file
     "app/core/rag/vector_store.py::bm25_search_photos": "photo_chunks table, not documents or chunks",
