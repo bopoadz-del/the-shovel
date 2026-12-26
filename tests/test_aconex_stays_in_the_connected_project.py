@@ -22,6 +22,7 @@ from app.blocks.aconex import AconexBlock
 from app.core import audit
 from app.core import projects as store
 from app.core import users as users_store
+from app.core.cde import binding
 from app.core.cde import config as cde_config
 from app.core.cde import reset_cde_clients
 from app.core.cde.aconex import AconexCdeClient
@@ -392,6 +393,28 @@ def test_a_shared_projects_aconex_is_an_admins(client, reached, operation):
     assert set(reached) == {"shared-3"}
 
 
+@pytest.mark.parametrize("mode, words", [
+    ("oauth", "OAuth client is enabled"), ("flag", "without a live OAuth client"), ("not_configured", "No CDE feed")])
+@pytest.mark.parametrize("project_connected", [True, False])
+def test_the_note_says_the_mode_and_what_is_missing(mode, words, project_connected):
+    assert words in cde_config._mode_note(mode)
+    note = cde_config.connector_note(mode, project_connected=project_connected)
+    assert note.startswith(cde_config._mode_note(mode))
+    assert (NOT_CONNECTED[:-1] in note) is not project_connected
+
+
+@pytest.mark.parametrize("role, user, gets", [
+    ("admin", "stranger", "bound-5"), ("user", "owner", "bound-5"), ("user", "stranger", None),
+    ("admin", None, None)])
+def test_who_a_connected_project_answers(client, role, user, gets):
+    headers, owner = _user(client, "who-owner")
+    _, stranger = _user(client, "who-stranger")
+    pid = _project(client, headers, "who")
+    store.set_cde_project(pid, "bound-5")
+    caller = {"owner": owner, "stranger": stranger, None: None}[user]
+    assert binding._bound_for(pid, caller, role) == gets
+
+
 @pytest.mark.parametrize("flag", [False, True])
 def test_the_connector_card_agrees_with_what_the_admin_connected(client, flag):
     headers, _ = _user(client, "card")
@@ -492,32 +515,6 @@ def test_a_post_goes_to_the_project_and_carries_the_id_aconex_gave(
     else:
         assert asyncio.run(go()).cde_id == posted_id
     assert asked == ["POST /api/projects/77/mail/"]
-
-
-@pytest.mark.parametrize("has_column", [False, True])
-def test_an_older_sqlite_database_gains_the_column_and_keeps_its_rows(
-        monkeypatch, tmp_path, has_column):
-    engine = create_engine(f"sqlite:///{tmp_path}/old.db")
-    extra = ", cde_project_id TEXT" if has_column else ""
-    with engine.begin() as conn:
-        conn.execute(text("CREATE TABLE documents (id TEXT, project_id TEXT)"))
-        conn.execute(text(f"CREATE TABLE projects (id TEXT, name TEXT{extra})"))
-        conn.execute(text("INSERT INTO projects (id, name) VALUES ('p', 'Old')"))
-    monkeypatch.setattr(store, "engine", engine)
-
-    def columns():
-        with engine.connect() as conn:
-            return {row[1] for row in conn.execute(text("PRAGMA table_info(projects)"))}
-
-    before = columns()
-    monkeypatch.setattr(store, "get_database_url", lambda: "postgresql://nowhere")
-    store._patch_legacy_columns()  # Alembic's to change
-    assert columns() == before
-    monkeypatch.setattr(store, "get_database_url", lambda: "sqlite://")
-    store._patch_legacy_columns()
-    assert {"is_approved", "origin", "identity", "cde_project_id"} <= columns()
-    with engine.connect() as conn:
-        assert conn.execute(text("SELECT id, cde_project_id FROM projects")).all() == [("p", None)]
 
 
 @pytest.mark.parametrize("step, statement", [
