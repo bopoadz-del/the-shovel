@@ -38,7 +38,25 @@ def test_a_turn_carries_no_body_that_opens_on_lookup_and_everything_else(hat):
     for doc in catalogue_files.load().values():
         if doc["hints"].get("approved"):
             carried = catalogue_files.teaching_text(doc) in message
-            assert carried is (doc["kind"] not in ("formula", "knowledge")), doc["id"]
+            rule = doc.get("every_turn") is True
+            assert carried is (doc["kind"] not in ("formula", "knowledge") or rule), doc["id"]
+
+
+@pytest.mark.parametrize("kind", ["formula", "knowledge"])
+@pytest.mark.parametrize("rule, approved, carried", [(True, True, True), (False, True, False), (True, False, False)])
+def test_a_hint_declared_a_rule_for_every_turn_is_carried_while_approved(kind, rule, approved, carried):
+    import copy
+
+    files = copy.deepcopy(catalogue_files.load())
+    eid = next(i for i, d in sorted(files.items()) if d["kind"] == kind and d["hints"].get("purpose"))
+    files[eid]["hints"]["approved"] = approved
+    files[eid]["every_turn"] = rule
+    assert catalogue_files.problems(files[eid]) == []
+    assert catalogue_files.carried_every_turn(files[eid]) is carried
+    assert (catalogue_files.teaching_text(files[eid]) in catalogue_files.teaching_block(files)) is carried
+    # a kind the message carries anyway needs no declaration
+    other = next(d for d in files.values() if d["kind"] not in catalogue_files.OPENED_ON_LOOKUP and d["hints"].get("approved"))
+    assert catalogue_files.carried_every_turn(other) is True
 
 
 def test_every_kind_the_message_leaves_out_and_keeps_is_really_in_the_packs():

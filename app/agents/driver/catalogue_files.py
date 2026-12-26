@@ -397,6 +397,19 @@ def _kept_hints(path: str, kind: str) -> Dict[str, Any]:
     return hints if isinstance(hints, dict) else blank
 
 
+def _kept_every_turn(path: str) -> bool:
+    """Whether the file already there declares its hint a rule for every
+    turn: like the hint, the declaration is kept when the facts are rewritten."""
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            existing = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(existing, dict) and existing.get("every_turn") is True
+
+
 def write(root: Optional[str] = None, prune: bool = False) -> Dict[str, Any]:
     """Write the ``facts`` of every capability's file from the code, keeping
     each file's hints as they are; a capability without a file gets one with
@@ -412,6 +425,8 @@ def write(root: Optional[str] = None, prune: bool = False) -> Dict[str, Any]:
         path = os.path.join(root, rel)
         doc = {"schema": SCHEMA_NAME, "id": entry["id"], "kind": kind,
                "facts": facts(kind, entry), "hints": _kept_hints(path, kind)}
+        if _kept_every_turn(path):
+            doc["every_turn"] = True
         text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
         if os.path.exists(path):
             with open(path, encoding="utf-8", newline="") as f:
@@ -527,21 +542,32 @@ def teaching_text(doc: Dict[str, Any]) -> str:
 
 
 #: The kinds whose hints a turn does not carry: they are listed in the table of
-#: contents and open whole when looked up.
+#: contents and open whole when looked up. A file of these kinds whose hints
+#: declare ``every_turn`` holds a rule for every turn and is carried all the same.
 OPENED_ON_LOOKUP = ("formula", "knowledge")
+
+
+def carried_every_turn(doc: Dict[str, Any]) -> bool:
+    """Whether every turn's message carries this file's hints: they are
+    approved, and the file is of a kind that is carried or declares its hint a
+    rule for every turn (``every_turn``, beside the hint: the hint's own text
+    stays as the owner read it). Decided by what the file declares, never by
+    its id."""
+    return bool(doc["hints"].get("approved")) and (
+        doc["kind"] not in OPENED_ON_LOOKUP or doc.get("every_turn") is True)
 
 
 def teaching_block(files: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """The text every turn carries for the catalogue files whose hints are
-    switched on (``hints.approved``) and whose kind is not one of
-    ``OPENED_ON_LOOKUP``: each file's ``teaching_text``, grouped
+    switched on (``hints.approved``) and that the message carries
+    (``carried_every_turn``): each file's ``teaching_text``, grouped
     by kind, in id order, the same on every turn. "" when none is switched
     on."""
     files = load() if files is None else files
     groups: Dict[str, List[str]] = {}
     for entry_id in sorted(files):
         doc = files[entry_id]
-        if doc["hints"].get("approved") and doc["kind"] not in OPENED_ON_LOOKUP:
+        if carried_every_turn(doc):
             groups.setdefault(doc["kind"], []).append(teaching_text(doc))
     if not groups:
         return ""
