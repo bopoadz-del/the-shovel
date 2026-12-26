@@ -286,8 +286,8 @@ SHEET_SCHEMA = {
                        "dimension agrees with the edge it sits on within the stated tolerance, "
                        "else unconfirmed, with the figures. The unit of the dimension strings "
                        "is an input; without it the scale is not checked and the reply says "
-                       "so. When the deploy sets a vision model, a zone of the page (or the "
-                       "whole page) is also read as an image, and every number that read "
+                       "so. A zone of the page (or the whole page) is also read as an image by the "
+                       "platform's own model, and every number that read "
                        "returns is marked confirmed (the page's text layer holds it), "
                        "unconfirmed, or unread. No area or figure is worked out here.",
         "parameters": {"type": "object", "properties": {
@@ -362,11 +362,9 @@ async def handle_drawing_sheet_read(call: ToolCall) -> dict:
     if call.args.get("vision", True) is False:
         vision = {"read": False, "reason": "not asked for"}
     else:
-        model = drawing_vision.vision_model()
-        png = await off_loop(drawing_vision.render_zone_png, got["path"], sheet_page, zone) \
-            if model else b""
+        png = await off_loop(drawing_vision.render_zone_png, got["path"], sheet_page, zone)
         vision = await off_loop(drawing_vision.read_zone, png, drawing_sheet.in_zone(texts, zone),
-                                drawing_vision.provider_ask(model) if model else None)
+                                drawing_vision.provider_ask(drawing_vision.vision_model()))
     scale = drawing_sheet.scale_check(shapes, texts, call.args.get("dimension_unit"))
     text_rows, text_pages = _paged(texts, page)
     shape_rows, shape_pages = _paged(shapes, page)

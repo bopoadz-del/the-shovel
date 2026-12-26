@@ -707,10 +707,10 @@
     },
     {
       "id": "tool:drawing_sheet_read",
-      "fingerprint": "sha256:1faf3a3cce8cfede",
+      "fingerprint": "sha256:cb87f56aa655819f",
       "stage": 100,
       "approved": true,
-      "purpose": "Reads one page of a .pdf drawing, one the project holds or one the user attached to the message, named by the document id given for it or its file name: every text on the page with where it sits, the closed shapes with their position and size in page points (1/72 inch), whether the page has a text layer at all (a scanned sheet has none), and the scale the sheet prints checked against its own dimension strings, confirmed or unconfirmed with the figures. The unit of the dimension strings is an input; without it the scale is not checked and the reply says so. When a vision model is set, a zone of the page or the whole page is also read as an image, and each number that read returns is marked confirmed by the page's text layer, unconfirmed or unread. It works out no area and no figure.",
+      "purpose": "Reads one page of a .pdf drawing, one the project holds or one the user attached to the message, named by the document id given for it or its file name: every text on the page with where it sits, the closed shapes with their position and size in page points (1/72 inch), whether the page has a text layer at all (a scanned sheet has none), and the scale the sheet prints checked against its own dimension strings, confirmed or unconfirmed with the figures. The unit of the dimension strings is an input; without it the scale is not checked and the reply says so. A zone of the page or the whole page is also read as an image by the platform's own model, and each number that read returns is marked confirmed by the page's text layer, unconfirmed or unread; when the model does not take the image the reply says so and gives the text layer and the shapes. It works out no area and no figure.",
       "not_to_be_confused_with": [
         {
           "id": "tool:drawing_measures_read",
