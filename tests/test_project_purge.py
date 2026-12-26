@@ -659,7 +659,7 @@ def test_the_cleanup_script_deletes_as_the_app_does(client, dry_run):
     foreign = _document(_project("Neighbour"), "theirs.bin", "theirs")
     out = cleanup(pid, [{"doc_id": doc["id"]}, {"doc_id": foreign["id"]}, {"doc_id": "none"}], dry_run)
     assert out == {"documents_deleted": 1, "files_removed": int(not dry_run), "files_not_removed": [],
-                   "not_in_project": [foreign["id"], "none"]}
+                   "files_kept_in_use": 0, "derived_deleted": [], "not_in_project": [foreign["id"], "none"]}
     assert os.path.exists(doc["file_path"]) is dry_run
     assert os.path.exists(foreign["file_path"])
 
@@ -761,9 +761,10 @@ def test_only_what_is_older_goes(client, ages, days):
 @pytest.mark.parametrize("old", [0, 2])
 def test_the_retention_run_is_counted_and_written_down(client, old):
     pid = _project()
+    project_routes._purge_expired(3500, "purge-admin")  # what other tests left in the shared database
     for i in range(old):
-        _age(_document(pid, f"r{i}.txt", "words")["id"], 4000)
-    counts = project_routes._purge_expired(3000, "purge-admin")
+        _age(_document(pid, f"s{i}.txt", "words")["id"], 4000)
+    counts = project_routes._purge_expired(3500, "purge-admin")
     assert counts == {"documents_purged": old, "files_removed": old, "files_not_removed": [], "failed": []}
     assert [e["event"] for e in audit.read_audit(project_id=pid)].count("document.deleted") == old
     assert audit.read_audit()[-1]["event"] == "governance.purge"
@@ -830,3 +831,91 @@ async def test_the_earned_value_workbook_is_rendered_for_one_download(client, pe
     sent = await export_routes.export_evm(pid, req, auth)
     assert isinstance(sent, export_routes._RenderedFile) and os.path.getsize(sent.path) > 1000
     os.remove(sent.path)
+
+
+# --- a purge that is disturbed half way ----------------------------------------
+
+@pytest.mark.parametrize("gone", [0, 1])
+def test_a_document_somebody_else_deleted_meanwhile_is_passed_over(client, monkeypatch, gone):
+    pid = _project()
+    docs = [_document(pid, f"g{i}.txt", "words") for i in range(3)]
+    for doc in docs:
+        _age(doc["id"], 4000)
+    real = projects.purge_document
+
+    def purge(doc_id):
+        if doc_id == docs[gone]["id"]:
+            projects.delete_document(doc_id)
+        return real(doc_id)
+
+    monkeypatch.setattr(projects, "purge_document", purge)
+    counts = project_routes._purge_expired(3000, "purge-admin")
+    went = [e["document_id"] for e in audit.read_audit(project_id=pid) if e["event"] == "document.deleted"]
+    assert (went, counts["failed"]) == ([d["id"] for i, d in enumerate(docs) if i != gone], [])
+    assert [projects.get_document(d["id"]) for d in docs] == [None] * 3
+
+
+@pytest.mark.parametrize("done", [0, 2])
+def test_storage_that_goes_away_half_way_still_leaves_the_summary(client, monkeypatch, done):
+    pid = _project()
+    docs = [_document(pid, f"h{i}.txt", "words") for i in range(3)]
+    for doc in docs:
+        _age(doc["id"], 4000)
+    real = projects.purge_document
+
+    def purge(doc_id):
+        if doc_id == docs[done]["id"]:
+            raise byte_store.StoreUnavailable("disk away")
+        return real(doc_id)
+
+    monkeypatch.setattr(projects, "purge_document", purge)
+    monkeypatch.setenv("DATA_RETENTION_DAYS", "3000")
+    answer = client.post("/v1/governance/purge", headers=_headers("admin"))
+    last = audit.read_audit()[-1]
+    went = [e["document_id"] for e in audit.read_audit(project_id=pid) if e["event"] == "document.deleted"]
+    assert (last["event"], went) == ("governance.purge", [d["id"] for d in docs[:done]])
+    assert last["documents_purged"] >= done  # the database is shared: another test's old document may go too
+    assert (answer.status_code, f"{last['documents_purged']} documents" in answer.text) == (503, True)
+
+
+@pytest.mark.parametrize("door", ["document", "corpus", "retention"])
+def test_a_delete_that_stops_half_way_tells_what_went(client, monkeypatch, door):
+    pid = _project()
+    source, made = _bill(pid)
+    real = projects.delete_document
+
+    def delete(doc_id):
+        if doc_id == source["id"]:
+            raise RuntimeError("row locked")
+        return real(doc_id)
+
+    monkeypatch.setattr(projects, "delete_document", delete)
+    if door == "document":
+        answer = client.delete(f"/v1/projects/{pid}/documents/{source['id']}", headers=_headers("user"))
+        assert (answer.status_code, "again" in answer.text) == (500, True)
+    elif door == "corpus":
+        body = client.post("/v1/admin/corpus/delete-docs", headers=_headers("admin"), json={
+            "project_id": pid, "doc_ids": [source["id"]], "mode": "delete"}).json()
+        assert (body["deleted"], body["files_removed"], body["derived_deleted"]) == (0, 1, [made["id"]])
+    else:
+        _age(source["id"], 4000)
+        counts = project_routes._purge_expired(3000, "purge-admin")
+        assert {"document_id": source["id"], "error": "row locked"} in counts["failed"]
+    if door != "corpus":
+        entry = [e for e in audit.read_audit(project_id=pid) if e["event"] == "document.delete_failed"][-1]
+        assert (entry["error"], entry["derived_deleted"], entry["file_removed"]) == ("row locked", [made["id"]], True)
+    monkeypatch.setattr(projects, "delete_document", real)
+    assert projects.purge_document(source["id"])["deleted"] is True
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("listed", ["source", "both"])
+def test_the_cleanup_script_names_what_goes_along(client, dry_run, listed):
+    from scripts.rag_cleanup_unsupported import cleanup
+
+    pid = _project()
+    source, made = _bill(pid)
+    ids = [source["id"]] + ([made["id"]] if listed == "both" else [])
+    out = cleanup(pid, [{"doc_id": i} for i in ids], dry_run)
+    assert (out["documents_deleted"], out["derived_deleted"], out["not_in_project"]) == (1, [made["id"]], [])
+    assert (projects.get_document(made["id"]) is None) is not dry_run

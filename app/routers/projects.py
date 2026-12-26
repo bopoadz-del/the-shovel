@@ -1634,6 +1634,12 @@ async def delete_document(
         purged = store.purge_document(document_id)
     except byte_store.StoreUnavailable as exc:
         raise HTTPException(503, "Document storage is unavailable") from exc
+    except store.PurgeIncomplete as exc:
+        done = {k: v for k, v in exc.done.items() if k not in ("deleted", "index_pruned")}
+        await audit.arecord("document.delete_failed", project_id=project_id, document_id=document_id,
+                            user_id=auth["user_id"], chat_file=bool(meta.get("session_id")),
+                            error=str(exc), **done)
+        raise HTTPException(500, "The document could not be deleted completely. Delete it again to finish.") from exc
     left = {k: purged[k] for k in store.PURGE_REMARKS if k in purged}
     file_removed = purged["file_removed"]
     index_pruned = purged["index_pruned"]
@@ -1688,31 +1694,35 @@ async def governance_status(auth: dict = Depends(require_user)):
 def _purge_expired(days: int, user_id: str) -> Dict[str, Any]:
     """Purge the documents older than ``days``. Each one gets its own audit
     entry (which document, and any file that stayed), then one summary. One
-    that could not be deleted is named with the reason, and the rest still go."""
+    that could not be deleted is named with the reason, and the rest still go.
+    The summary is written, with what was done, also when the document storage
+    goes away half way."""
     counts: Dict[str, Any] = {"documents_purged": 0, "files_removed": 0, "files_not_removed": [], "failed": []}
-    for doc in store.purge_documents_older_than(days):
-        if not doc["deleted"]:
-            failure = {"document_id": doc["id"], "error": doc["error"]}
-            counts["failed"].append(failure)
-            audit.record("document.delete_failed", project_id=doc.get("project_id"),
-                         reason="governance_purge", user_id=user_id, **failure)
-            continue
-        left = {"files_not_removed": [], **{k: doc[k] for k in store.PURGE_REMARKS if k in doc}}
-        audit.record(
-            "document.deleted",
-            project_id=doc.get("project_id"),
-            document_id=doc.get("id"),
-            name=doc.get("original_name"),
-            reason="governance_purge",
-            retention_days=days,
-            file_removed=doc["file_removed"],
-            user_id=user_id,
-            **left,
-        )
-        counts["documents_purged"] += 1 + len(left.get("derived_deleted", ()))
-        counts["files_removed"] += int(doc["file_removed"])
-        counts["files_not_removed"] += left["files_not_removed"]
-    audit.record("governance.purge", user_id=user_id, **counts)
+    try:
+        for doc in store.purge_documents_older_than(days):
+            left = {"files_not_removed": [], **{k: doc[k] for k in store.PURGE_REMARKS if k in doc}}
+            if not doc["deleted"]:
+                left["error"] = doc["error"]
+                counts["failed"].append({"document_id": doc["id"], "error": doc["error"]})
+            audit.record(
+                "document.deleted" if doc["deleted"] else "document.delete_failed",
+                project_id=doc.get("project_id"),
+                document_id=doc.get("id"),
+                name=doc.get("original_name"),
+                reason="governance_purge",
+                retention_days=days,
+                file_removed=doc["file_removed"],
+                user_id=user_id,
+                **left,
+            )
+            counts["documents_purged"] += int(doc["deleted"]) + len(left.get("derived_deleted", ()))
+            counts["files_removed"] += int(doc["file_removed"])
+            counts["files_not_removed"] += left["files_not_removed"]
+    except byte_store.StoreUnavailable as exc:
+        raise HTTPException(503, "Document storage is unavailable. Deleted before it went: "
+                                 f"{counts['documents_purged']} documents.") from exc
+    finally:
+        audit.record("governance.purge", user_id=user_id, **counts)
     return counts
 
 
@@ -1727,8 +1737,4 @@ async def governance_purge(auth: dict = Depends(require_user)):
                 "reason": "DATA_RETENTION_DAYS is not set", "purged": 0}
     from app.core.offload import off_loop
 
-    try:
-        counts = await off_loop(_purge_expired, days, auth["user_id"])
-    except byte_store.StoreUnavailable as exc:
-        raise HTTPException(503, "Document storage is unavailable") from exc
-    return {"status": "purged", **counts}
+    return {"status": "purged", **await off_loop(_purge_expired, days, auth["user_id"])}

@@ -3155,6 +3155,15 @@ def documents_derived_from(doc_id: str) -> List[Dict[str, Any]]:
 PURGE_REMARKS = ("files_not_removed", "files_kept_in_use", "derived_deleted")
 
 
+class PurgeIncomplete(RuntimeError):
+    """A document's record could not be deleted. ``done`` is what had been
+    removed by then; deleting it again finishes."""
+
+    def __init__(self, reason: str, done: Dict[str, Any]):
+        super().__init__(reason)
+        self.done = done
+
+
 def purge_document(doc_id: str) -> Dict[str, Any]:
     """Remove a document completely: its stored file and the copies made from
     it, its row and chunks, its index entry, and every document the platform
@@ -3165,7 +3174,8 @@ def purge_document(doc_id: str) -> Dict[str, Any]:
     ``derived_deleted`` (the ids of the documents made out of it).
 
     Raises ``byte_store.StoreUnavailable``, with nothing changed, while the
-    document store cannot be read.
+    document store cannot be read, and ``PurgeIncomplete`` when a record could
+    not be deleted.
     """
     from app.core import project_purge
 
@@ -3176,20 +3186,23 @@ def purge_document(doc_id: str) -> Dict[str, Any]:
     made_from_it = documents_derived_from(doc_id)
     own_files = [p for p in project_purge.original_files(doc) if os.path.isfile(p)]
     report = project_purge.remove_document_files([doc, *made_from_it], project_purge.new_report())
-    for made in made_from_it:
-        delete_document(made["id"])
-        _drop_index_entry(made)
-    delete_document(doc_id)
     out: Dict[str, Any] = {
-        "deleted": True,
+        "deleted": False,
         "file_removed": bool(own_files) and not any(os.path.lexists(p) for p in own_files),
-        "index_pruned": _drop_index_entry(doc),
+        "index_pruned": False,
     }
     for key in ("files_not_removed", "files_kept_in_use"):
         if report[key]:
             out[key] = report[key]
-    if made_from_it:
-        out["derived_deleted"] = [made["id"] for made in made_from_it]
+    try:
+        for made in made_from_it:
+            delete_document(made["id"])
+            _drop_index_entry(made)
+            out.setdefault("derived_deleted", []).append(made["id"])
+        delete_document(doc_id)
+    except Exception as exc:
+        raise PurgeIncomplete(str(exc), out) from exc
+    out.update(deleted=True, index_pruned=_drop_index_entry(doc))
     return out
 
 
@@ -3208,7 +3221,8 @@ def _drop_index_entry(doc: Dict[str, Any]) -> bool:
 def purge_documents_older_than(days: int) -> Iterator[Dict[str, Any]]:
     """Purge each document older than ``days`` and yield its row together with
     what ``purge_document`` did, one at a time. One that cannot be deleted is
-    yielded with ``deleted`` false and the ``error``; the others still go."""
+    yielded with ``deleted`` false and the ``error``; the others still go. One
+    that somebody else deleted meanwhile is passed over."""
     _ensure_db()
     from datetime import timedelta
 
@@ -3225,8 +3239,9 @@ def purge_documents_older_than(days: int) -> Iterator[Dict[str, Any]]:
             raise
         except Exception as exc:  # noqa: BLE001 - named in the answer and the audit log
             logger.warning("retention purge could not delete %s", doc_id, exc_info=True)
-            purged = {"deleted": False, "file_removed": False, "error": str(exc)}
-        yield {**doc, **purged}
+            purged = {"file_removed": False, **getattr(exc, "done", {}), "deleted": False, "error": str(exc)}
+        if purged["deleted"] or "error" in purged:
+            yield {**doc, **purged}
 
 
 # ── readiness gate (Roadmap V2 · 0.2) ───────────────────────────────────────

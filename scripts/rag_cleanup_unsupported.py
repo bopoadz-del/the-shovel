@@ -31,18 +31,28 @@ def load_targets(path: str) -> List[Dict[str, Any]]:
 
 def cleanup(project_id: str, targets: List[Dict[str, Any]], dry_run: bool = False) -> Dict[str, Any]:
     """Delete the target documents of ``project_id`` the way the app deletes a
-    document: row, chunks, index entry, stored file and copies. A target that
-    is not in the project is left alone."""
-    out: Dict[str, Any] = {"documents_deleted": 0, "files_removed": 0, "files_not_removed": [], "not_in_project": []}
+    document: row, chunks, index entry, stored file and copies, and the
+    documents the platform made out of it, which ``derived_deleted`` names (in
+    a dry run too). A target that is not in the project is left alone."""
+    out: Dict[str, Any] = {"documents_deleted": 0, "files_removed": 0, "files_not_removed": [],
+                           "files_kept_in_use": 0, "derived_deleted": [], "not_in_project": []}
     for target in targets:
+        if target["doc_id"] in out["derived_deleted"]:
+            continue
         doc = projects.get_document(target["doc_id"])
         if not doc or doc.get("project_id") != project_id:
             out["not_in_project"].append(target["doc_id"])
             continue
-        purged = {"file_removed": False} if dry_run else projects.purge_document(doc["id"])
+        if dry_run:
+            made = [d["id"] for d in projects.documents_derived_from(doc["id"])]
+            purged = {"file_removed": False, "derived_deleted": made}
+        else:
+            purged = projects.purge_document(doc["id"])
         out["documents_deleted"] += 1
         out["files_removed"] += int(purged["file_removed"])
-        out["files_not_removed"] += purged.get("files_not_removed", [])
+        out["files_kept_in_use"] += purged.get("files_kept_in_use", 0)
+        for key in ("files_not_removed", "derived_deleted"):
+            out[key] += purged.get(key, [])
     return out
 
 

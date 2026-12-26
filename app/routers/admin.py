@@ -2087,6 +2087,10 @@ def admin_corpus_delete_docs(
             files_not_removed += out.get("files_not_removed", [])
             derived_deleted += out.get("derived_deleted", [])
         except Exception as exc:  # noqa: BLE001
+            done = getattr(exc, "done", {})
+            files_removed += int(done.get("file_removed", False))
+            files_not_removed += done.get("files_not_removed", [])
+            derived_deleted += done.get("derived_deleted", [])
             failed.append({"id": d["id"], "error": str(exc)})
     return {
         "mode": "delete",

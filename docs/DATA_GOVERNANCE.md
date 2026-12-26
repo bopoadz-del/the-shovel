@@ -78,7 +78,9 @@ encryption (Fernet — AES-128-CBC with an HMAC-SHA256 authentication tag).
   the platform made out of it (the workbook derived from a bill). A file that
   could not be removed is named in `files_not_removed`; one that another
   document uses stays and is counted in `files_kept_in_use`.
-- An exported file is rendered for one download and removed once it was sent.
+- An export is rendered into a temporary file, which is removed once it was
+  sent. An export of a chat, and a cost workbook an admin exports with indexing
+  on, is also kept as a document of the chat or the project, and goes with it.
 - A permanent delete is refused (503) while the document storage cannot be
   read, so no record is dropped for a file that was not seen.
 - Not removed by any of these: the audit log (it names documents and is the
