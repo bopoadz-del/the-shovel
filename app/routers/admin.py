@@ -750,15 +750,27 @@ def admin_supersede_document(
 
 @router.get("/v1/admin/projects/archived")
 def admin_list_archived_projects(auth: dict = Depends(require_api_key)):
-    """List soft-archived (hidden) projects — so an admin can see what junk is
-    eligible for a permanent purge. Read-only."""
+    """List soft-archived (hidden) projects — so an admin can see what is
+    eligible for a permanent purge: each with how many documents would go, and
+    whether the purge refuses it (``protected``). Read-only."""
     _require_admin(auth)
+    from sqlalchemy import func
+
+    from app.core import projects as _projects
     from app.core.db import SessionLocal
-    from app.core.models import Project
+    from app.core.models import Document, Project
     out = []
     with SessionLocal() as s:
-        for p in s.query(Project).filter(Project.status == "archived").all():
-            out.append({"id": p.id, "name": p.name, "status": p.status})
+        rows = (
+            s.query(Project, func.count(Document.id))
+            .outerjoin(Document, Document.project_id == Project.id)
+            .filter(Project.status == "archived")
+            .group_by(Project.id)
+            .order_by(Project.name, Project.id)
+        )
+        for p, documents in rows.all():
+            out.append({"id": p.id, "name": p.name, "status": p.status, "documents": documents,
+                        "protected": _projects.is_purge_protected(p.id)})
     return {"archived": out, "count": len(out)}
 
 

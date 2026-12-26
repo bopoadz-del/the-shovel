@@ -842,6 +842,34 @@ def test_who_may_purge_and_what(client, state, code):
         assert projects.get_project(pid) is None
 
 
+@pytest.mark.parametrize("documents", [0, 2])
+def test_the_archived_list_says_how_much_a_purge_would_take(client, documents):
+    pid, active = _project(), _project()
+    for i in range(documents):
+        _document(pid, f"s{i}.txt", "words")
+    projects.archive_project(pid)
+    listed = admin_routes.admin_list_archived_projects({"user_id": "purge-admin", "role": "admin"})
+    rows = {row["id"]: row for row in listed["archived"]}
+    assert listed["count"] == len(rows) and active not in rows
+    assert (rows[pid]["documents"], rows[pid]["protected"], rows[pid]["status"]) == (documents, False, "archived")
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_no_configured_knowledge_layer_can_be_purged(client, monkeypatch, position):
+    pid, other = _project(), _project()
+    projects.archive_project(pid)
+    projects.archive_project(other)
+    layers = ["some-layer"]
+    layers.insert(position, pid)
+    monkeypatch.setenv("RAG_GENERAL_KNOWLEDGE_PROJECTS", " , ".join(layers))
+    listed = admin_routes.admin_list_archived_projects({"user_id": "purge-admin", "role": "admin"})
+    shown = {row["id"]: row["protected"] for row in listed["archived"]}
+    assert (shown[pid], shown[other]) == (True, False)
+    assert (projects.is_purge_protected(pid), projects.is_purge_protected(other)) == (True, False)
+    assert projects.purge_archived_project(pid) == "protected"
+    assert projects.purge_archived_project(other) == "purged"
+
+
 @pytest.mark.parametrize("mode, ids, code", [
     ("delete", "own", None), ("export", "own", None), ("remove", "own", 400), ("delete", "none", 400),
     ("delete", "many", 400), ("delete", "own", 403)])

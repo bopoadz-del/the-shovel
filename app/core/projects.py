@@ -1262,6 +1262,13 @@ _PURGE_PROTECTED_IDS = {
 }
 
 
+def is_purge_protected(project_id: str) -> bool:
+    """True for a project no purge may remove: the ids above and every
+    configured general-knowledge layer, not only the first."""
+    layers = {p.strip() for p in general_knowledge_env().split(",") if p.strip()}
+    return project_id in _PURGE_PROTECTED_IDS or project_id in layers
+
+
 def _every_document(project_id: str) -> List[Dict[str, Any]]:
     """Every document row of the project: every chat's files, and the hidden,
     excluded and tombstoned ones a listing leaves out."""
@@ -1284,7 +1291,7 @@ def purge_archived_project(project_id: str, report: Optional[Dict[str, Any]] = N
     """
     from app.core import agent_memory, doc_index, project_purge
 
-    if project_id in _PURGE_PROTECTED_IDS:
+    if is_purge_protected(project_id):
         return "protected"
     _ensure_db()
     with SessionLocal() as session:
