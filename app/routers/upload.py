@@ -142,7 +142,8 @@ async def upload_v1(
                 from app.core import projects as projects_store
                 from app.core import doc_index
                 proj = projects_store.get_project(project_id, user_id=auth.get("user_id"))
-                if proj is not None:
+                if proj is not None and projects_store.may_change_documents(
+                        project_id, auth.get("user_id"), auth.get("role")):
                     # Persist the file as a project document. Reuses the same
                     # storage path the upload already wrote to, so no copy.
                     doc = projects_store.add_document(
