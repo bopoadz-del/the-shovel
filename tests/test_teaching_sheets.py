@@ -128,7 +128,7 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # 68 -> 70 and 61 -> 62.)
 _SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 47,
                          "sheet:time_and_supply": 71,
-                         "sheet:measurement": 36, "sheet:design": 55, "sheet:site_quality_and_safety": 64}
+                         "sheet:measurement": 36, "sheet:design": 55, "sheet:site_quality_and_safety": 65}
 _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 33,
                             "sheet:time_and_supply": 62,
                             "sheet:measurement": 36, "sheet:design": 54, "sheet:site_quality_and_safety": 56}

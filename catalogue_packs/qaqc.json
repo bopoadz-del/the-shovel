@@ -750,6 +750,13 @@
       "stage": 100,
       "approved": true,
       "purpose": "Produces a work inspection request form for a stated activity and location, run through run_workflow. For when the user asks to raise an inspection request for completed work to be inspected. Needs the activity, location and scope in the message. Inputs (run_workflow params): Activity (activity), Location (location), WIR number (wir_number)."
+    },
+    {
+      "id": "workflow:qa_qc_inspection",
+      "fingerprint": "sha256:34fc545d1c5e0a38",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces a quality inspection of one site photo, listing the defects seen on it, run through run_workflow. For when the user asks to check a site photo for defects in concrete, masonry, steel or finishes. Needs one site photo file. Inputs (run_workflow params): Photo file (file_path), What is inspected: concrete, masonry, steel, finish or general (type)."
     }
   ],
   "craft": [
