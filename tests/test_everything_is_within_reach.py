@@ -15,16 +15,9 @@ from app.agents.driver import catalogue, reach, routes
 from app.core.universal_base import UniversalContainer
 from tests.conftest import requires_construction_kit
 
-#: Still to decide in steps 2 to 4 of the 27 Dec order (production profile).
-#: The mark is removed in the last step.
-STILL_TO_DECIDE = {"actions": 1, "blocks": 1}
-
 
 @requires_construction_kit
-@pytest.mark.parametrize("kind", [
-    pytest.param(kind, marks=pytest.mark.xfail(
-        strict=True, reason=f"{count} {kind} held, not offered and not yet decided (steps 2 to 4)"))
-    for kind, count in STILL_TO_DECIDE.items()])
+@pytest.mark.parametrize("kind", ["actions", "blocks"])
 def test_everything_held_is_offered_or_named(kind):
     assert reach.out_of_reach()[kind] == []
 

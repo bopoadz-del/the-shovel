@@ -13,6 +13,18 @@ export function withSessionId(form, sessionId) {
   return form
 }
 
+/** Add the open chat (project and session) to a photo's form. The server keeps
+ *  the photo as a file of that chat; with either missing it keeps nothing. */
+export function withPhotoChat(form, projectId, sessionId) {
+  const pid = String(projectId ?? '').trim()
+  const sid = String(sessionId ?? '').trim()
+  if (pid && sid) {
+    form.append('project_id', pid)
+    form.append('session_id', sid)
+  }
+  return form
+}
+
 /** The session an upload is filed under. The workspace always has a chat
  *  open, so the target is chosen by the control the user used, not by
  *  whether a session exists: ``'project'`` files the upload as a project
