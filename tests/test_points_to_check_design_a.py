@@ -186,9 +186,12 @@ def test_the_model_is_told_what_a_closed_input_takes(name, key, values):
     spec = formula_registry.get(name)
     declared = formula_registry.parameters(spec)[key]
     assert [v for v, _ in declared.choices] == values and key in _call_inputs(name)
-    line = next(row for row in tools.calculator_schema("design")["function"]["description"].splitlines() if row.startswith(f"- {name}:"))
-    assert all(f"{value}: {meaning}" in line for value, meaning in declared.choices)
-    assert tools._input_line(key, declared) in line
+    assert name in tools.calculator_schema("design")["function"]["parameters"]["properties"]["calculation"]["enum"]
+    told = next(i for i in catalogue.lookup([f"{catalogue.FORMULA}:{name}"])["entries"][0]["inputs"] if i["name"] == key)
+    assert [(c["value"], c["means"]) for c in told["choices"]] == list(declared.choices)
+    assert told["required"] is declared.required
+    assert (told.get(catalogue.WHEN_NOT_GIVEN) == declared.default) if not declared.required else (catalogue.WHEN_NOT_GIVEN not in told)
+    assert all(f"{value}: {meaning}" in tools._input_line(key, declared) for value, meaning in declared.choices)
     assert ("optional, " + str(declared.default) + " when not given" in tools._input_line(key, declared)) is (not declared.required)
     assert [row["value"] for row in catalogue._input(key, declared)["choices"]] == values
     assert "choices" not in catalogue._input("span_m", formula_registry.Param("m", 0, 5))
