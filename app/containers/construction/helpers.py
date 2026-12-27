@@ -73,18 +73,25 @@ def _parse_money_str(value: Any) -> Optional[float]:
 class InputOfAnotherKind(ValueError):
     """A caller gave a workflow input in another kind than the workflow reads
     it in (a list where one number is read, text where a table is read). It
-    carries the input's name, so the refusal says which input to give again;
-    the container's ``route`` turns it into the workflow's own refusal."""
+    carries the input's name (``name``) and what is read (``needed``), so the
+    refusal says which input to give again; the container's ``route`` turns
+    it into the workflow's own refusal. Made by ``another_kind``."""
 
-    def __init__(self, name: str, needed: str, got: Any):
-        self.name = name
-        self.needed = needed
-        given = ("a list" if isinstance(got, (list, tuple, set))
-                 else "a table" if isinstance(got, dict)
-                 else "yes or no" if isinstance(got, bool)
-                 else f"the number {got}" if isinstance(got, (int, float))
-                 else f"the text {str(got)[:60]!r}")
-        super().__init__(f"{name}: {needed} is needed, and {given} was given")
+    name: str = ""
+    needed: str = ""
+
+
+def another_kind(name: str, needed: str, got: Any) -> InputOfAnotherKind:
+    """The refusal for the input ``name``, read as ``needed``, given ``got``:
+    its words name the input, what is needed and what was given."""
+    given = ("a list" if isinstance(got, (list, tuple, set))
+             else "a table" if isinstance(got, dict)
+             else "yes or no" if isinstance(got, bool)
+             else f"the number {got}" if isinstance(got, (int, float))
+             else f"the text {str(got)[:60]!r}")
+    refusal = InputOfAnotherKind(f"{name}: {needed} is needed, and {given} was given")
+    refusal.name, refusal.needed = name, needed
+    return refusal
 
 
 _ONE_FIGURE = re.compile(r"-?\d[\d.,]*")
@@ -100,7 +107,7 @@ def as_number(value: Any, name: str) -> Optional[float]:
     if value is None or value == "":
         return None
     if isinstance(value, bool):
-        raise InputOfAnotherKind(name, "one number", value)
+        raise another_kind(name, "one number", value)
     if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, str):
@@ -113,7 +120,7 @@ def as_number(value: Any, name: str) -> Optional[float]:
                 parsed = _parse_money_str(figures[0])
                 if parsed is not None:
                     return parsed
-    raise InputOfAnotherKind(name, "one number", value)
+    raise another_kind(name, "one number", value)
 
 
 def as_table(value: Any, name: str) -> dict:
@@ -124,7 +131,7 @@ def as_table(value: Any, name: str) -> dict:
         return {}
     if isinstance(value, dict):
         return value
-    raise InputOfAnotherKind(name, "a table of names and values", value)
+    raise another_kind(name, "a table of names and values", value)
 
 
 def as_text(value: Any, name: str) -> str:
@@ -134,7 +141,7 @@ def as_text(value: Any, name: str) -> str:
     if value is None:
         return ""
     if isinstance(value, bool) or isinstance(value, (list, tuple, set, dict)):
-        raise InputOfAnotherKind(name, "one piece of text", value)
+        raise another_kind(name, "one piece of text", value)
     return str(value)
 
 
@@ -148,7 +155,7 @@ def as_paths(value: Any, name: str) -> list:
         return [value]
     if isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value):
         return list(value)
-    raise InputOfAnotherKind(name, "a file path, or a list of file paths", value)
+    raise another_kind(name, "a file path, or a list of file paths", value)
 
 
 def as_rows(value: Any, text_key: str = "description") -> list:

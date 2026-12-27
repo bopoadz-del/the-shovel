@@ -15,7 +15,7 @@ import pytest
 from app.containers.construction import ConstructionContainer
 from app.containers.construction import helpers
 from app.containers.construction.helpers import (
-    InputOfAnotherKind, as_number, as_paths, as_table, as_text,
+    InputOfAnotherKind, another_kind, as_number, as_paths, as_table, as_text,
 )
 from tests import _net_guard
 from tests.conftest import requires_construction_kit
@@ -79,7 +79,10 @@ def test_another_kind_is_refused_and_says_what_is_needed(reader, bad, needed):
 
 @pytest.mark.parametrize("got, said", [(3, "the number 3"), (2.5, "the number 2.5"), ("x" * 80, "the text '" + "x" * 60 + "'")])
 def test_the_refusal_says_what_was_given(got, said):
-    assert str(InputOfAnotherKind("an_input", "a table of names and values", got)).endswith(f"and {said} was given")
+    refusal = another_kind("an_input", "a table of names and values", got)
+    assert isinstance(refusal, InputOfAnotherKind) and isinstance(refusal, ValueError)
+    assert (refusal.name, refusal.needed) == ("an_input", "a table of names and values")
+    assert str(refusal) == f"an_input: a table of names and values is needed, and {said} was given"
 
 
 # -- the two calls shown on the real model ---------------------------------------------
@@ -183,4 +186,4 @@ async def test_no_declared_input_of_another_kind_brings_a_raw_error(action):
 async def test_the_refusal_comes_from_the_one_place_and_names_the_input(action, key, bad, needed):
     out = await ConstructionContainer().route(action, {"message": ""}, {key: bad})
     assert out == {"status": "error", "action": action, "input": key,
-                   "error": str(helpers.InputOfAnotherKind(key, needed, bad))}
+                   "error": str(helpers.another_kind(key, needed, bad))}
