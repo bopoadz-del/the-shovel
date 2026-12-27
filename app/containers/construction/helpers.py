@@ -70,6 +70,87 @@ def _parse_money_str(value: Any) -> Optional[float]:
         return None
 
 
+class InputOfAnotherKind(ValueError):
+    """A caller gave a workflow input in another kind than the workflow reads
+    it in (a list where one number is read, text where a table is read). It
+    carries the input's name, so the refusal says which input to give again;
+    the container's ``route`` turns it into the workflow's own refusal."""
+
+    def __init__(self, name: str, needed: str, got: Any):
+        self.name = name
+        self.needed = needed
+        given = ("a list" if isinstance(got, (list, tuple, set))
+                 else "a table" if isinstance(got, dict)
+                 else "yes or no" if isinstance(got, bool)
+                 else f"the number {got}" if isinstance(got, (int, float))
+                 else f"the text {str(got)[:60]!r}")
+        super().__init__(f"{name}: {needed} is needed, and {given} was given")
+
+
+_ONE_FIGURE = re.compile(r"-?\d[\d.,]*")
+
+
+def as_number(value: Any, name: str) -> Optional[float]:
+    """A caller's figure for the input ``name``, read the same way by every
+    workflow. ``None`` when it was not given, so an ``a or b or 0`` chain goes
+    on as before. A number as it is. Text that is a number as it is; text
+    holding one figure with a currency word, thousands separators or a percent
+    sign round it, as that figure. Anything else (a list, a table, yes or no,
+    words, text holding two figures) raises ``InputOfAnotherKind``."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise InputOfAnotherKind(name, "one number", value)
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            return float(text)
+        except ValueError:
+            figures = _ONE_FIGURE.findall(text)
+            if len(figures) == 1:
+                parsed = _parse_money_str(figures[0])
+                if parsed is not None:
+                    return parsed
+    raise InputOfAnotherKind(name, "one number", value)
+
+
+def as_table(value: Any, name: str) -> dict:
+    """A caller's table of names and values for the input ``name``: the table
+    itself, an empty one when it was not given, and ``InputOfAnotherKind`` for
+    a list, a number or text."""
+    if value is None or value == "":
+        return {}
+    if isinstance(value, dict):
+        return value
+    raise InputOfAnotherKind(name, "a table of names and values", value)
+
+
+def as_text(value: Any, name: str) -> str:
+    """A caller's words for the input ``name``: the text itself, a number as
+    its own text, empty when it was not given, and ``InputOfAnotherKind`` for
+    a list or a table."""
+    if value is None:
+        return ""
+    if isinstance(value, bool) or isinstance(value, (list, tuple, set, dict)):
+        raise InputOfAnotherKind(name, "one piece of text", value)
+    return str(value)
+
+
+def as_paths(value: Any, name: str) -> list:
+    """A caller's file or files for the input ``name``, as a list of path
+    texts: one path alone becomes a list of one, nothing given an empty list,
+    and a list holding anything but text raises ``InputOfAnotherKind``."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value):
+        return list(value)
+    raise InputOfAnotherKind(name, "a file path, or a list of file paths", value)
+
+
 def as_rows(value: Any, text_key: str = "description") -> list:
     """A declared list input as a list of dict rows, so a handler can ``.get``
     each item without crashing on a plain string.
