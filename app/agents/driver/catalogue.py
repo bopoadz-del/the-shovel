@@ -713,14 +713,14 @@ def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
     """A copy of what ``build`` (``kernel_entries`` or ``sheet_entries``)
     gives, built once per state: the catalogue's state (``_state_key``,
     which holds the packs' and the sheet layout's file identities) and the
-    pack and layout loaders in use, so a pack or layout added, removed or
-    rewritten, or a swapped loader, is built again. Kept in ``_CACHE``, so
+    pack and layout loaders and the builder in use, so a pack or layout added,
+    removed or rewritten, or a swapped loader or builder, is built again. Kept in ``_CACHE``, so
     whatever drops the catalogue's stored entries drops these too. Each
     caller gets its own copy."""
     from app.agents.driver import kernel_packs, sheets
 
     _built()  # drops what an older state stored
-    key = ("lookup", which, kernel_packs.load, sheets.load, _state_key())
+    key = ("lookup", which, build, kernel_packs.load, sheets.load, _state_key())
     if key not in _CACHE:
         built = build()
         for old in [k for k in _CACHE if isinstance(k, tuple) and k[:2] == ("lookup", which)]:
@@ -765,7 +765,10 @@ def with_practice(entry: Dict[str, Any]) -> Dict[str, Any]:
     if kind != "workflow" or not name:
         return entry
     named = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
-    practice = [{"id": item["id"], "text": item["text"]} for item in taught_item_entries()
+    # The taught items as lookup itself holds them: built once per state of the
+    # packs and the layout (``_stored_entries``), never again for every entry.
+    practice = [{"id": item["id"], "text": item["text"]}
+                for item in _stored_entries("taught", taught_item_entries)
                 if named.search(item["text"])]
     return dict(entry, practice=practice) if practice else entry
 

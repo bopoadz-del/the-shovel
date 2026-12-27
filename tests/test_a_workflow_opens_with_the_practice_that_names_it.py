@@ -9,8 +9,18 @@ from app.agents.driver import catalogue
 WORKFLOWS = sorted(e["id"] for e in catalogue.entries() if e["id"].startswith("workflow:"))
 
 
+_TAUGHT: list = []
+
+
+def _taught():
+    """The approved chains and notes, read once: building them runs every chain's example."""
+    if not _TAUGHT:
+        _TAUGHT.extend(catalogue.taught_item_entries())
+    return _TAUGHT
+
+
 def _naming(name):
-    return [e for e in catalogue.taught_item_entries() if re.search(rf"\b{name}\b", e["text"])]
+    return [e for e in _taught() if re.search(rf"\b{name}\b", e["text"])]
 
 
 @pytest.mark.parametrize("entry_id", WORKFLOWS)
@@ -24,7 +34,7 @@ def test_some_workflows_have_practice_and_the_check_above_is_not_empty():
     """Whatever kits are loaded: where approved text names a workflow, at least one opens with it."""
     names = [w.partition(":")[2] for w in WORKFLOWS]
     named = [n for n in names if _naming(n)]
-    assert named or not any(n in e["text"] for n in names for e in catalogue.taught_item_entries())
+    assert named or not any(n in e["text"] for n in names for e in _taught())
     for name in named:
         assert catalogue.lookup([f"workflow:{name}"])["entries"][0]["practice"]
 
