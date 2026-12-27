@@ -69,3 +69,30 @@ def test_the_models_catalogue_holds_it_and_the_chat_routes_dispatch_does_not(con
 def test_the_models_count_of_reachable_workflows_holds_the_four(container, for_model, count):
     assert len(pr.container_action_names(for_model=for_model)) == count
     assert pr.workflows_reachable() == len(pr.WORKFLOW_REGISTRY) + 5
+
+
+class _TwoNames:
+    """A container that lists one method under a second name."""
+
+    def __init__(self, own: str, second: str):
+        self.own, self.second = own, second
+
+    async def estimate_costs(self, input_data, params):
+        return {}
+
+    async def spec_analyze(self, input_data, params):
+        return {}
+
+    def get_actions(self):
+        return {name: getattr(self, self.own) for name in (self.own, self.second)}
+
+
+@pytest.mark.parametrize("own, second", [("estimate_costs", "progress_tracker"),
+                                         ("spec_analyze", "process_contract")])
+def test_two_names_for_one_method_are_one_workflow(monkeypatch, own, second):
+    from app.agents.driver import routes
+
+    monkeypatch.setattr("app.dependencies.get_block_instance", lambda name: _TwoNames(own, second))
+    assert {own, second} <= pr.container_action_names(for_model=True)
+    names = routes.catalogue()
+    assert own in names and second not in names
