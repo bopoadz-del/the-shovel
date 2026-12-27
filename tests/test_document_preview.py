@@ -18,6 +18,11 @@ from app.main import app
 from tests._dev_key import DEV_KEY
 from tests._fixture_values import PW_10
 
+
+#: These tests are of the fetch from a document's source: the owner's switch
+#: for it is on in them (it is off unless set).
+pytestmark = pytest.mark.usefixtures("source_reads_on")
+
 H = {"Authorization": "Bearer " + DEV_KEY}
 
 

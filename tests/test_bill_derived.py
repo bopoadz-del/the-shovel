@@ -113,7 +113,7 @@ class _Docs:
             lambda i, m: self.meta_updates.append((i, m)),
         )
         if not real_bytes:
-            monkeypatch.setattr(projects, "source_document_path", lambda d: d.get("file_path"))
+            monkeypatch.setattr(projects, "materialize_document_path", lambda d: d.get("file_path"))
         monkeypatch.setattr(byte_store, "allocate_path", lambda name: str(tmp_path / name))
         def write(path, data):
             with open(path, "wb") as fh:
@@ -420,7 +420,7 @@ def test_middleware_reraises_and_still_clears_the_marker(exc):
 
 
 @pytest.mark.parametrize("where", ["local", "drive"])
-def test_bytes_come_from_local_file_or_drive_pointer(tmp_path, monkeypatch, where):
+def test_bytes_come_from_local_file_or_drive_pointer(tmp_path, monkeypatch, where, source_reads_on):
     payload = b"%PDF-1.4 drawn " + where.encode()
     src = {"id": "src1", "original_name": "scan.pdf", "size": len(payload), "metadata": {}}
     if where == "local":

@@ -181,7 +181,7 @@ def test_memory_admission_counts_one_plaintext_copy(tmp_path, monkeypatch):
     assert demands == [(13, 13)]
 
 
-def test_cited_source_opens_from_the_rows_drive_file_id(tmp_path, monkeypatch):
+def test_cited_source_opens_from_the_rows_drive_file_id(tmp_path, monkeypatch, source_reads_on):
     """A row whose local path is gone resolves to Drive via its drive_file_id."""
     from app.core import projects
 

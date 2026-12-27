@@ -4959,8 +4959,8 @@ def _resolve_file_path(project_id: str, raw: Any) -> Any:
 
     Otherwise looks up the project's documents (via ``projects.list_document_names``)
     and returns a readable local path for the matched document, produced by
-    ``projects.materialize_document_path`` (this disk only: the stored file,
-    the kept copy, the same file uploaded; the source is never asked). A match whose
+    ``projects.materialize_document_path`` (local bytes, preview cache or a
+    Drive download -- Drive-ingested rows keep no local copy). A match whose
     bytes cannot be produced is skipped, so ``raw`` comes back unchanged and
     the block reports its own "File not found".
 

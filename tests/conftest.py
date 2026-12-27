@@ -457,3 +457,13 @@ def pytest_make_parametrize_id(config, val, argname):
         _CREDENTIAL_ROLES.setdefault(DEV_KEY, "DEV_KEY")
     return _CREDENTIAL_ROLES.get(val)
 
+
+@pytest.fixture
+def source_reads_on(monkeypatch):
+    """Reading a document's file from its source switched on, as the owner's
+    switch does (``projects.SOURCE_READS``). It is off unless set, so a test
+    of that fetch asks for this."""
+    from app.core import projects
+
+    monkeypatch.setenv(projects.SOURCE_READS.switch, "true")
+

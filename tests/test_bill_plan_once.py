@@ -1065,7 +1065,7 @@ def test_production_model_read_renders_asks_saves_and_keeps_the_tolerance(
     from app.core import llm_client, projects
 
     monkeypatch.setattr(projects, "get_document", lambda d: {"id": d})
-    monkeypatch.setattr(projects, "source_document_path", lambda doc: "/bytes/" + doc["id"])
+    monkeypatch.setattr(projects, "materialize_document_path", lambda doc: "/bytes/" + doc["id"])
     rendered: list[tuple[str, int]] = []
 
     def render(path, index):
@@ -1259,7 +1259,7 @@ def test_production_model_read_says_so_when_the_documents_bytes_are_not_found(tm
     from app.core import llm_client, projects
 
     monkeypatch.setattr(projects, "get_document", lambda d: document)
-    monkeypatch.setattr(projects, "source_document_path", lambda doc: path)
+    monkeypatch.setattr(projects, "materialize_document_path", lambda doc: path)
     asked: list[int] = []
 
     async def complete(messages, **kw):

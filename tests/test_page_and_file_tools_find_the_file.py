@@ -322,7 +322,8 @@ def test_every_readers_finder_gives_the_same_file_uploaded_and_does_not_ask_the_
 
 
 @pytest.mark.parametrize("document", [PLANKS, JOISTS])
-def test_every_readers_finder_asks_the_source_only_when_this_disk_does_not_hold_the_file(project, document):
+def test_with_the_switch_on_the_finder_asks_the_source_only_when_this_disk_does_not_hold_the_file(
+        project, source_reads_on, document):
     _project_id, ingested, uploaded, asked = project
     name, pages = document
     doc = ingested(name, _pdf(pages))
@@ -330,8 +331,38 @@ def test_every_readers_finder_asks_the_source_only_when_this_disk_does_not_hold_
 
     path, reason = store.materialize_document_file(doc)
 
-    assert path is None and reason != "ok"
+    assert path is None and reason not in ("ok", store.SOURCE_READS_OFF)
     assert asked  # the source, last
+
+
+# --- the owner's switch: off unless set, and nothing is asked of the source ------
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_with_the_switch_off_no_reader_asks_the_source_and_the_reason_says_so(project, document):
+    _project_id, ingested, _uploaded, asked = project
+    name, pages = document
+    doc = ingested(name, _pdf(pages))
+
+    assert store.source_reads_on() is False
+    assert store.materialize_document_file(doc) == (None, store.SOURCE_READS_OFF)
+    assert asked == []
+
+
+@pytest.mark.parametrize("value,on", [("true", True), ("1", True), ("false", False), ("", False)])
+def test_the_switch_is_the_owners_setting(monkeypatch, value, on):
+    monkeypatch.setenv(store.SOURCE_READS.switch, value)
+    assert store.source_reads_on() is on
+
+
+@pytest.mark.parametrize("name", ["empty.pdf", "empty.xlsx"])
+def test_a_stored_file_that_is_empty_is_still_said_to_be_empty(project, tmp_path, name):
+    project_id, _ingested, _uploaded, asked = project
+    path = tmp_path / name
+    path.write_bytes(b"")
+    doc = store.add_document(project_id=project_id, original_name=name, stored_as=name, file_path=str(path))
+
+    assert store.materialize_document_file(doc) == (None, "empty")
+    assert asked == []
 
 
 # --- nothing is read from the source when a question is answered -----------------

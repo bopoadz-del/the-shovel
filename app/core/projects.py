@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from sqlalchemy import String, and_, cast, delete, func, or_, select, text as sqla_text
 from sqlalchemy.exc import IntegrityError
 
-from app.core import byte_store
+from app.core import byte_store, features
 from app.core.db import SessionLocal, engine, get_database_url
 from app.core.ingest_status import (
     EXTRACT_FAILED,
@@ -1746,6 +1746,21 @@ def documents_of_stored_file(path: str) -> List[Dict[str, Any]]:
     ]
 
 
+#: Reading a document's file from its source (Google Drive) when this disk
+#: does not hold it: one switch for every reader, off unless the owner sets
+#: it, and never on on premise (``features.on``). Off, the platform reads its
+#: own disk and its index only.
+SOURCE_READS = features.register(features.Feature(
+    "source_reads", "SOURCE_READS_ENABLED", outside=True))
+#: Why a file was not produced while the switch is off.
+SOURCE_READS_OFF = "the file is not on this platform's disk, and reading from its source is switched off"
+
+
+def source_reads_on() -> bool:
+    """True while a document's file may be fetched from its source."""
+    return features.on(SOURCE_READS.name)
+
+
 #: (path, modified, bytes on disk) -> sha256 of the file's plaintext, so a
 #: stored file is read for its fingerprint once.
 _PLAINTEXT_SHA: Dict[Tuple[str, int, int], str] = {}
@@ -1829,6 +1844,7 @@ def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
     2. On-demand preview cache from a prior hydrate
     3. The same file stored under another document of the project, matched
        by this row's fingerprint (``same_file_stored_here``)
+    and, only while reading from the source is switched on (:data:`SOURCE_READS`):
     4. Drive ``drive_file_id`` / ``driveFileId`` on the ledger row
     5. Public Drive uc/download when the id is anyone-with-link and SA media fails
 
@@ -1851,6 +1867,13 @@ def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
     if uploaded:
         return uploaded, "ok"
 
+    # Reading a document from its source is the owner's switch, off unless
+    # set: while it is off nothing is asked of Google Drive, by any reader.
+    if not source_reads_on():
+        if fp and os.path.exists(fp):
+            return None, "empty"
+        return None, SOURCE_READS_OFF
+
     raw, source, fetch_error = _fetch_remote_document_bytes(doc)
     if raw is None:
         if _local_plaintext_size(fp) == 0 and fp and os.path.exists(fp):
@@ -1871,42 +1894,17 @@ def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
 
 
 def materialize_document_path(doc: Dict[str, Any]) -> Optional[str]:
-    """A readable local path for a project document a tool reads when a
-    question is answered (the agent's file resolver, boq_processor, the bill
-    rows, the table rows).
+    """A readable local path for a project document a resolver matched by name.
 
-    The file is looked for on this disk only (:func:`local_document_path`):
-    the row's stored file, the copy kept from an earlier fetch, then the same
-    file uploaded under another document of the project. The document's
-    source is never asked: nothing is read from Google Drive when a question
-    is answered (owner, 27 Dec). A job an admin starts asks the source by
-    name, through :func:`source_document_path`.
+    File-reading tools (the agent's file resolver, boq_processor, the bill
+    rows, the table rows) go through :func:`materialize_document_file`: this
+    disk first (the stored file, the kept copy, the same file uploaded), and
+    the document's source only while reading from it is switched on
+    (:data:`SOURCE_READS`; off unless the owner turns it on).
 
-    ``doc`` may be a narrow name-listing row; the full row is then read by
-    id. ``None`` when this disk does not hold the file -- the caller keeps
-    its existing not-found.
-    """
-    if not isinstance(doc, dict):
-        return None
-    try:
-        path = local_document_path(doc)
-    except Exception:  # noqa: BLE001 -- a file that cannot be found is a not-found, never a crash
-        logger.warning("could not find the file of document %s", doc.get("id"), exc_info=True)
-        return None
-    if not path:
-        logger.info("document %s has no file on this disk", doc.get("id"))
-    return path or None
-
-
-def source_document_path(doc: Dict[str, Any]) -> Optional[str]:
-    """A readable local path for a document, fetched from its source when
-    this disk does not hold it (:func:`materialize_document_file`). For a job
-    an admin starts only (the bill plan and derivation in the ingest task):
-    never for a tool that answers a question, which reads this disk alone
-    (:func:`materialize_document_path`).
-
-    ``doc`` may be a narrow row; the full row is then read by id, so the
-    source pointer is visible. ``None`` when the bytes cannot be produced.
+    ``doc`` may be a narrow name-listing row; when it carries no metadata the
+    full row is read by id, so the source pointer is visible. ``None`` when
+    the bytes cannot be produced -- the caller keeps its existing not-found.
     """
     if not isinstance(doc, dict):
         return None
@@ -1915,8 +1913,8 @@ def source_document_path(doc: Dict[str, Any]) -> Optional[str]:
         full = get_document(str(doc["id"])) or doc
     try:
         path, reason = materialize_document_file(full)
-    except Exception:  # noqa: BLE001 -- a failed fetch is a not-found, never a crash
-        logger.warning("could not fetch document %s from its source", doc.get("id"), exc_info=True)
+    except Exception:  # noqa: BLE001 — a failed hydrate is a not-found, never a crash
+        logger.warning("could not materialise document %s", doc.get("id"), exc_info=True)
         return None
     if not path:
         logger.info("document %s has no readable bytes: %s", doc.get("id"), reason)
