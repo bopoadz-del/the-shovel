@@ -77,7 +77,10 @@
           "a_unit": "m3",
           "b_unit": "-"
         },
-        "method": "40 m3 * 1.05 - = 42 m3"
+        "method": "40 m3 * 1.05 - = 42 m3",
+        "says": {
+          "standard": "arithmetic"
+        }
       },
       {
         "id": "s2",
@@ -97,7 +100,10 @@
           "a_unit": "m3",
           "b_unit": "m3"
         },
-        "method": "42 m3 + 2.5 m3 = 44.5 m3"
+        "method": "42 m3 + 2.5 m3 = 44.5 m3",
+        "says": {
+          "standard": "arithmetic"
+        }
       }
     ],
     "missing": [],

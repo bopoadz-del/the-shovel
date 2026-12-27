@@ -144,7 +144,7 @@
     "call": "2.1",
     "round": 2,
     "needs": false,
-    "found": "Volume is 48.6 m³"
+    "found": "Volume is 48.6 m³; Quantity is 1; Net volume is 48.6 m³ and 1 more"
    },
    {
     "type": "tool_call",
@@ -281,6 +281,32 @@
         "width_m": 9.0,
         "thickness_m": 0.3
        },
+       "also": [
+        {
+         "name": "quantity",
+         "value": 1.0,
+         "unit": "-",
+         "unit_shown": ""
+        },
+        {
+         "name": "net_volume_m3",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        },
+        {
+         "name": "value",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        }
+       ],
+       "says": {
+        "shape": "rectangular",
+        "waste_not_given": "waste_percent not given: give it (5 for 5 percent) for the volume with waste",
+        "standard": "geometry",
+        "note": "Net = 18.0*9.0*0.3 = 48.600 m3; no waste percent was given and none is assumed, so no volume with waste is given."
+       },
        "defaults_used": [
         {
          "parameter": "shape",
@@ -412,6 +438,32 @@
         "length_m": 18.0,
         "width_m": 9.0,
         "thickness_m": 0.3
+       },
+       "also": [
+        {
+         "name": "quantity",
+         "value": 1.0,
+         "unit": "-",
+         "unit_shown": ""
+        },
+        {
+         "name": "net_volume_m3",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        },
+        {
+         "name": "value",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        }
+       ],
+       "says": {
+        "shape": "rectangular",
+        "waste_not_given": "waste_percent not given: give it (5 for 5 percent) for the volume with waste",
+        "standard": "geometry",
+        "note": "Net = 18.0*9.0*0.3 = 48.600 m3; no waste percent was given and none is assumed, so no volume with waste is given."
        },
        "defaults_used": [
         {
@@ -573,6 +625,32 @@
         "width_m": 9.0,
         "thickness_m": 0.3
        },
+       "also": [
+        {
+         "name": "quantity",
+         "value": 1.0,
+         "unit": "-",
+         "unit_shown": ""
+        },
+        {
+         "name": "net_volume_m3",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        },
+        {
+         "name": "value",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        }
+       ],
+       "says": {
+        "shape": "rectangular",
+        "waste_not_given": "waste_percent not given: give it (5 for 5 percent) for the volume with waste",
+        "standard": "geometry",
+        "note": "Net = 18.0*9.0*0.3 = 48.600 m3; no waste percent was given and none is assumed, so no volume with waste is given."
+       },
        "defaults_used": [
         {
          "parameter": "shape",
@@ -605,6 +683,9 @@
         "b_unit": "-"
        },
        "method": "48.6 m3 * 1.05 - = 51.03 m3",
+       "says": {
+        "standard": "arithmetic"
+       },
        "rests_on_defaults": [
         {
          "step": "s1",
@@ -730,6 +811,32 @@
         "width_m": 9.0,
         "thickness_m": 0.3
        },
+       "also": [
+        {
+         "name": "quantity",
+         "value": 1.0,
+         "unit": "-",
+         "unit_shown": ""
+        },
+        {
+         "name": "net_volume_m3",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        },
+        {
+         "name": "value",
+         "value": 48.6,
+         "unit": "m3",
+         "unit_shown": "m³"
+        }
+       ],
+       "says": {
+        "shape": "rectangular",
+        "waste_not_given": "waste_percent not given: give it (5 for 5 percent) for the volume with waste",
+        "standard": "geometry",
+        "note": "Net = 18.0*9.0*0.3 = 48.600 m3; no waste percent was given and none is assumed, so no volume with waste is given."
+       },
        "defaults_used": [
         {
          "parameter": "shape",
@@ -762,6 +869,9 @@
         "b_unit": "-"
        },
        "method": "48.6 m3 * 1.05 - = 51.03 m3",
+       "says": {
+        "standard": "arithmetic"
+       },
        "rests_on_defaults": [
         {
          "step": "s1",
@@ -931,7 +1041,7 @@
     "call": "2.1",
     "round": 2,
     "needs": false,
-    "found": "Volume is 90 m³"
+    "found": "Volume is 90 m³; Quantity is 1; Net volume is 90 m³ and 1 more"
    },
    {
     "type": "sheet",
@@ -1025,6 +1135,32 @@
         "length_m": 20.0,
         "width_m": 15.0,
         "thickness_m": 0.3
+       },
+       "also": [
+        {
+         "name": "quantity",
+         "value": 1.0,
+         "unit": "-",
+         "unit_shown": ""
+        },
+        {
+         "name": "net_volume_m3",
+         "value": 90.0,
+         "unit": "m3",
+         "unit_shown": "m³"
+        },
+        {
+         "name": "value",
+         "value": 90.0,
+         "unit": "m3",
+         "unit_shown": "m³"
+        }
+       ],
+       "says": {
+        "shape": "rectangular",
+        "waste_not_given": "waste_percent not given: give it (5 for 5 percent) for the volume with waste",
+        "standard": "geometry",
+        "note": "Net = 20.0*15.0*0.3 = 90.000 m3; no waste percent was given and none is assumed, so no volume with waste is given."
        },
        "defaults_used": [
         {

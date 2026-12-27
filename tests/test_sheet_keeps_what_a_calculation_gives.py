@@ -149,12 +149,24 @@ def test_a_later_step_says_which_figure_it_reads_or_is_told_the_names(wanted, mi
     assert problems == [] and s["steps"] == []
 
 
-@pytest.mark.parametrize("name,a", [("total", "s1.total"), ("CV", "s1.CV")])
-def test_a_named_figure_the_step_does_not_keep_is_refused_with_the_names(name, a):
+@pytest.mark.parametrize("name,a", [("total", "s1.total"), ("margin", "s1.margin")])
+def test_a_named_figure_the_step_holds_nowhere_is_refused_with_the_names(name, a):
     givens, evm = _evm(300, 68, 82)
     s = _run(givens, [(*evm, "CPI"), ("arithmetic_step", {"operator": "add", "a": a, "b": 1})])
     error = _step(s, "s2")["error"]
-    assert repr(name) in error and error.endswith("write one of: s1.CPI")
+    held = ["s1.CPI", *(f"s1.{h['name']}" for h in _step(s, "s1")["also"])]
+    assert repr(name) in error and error.endswith("write one of: " + ", ".join(held))
+    assert {"s1.CV", "s1.SV"} <= set(held)
+
+
+@pytest.mark.parametrize("name,value", [("CV", 68 - 82), ("SV", 68 - 300)])
+def test_a_figure_the_run_holds_beside_the_kept_one_is_read_by_its_name(name, value):
+    givens, evm = _evm(300, 68, 82)
+    s = _run(givens, [(*evm, "CPI")])
+    assert _step(s, "s1")["result"]["name"] == "CPI"
+    s["plan"].append({"id": "s2", "entry": "formula:x", "inputs": {"a": f"s1.{name}"}})
+    values, problems = ws.resolve_inputs(s, "s2")
+    assert problems == [] and values["a"] == {"value": value, "unit": "SAR"}
 
 
 @pytest.mark.parametrize("picked", [["s1.CV", "s1.SV"], ["s1.SV", "s1.CPI"]])

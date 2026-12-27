@@ -129,10 +129,16 @@ def test_reader_keeps_the_advance_size_apart_from_its_recovery_rate(ask, size):
 
 
 @pytest.mark.parametrize("contract, gross", [(1_000_000, 200_000), (450_000, 90_000)])
-async def test_a_recovery_rate_alone_invents_no_advance_to_recover(contract, gross):
+async def test_a_recovery_rate_alone_is_applied_and_invents_no_advance(contract, gross):
+    # The stated rate is applied to this valuation; with no advance known it
+    # is capped by none, no advance amount is made up, and the certificate
+    # says the advance was not given.
     out = await _cert(f"Contract value {contract:,}, gross valuation {gross:,}, "
                       "retention 5%, advance recovery 8%.")
-    assert out["deductions"]["advance_recovery"] == 0
+    assert out["deductions"]["advance_recovery"] == pytest.approx(gross * 0.08)
+    assert "advance_recovery_percent" not in _named(out)
+    assert "Not given:" in out["certificate_summary"]
+    assert "the advance paid (advance_percent with contract_value, or advance_payment)" in out["certificate_summary"]
 
 
 @pytest.mark.parametrize("ask, gross", [

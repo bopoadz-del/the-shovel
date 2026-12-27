@@ -167,13 +167,23 @@ def test_another_users_project_cannot_be_read_through_the_route(client, monkeypa
     assert llm_memory.read(pid, name)["data"] == data
 
 
-@pytest.mark.parametrize("name", ["../etc/passwd", "a" * 65, "with space", "", "notes.txt"])
-def test_a_bad_name_is_an_error_the_model_receives(client, monkeypatch, name):
+@pytest.mark.parametrize("name", ["", "...", " . ", "///"])
+def test_a_name_with_nothing_valid_in_it_is_an_error_the_model_receives(client, monkeypatch, name):
     h = _user(client, "bad")
     pid = _project(client, h, "Memory bad name")
     got, _ = _run_one(client, monkeypatch, h, pid, "write_memory", {"name": name, "data": "{}"})
     assert got["ok"] is False and "not allowed" in got["result"]["error"]
     assert llm_memory.listing(pid) == []
+
+
+@pytest.mark.parametrize("name,kept", [("../etc/passwd", "etc_passwd"), ("a" * 65, "a" * 64),
+                                       ("with space", "with_space"), ("notes.txt", "notes")])
+def test_any_other_name_is_kept_made_valid_in_this_project_only(client, monkeypatch, name, kept):
+    h = _user(client, "bad")
+    pid = _project(client, h, "Memory made valid")
+    got, _ = _run_one(client, monkeypatch, h, pid, "write_memory", {"name": name, "data": "{}"})
+    assert got["ok"] is True and got["result"]["written"] == kept
+    assert [n["name"] for n in llm_memory.listing(pid)] == [kept]
 
 
 @pytest.mark.parametrize("data", ["{not json", "plain words", "42", '"a string"'])
@@ -729,21 +739,26 @@ def test_data_that_is_not_json_says_where_it_breaks(data, where):
 
 @pytest.mark.parametrize("words", ["my card is 4111 1111 1111 1111", "ring Ahmed on 050 123 4567 about the bill"])
 @pytest.mark.parametrize("op", ["write_memory", "read_memory"])
-def test_a_refused_name_never_puts_its_words_in_the_turns_log(client, monkeypatch, caplog, words, op):
-    """A refused name is free text from the model and can hold the user's
-    words: the turn's log line keeps no part of it."""
+def test_a_name_not_valid_as_given_never_puts_its_words_in_the_turns_log(client, monkeypatch, caplog, words, op):
+    """A name that is not valid as given is free text from the model and can
+    hold the user's words: the tool keeps the note under the name made valid
+    (a write is done, a read of a note never written is refused), and the
+    turn's log line keeps no part of it, as given or as made valid."""
+    from app.agents.base.memory import saved_name
+
     h = _user(client, "leak")
     pid = _project(client, h, "Memory refused name")
     args = {"name": words, "data": "{}"} if op == "write_memory" else {"name": words}
     with caplog.at_level(logging.INFO, logger="app.agents.driver.loop"):
         got, _ = _run_one(client, monkeypatch, h, pid, op, args)
-    assert got["ok"] is False
+    done = op == "write_memory"
+    assert got["ok"] is done
     lines = [line for line in caplog.messages if line.startswith("DRIVER_TURN ")]
-    assert lines and all(words not in line for line in lines)
+    assert lines and all(words not in line and saved_name(words) not in line for line in lines)
     traces = [c["trace"] for line in lines
               for step in json.loads(line[len("DRIVER_TURN "):])["steps"] if isinstance(step, dict)
               for c in step.get("calls") or [] if c.get("trace")]
-    assert [(t["name"], t["ok"]) for t in traces] == [(None, False)]
+    assert [(t["name"], t["ok"]) for t in traces] == [(None, done)]
 
 
 @pytest.mark.parametrize("name,kept", [("paths", "paths"), ("how-to.json", "how-to"),
