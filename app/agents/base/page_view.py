@@ -103,7 +103,8 @@ async def handle_look_at_page(call: ToolCall) -> dict:
     path = await off_loop(_file_of, doc)
     if not path:
         return _error(LOOK, f"the file of {filename} is not held on this platform, only its "
-                            "indexed text; it cannot be shown as an image")
+                            "indexed text; it cannot be shown as an image. It can be once the "
+                            "file is uploaded")
     try:
         pages = await off_loop(bill_derived._page_count, path)
         if page > pages:

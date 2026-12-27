@@ -1,15 +1,15 @@
 """The page view and the project file readers open a document the project
-holds whose file is not stored on this disk.
+holds whose file is not stored under its own row.
 
 A document ingested from its source keeps no stored file: its ``file_path``
-names a place that is not on this disk and the file is fetched from the source
-under the document's source id (``projects.materialize_document_path``, the
-finder the bill rows, the table rows and the preview already use). The page
-view, the programme reader and the drawing readers took ``file_path`` as it
-stood, so for such a document they reported a failure for a file the project
-holds. They go through the same finder.
+names a place that is not on this disk. The page view, the programme reader
+and the drawing readers took ``file_path`` as it stood, so for such a document
+they failed. They look on this disk (``projects.local_document_path``): the
+row's stored file, the copy kept from an earlier fetch, then the same file
+uploaded under another document of the project, matched by its fingerprint.
+The document's source is never asked.
 
-Every test builds its own project, its own files and its own stand-in source.
+Every test builds its own project and its own files.
 """
 from __future__ import annotations
 
@@ -59,28 +59,25 @@ def _xer(activities: list[tuple[str, str, int]]) -> bytes:
 
 @pytest.fixture
 def project(monkeypatch, tmp_path):
-    """``(project_id, ingested, source, fetched)``: ``ingested(name, body)``
-    adds a document whose file is only at the stand-in source; ``source`` maps
-    a source id to its bytes; ``fetched`` lists the ids asked of the source."""
+    """``(project_id, ingested, uploaded, asked)``: ``ingested(name, body)``
+    adds a document that records ``body``'s fingerprint and size and whose
+    file is not on this disk; ``uploaded(name, body)`` adds a document with
+    its file stored; ``asked`` lists every call made to a document's source."""
+    import hashlib
+
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DRIVER_MODE", "on")
     from app.core import users
 
-    source: dict[str, bytes] = {}
-    fetched: list[str] = []
+    asked: list[str] = []
 
-    def download(file_id):
-        fetched.append(file_id)
-        if file_id in source:
-            return source[file_id], None
-        return None, f"no file {file_id} at the source"
+    def source(*args, **_kwargs):
+        asked.append(str(args))
+        return None, "the source is not asked"
 
-    monkeypatch.setattr("app.core.gdrive_service.download_file_bytes", download)
-    monkeypatch.setattr("app.core.gdrive_service.get_file_metadata", lambda fid: ({}, None))
-    monkeypatch.setattr("app.core.gdrive_service.download_public_file_bytes",
-                        lambda fid: (None, f"no public file {fid}"))
-    monkeypatch.setattr("app.core.gdrive_service.find_file_id_by_exact_name",
-                        lambda name: (None, f"no file named {name}"))
+    for door in ("download_file_bytes", "get_file_metadata", "download_public_file_bytes",
+                 "find_file_id_by_exact_name"):
+        monkeypatch.setattr(f"app.core.gdrive_service.{door}", source)
     store.init_db()
     users.init_db()
     users.ensure_user_exists("u1", email="u1@test.local")
@@ -88,18 +85,22 @@ def project(monkeypatch, tmp_path):
     store.create_project("A project", user_id="u1", project_id=project_id)
 
     def ingested(name: str, body: bytes | None) -> dict:
-        """A document ingested from the source: a path that is not on this
-        disk, and (when ``body`` is given) its file at the source."""
-        metadata = {}
+        fields = {}
         if body is not None:
-            file_id = f"src-{uuid.uuid4().hex[:10]}"
-            source[file_id] = body
-            metadata = {"source": "p1b_server_drive_reingestion", "drive_file_id": file_id}
+            fields = {"content_sha256": hashlib.sha256(body).hexdigest(), "size": len(body),
+                      "metadata": {"source": "p1b_server_drive_reingestion",
+                                   "drive_file_id": f"src-{uuid.uuid4().hex[:10]}"}}
         return store.add_document(
-            project_id=project_id, original_name=name, stored_as=name, size=0,
-            file_path=str(tmp_path / "gone" / uuid.uuid4().hex / name), metadata=metadata)
+            project_id=project_id, original_name=name, stored_as=name,
+            file_path=str(tmp_path / "gone" / uuid.uuid4().hex / name), **{"size": 0, **fields})
 
-    return project_id, ingested, source, fetched
+    def uploaded(name: str, body: bytes) -> dict:
+        path = tmp_path / f"{uuid.uuid4().hex[:8]}_{name}"
+        path.write_bytes(body)
+        return store.add_document(project_id=project_id, original_name=name, stored_as=path.name,
+                                  file_path=str(path))
+
+    return project_id, ingested, uploaded, asked
 
 
 async def _call(handler, name, project_id, args):
@@ -113,10 +114,12 @@ async def _call(handler, name, project_id, args):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("document,page", [(PLANKS, 1), (PLANKS, 2), (JOISTS, 3)])
-async def test_a_page_of_an_ingested_document_is_shown(project, document, page):
-    project_id, ingested, _source, _fetched = project
+async def test_a_page_of_an_ingested_document_is_shown_from_the_same_file_uploaded(project, document, page):
+    project_id, ingested, uploaded, asked = project
     name, pages = document
-    doc = ingested(name, _pdf(pages))
+    body = _pdf(pages)
+    doc = ingested(name, body)
+    uploaded(f"sent again {name}", body)
     assert not os.path.exists(doc["file_path"])
 
     out = await _call(page_view.handle_look_at_page, page_view.LOOK, project_id,
@@ -126,29 +129,32 @@ async def test_a_page_of_an_ingested_document_is_shown(project, document, page):
     assert out["result"] == {"document_id": doc["id"], "filename": name, "page": page,
                              "pages": len(pages)}
     assert out[page_view.SHOWN]["png"].startswith(PNG)
+    assert asked == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("document,looks", [(PLANKS, [1, 2]), (JOISTS, [3, 1, 2])])
-async def test_the_file_is_fetched_once_and_then_read_from_the_kept_copy(project, document, looks):
-    project_id, ingested, _source, fetched = project
+@pytest.mark.parametrize("document,other", [(PLANKS, JOISTS), (JOISTS, PLANKS)])
+async def test_another_file_is_never_taken_for_the_documents_own(project, document, other):
+    project_id, ingested, uploaded, asked = project
     name, pages = document
     doc = ingested(name, _pdf(pages))
+    uploaded(name, _pdf(other[1]))                      # the same name, another file
+    uploaded("padded.pdf", b"x" * len(_pdf(pages)))     # the same size, another file
 
-    for page in looks:
-        out = await _call(page_view.handle_look_at_page, page_view.LOOK, project_id,
-                          {"document_id": doc["id"], "page": page})
-        assert out["ok"] is True, out
+    out = await _call(page_view.handle_look_at_page, page_view.LOOK, project_id,
+                      {"document_id": doc["id"], "page": 1})
 
-    assert len(fetched) == 1
+    assert out["ok"] is False and page_view.SHOWN not in out
+    assert asked == []
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("document", [PLANKS, JOISTS])
-async def test_a_document_whose_file_cannot_be_found_is_said_so_and_nothing_is_shown(project, document):
-    project_id, ingested, _source, _fetched = project
-    name, _pages = document
-    doc = ingested(name, None)
+async def test_a_document_whose_file_is_not_on_this_disk_is_said_so_and_its_source_is_not_asked(
+        project, document):
+    project_id, ingested, _uploaded, asked = project
+    name, pages = document
+    doc = ingested(name, _pdf(pages))
 
     out = await _call(page_view.handle_look_at_page, page_view.LOOK, project_id,
                       {"document_id": doc["id"], "page": 1})
@@ -156,23 +162,9 @@ async def test_a_document_whose_file_cannot_be_found_is_said_so_and_nothing_is_s
     assert out["ok"] is False
     assert page_view.SHOWN not in out
     said = out["result"]["error"]
-    assert name in said and "not held on this platform" in said
+    assert name in said and "not held on this platform" in said and "uploaded" in said
     assert "Error" not in said and "gone" not in said
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("document", [PLANKS, JOISTS])
-async def test_a_file_the_source_no_longer_gives_is_said_so(project, document):
-    project_id, ingested, source, _fetched = project
-    name, pages = document
-    doc = ingested(name, _pdf(pages))
-    source.clear()
-
-    out = await _call(page_view.handle_look_at_page, page_view.LOOK, project_id,
-                      {"document_id": doc["id"], "page": 1})
-
-    assert out["ok"] is False and page_view.SHOWN not in out
-    assert "not held on this platform" in out["result"]["error"]
+    assert asked == []
 
 
 # --- the project file readers --------------------------------------------------
@@ -180,30 +172,36 @@ async def test_a_file_the_source_no_longer_gives_is_said_so(project, document):
 @_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("activities", [SHORT, LONG])
-async def test_an_ingested_programme_is_read(project, activities):
-    project_id, ingested, _source, _fetched = project
-    doc = ingested("works.xer", _xer(activities))
+async def test_an_ingested_programme_is_read_from_the_same_file_uploaded(project, activities):
+    project_id, ingested, uploaded, asked = project
+    body = _xer(activities)
+    doc = ingested("works.xer", body)
+    uploaded("works as sent.xer", body)
 
     out = await _call(project_files.handle_programme_file_read, project_files.PROGRAMME,
                       project_id, {"document_id": doc["id"]})
 
     assert out["ok"] is True, out
     assert [a["code"] for a in out["result"]["activities"]] == [code for code, _n, _h in activities]
+    assert asked == []
 
 
 @_KIT
 @pytest.mark.asyncio
 @pytest.mark.parametrize("document", [PLANKS, JOISTS])
-async def test_an_ingested_drawing_is_read(project, document):
-    project_id, ingested, _source, _fetched = project
+async def test_an_ingested_drawing_is_read_from_the_same_file_uploaded(project, document):
+    project_id, ingested, uploaded, asked = project
     name, pages = document
-    doc = ingested(name, _pdf(pages))
+    body = _pdf(pages)
+    doc = ingested(name, body)
+    uploaded(f"sent again {name}", body)
 
     out = await _call(project_files.handle_drawing_measures_read, project_files.DRAWING,
                       project_id, {"document_id": doc["id"]})
 
     assert out["ok"] is True, out
     assert out["result"]["filename"] == name
+    assert asked == []
 
 
 @pytest.mark.asyncio
@@ -211,49 +209,97 @@ async def test_an_ingested_drawing_is_read(project, document):
     (project_files.handle_programme_file_read, project_files.PROGRAMME, "works.xer"),
     (project_files.handle_drawing_measures_read, project_files.DRAWING, "plan.pdf"),
 ])
-async def test_a_reader_says_when_the_file_cannot_be_found(project, handler, name, filename):
-    project_id, ingested, _source, _fetched = project
-    doc = ingested(filename, None)
+async def test_a_reader_says_when_the_file_is_not_on_this_disk(project, handler, name, filename):
+    project_id, ingested, _uploaded, asked = project
+    doc = ingested(filename, b"a file that is only at its source")
 
     out = await _call(handler, name, project_id, {"document_id": doc["id"]})
 
     assert out["ok"] is False
     said = out["result"]["error"]
-    assert filename in said and "not held on this platform" in said
+    assert filename in said and "not held on this platform" in said and "uploaded" in said
     assert "Error" not in said and "gone" not in said
+    assert asked == []
 
 
-# --- the finder the tools share -----------------------------------------------
+# --- where the file is looked for ----------------------------------------------
 
 @pytest.mark.parametrize("document", [PLANKS, JOISTS])
-def test_file_of_gives_a_stored_file_as_it_stands(project, tmp_path, document):
-    project_id, _ingested, _source, fetched = project
+def test_file_of_gives_a_stored_file_as_it_stands(project, document):
+    _project_id, _ingested, uploaded, asked = project
     name, pages = document
-    path = tmp_path / name
-    path.write_bytes(_pdf(pages))
-    doc = store.add_document(project_id=project_id, original_name=name, stored_as=name,
-                             file_path=str(path))
+    doc = uploaded(name, _pdf(pages))
 
-    assert project_files._file_of(doc) == str(path)
-    assert fetched == []
+    assert project_files._file_of(doc) == doc["file_path"]
+    assert store.local_document_path(doc) == doc["file_path"]
+    assert asked == []
 
 
 @pytest.mark.parametrize("document", [PLANKS, JOISTS])
-def test_file_of_gives_the_fetched_file_of_an_ingested_document(project, document):
-    from app.core import file_crypto
-
-    _project_id, ingested, _source, _fetched = project
+def test_file_of_gives_the_same_file_uploaded_under_another_document(project, document):
+    _project_id, ingested, uploaded, asked = project
     name, pages = document
     body = _pdf(pages)
     doc = ingested(name, body)
+    sent = uploaded(f"sent again {name}", body)
 
-    path = project_files._file_of(doc)
+    assert store.same_file_stored_here(doc) == sent["file_path"]
+    assert store.local_document_path(doc) == sent["file_path"]
+    assert project_files._file_of(doc) == sent["file_path"]
+    assert asked == []
 
-    assert path and path != doc["file_path"] and path.endswith(".pdf")
-    assert file_crypto.read_document(path) == body
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_the_copy_kept_from_an_earlier_fetch_is_read(project, document):
+    from app.core import file_crypto
+
+    _project_id, ingested, _uploaded, asked = project
+    name, pages = document
+    body = _pdf(pages)
+    doc = ingested(name, body)
+    kept = store._preview_cache_path(doc)
+    file_crypto.write_document(kept, body)
+
+    assert store.local_document_path(doc) == kept
+    assert project_files._file_of(doc) == kept
+    assert asked == []
 
 
 @pytest.mark.parametrize("name", ["plan.pdf", "works.xer"])
-def test_file_of_is_empty_when_nothing_gives_the_file(project, name):
-    _project_id, ingested, _source, _fetched = project
-    assert project_files._file_of(ingested(name, None)) == ""
+def test_file_of_is_empty_when_this_disk_does_not_hold_the_file(project, name):
+    _project_id, ingested, uploaded, asked = project
+    uploaded("something else.pdf", _pdf(["Another file"]))
+    for doc in (ingested(name, None), ingested(name, b"only at its source")):
+        assert store.same_file_stored_here(doc) == ""
+        assert store.local_document_path(doc) == ""
+        assert project_files._file_of(doc) == ""
+    assert asked == []
+
+
+@pytest.mark.parametrize("not_a_row", [None, "d-1"])
+def test_what_is_not_a_document_row_has_no_file(not_a_row):
+    assert store.local_document_path(not_a_row) == ""
+
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_a_stored_files_fingerprint_is_that_of_its_bytes(project, document):
+    import hashlib
+
+    _project_id, _ingested, uploaded, _asked = project
+    name, pages = document
+    body = _pdf(pages)
+    doc = uploaded(name, body)
+
+    assert store._plaintext_sha256(doc["file_path"]) == hashlib.sha256(body).hexdigest()
+    assert store._plaintext_sha256(doc["file_path"] + ".gone") == ""
+
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_a_row_with_no_fingerprint_is_matched_to_no_file(project, monkeypatch, document):
+    """Not even to one whose own fingerprint cannot be taken."""
+    _project_id, ingested, uploaded, _asked = project
+    name, pages = document
+    uploaded(name, _pdf(pages))
+    monkeypatch.setattr(store, "_plaintext_sha256", lambda path: "")
+
+    assert store.same_file_stored_here(ingested(name, None)) == ""

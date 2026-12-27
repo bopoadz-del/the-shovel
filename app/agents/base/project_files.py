@@ -117,18 +117,19 @@ def _find(project_id: str, wanted: str) -> dict | None:
 
 
 def _file_of(doc: dict) -> str:
-    """A readable local path for the document's own file, found the way the
-    platform's other file readers find it (``projects.materialize_document_path``):
-    the stored file, the copy kept from an earlier fetch, then the document's
-    source. A document ingested from its source keeps no stored file, so its
-    ``file_path`` alone names nothing on this disk. A stored file the finder
-    turns down (an empty one) is still given, so its reader says what is wrong
-    with it. Empty when nothing on this disk or at the source is the file."""
+    """A readable path on this disk for the document's own file
+    (``projects.local_document_path``): its stored file, the copy kept from
+    an earlier fetch, then the same file uploaded under another document of
+    the project. A document ingested from its source keeps no stored file, so
+    its ``file_path`` alone names nothing on this disk; the source itself is
+    not asked. A stored file that is there but empty is still given, so its
+    reader says what is wrong with it. Empty when this disk does not hold
+    the file."""
     import os
 
     from app.core import projects
 
-    found = projects.materialize_document_path(doc)
+    found = projects.local_document_path(doc)
     if found:
         return found
     stored = str(doc.get("file_path") or "")
@@ -169,7 +170,8 @@ async def _read(call: ToolCall, name: str, block: str, kinds: tuple[str, ...],
     path = await off_loop(_file_of, doc)
     if not path:
         return {"reply": _error(name, f"the file of {filename} is not held on this platform, "
-                                      "only its indexed text; it cannot be read as a file")}
+                                      "only its indexed text; it cannot be read as a file. "
+                                      "It can be once the file is uploaded")}
     try:
         from app.dependencies import get_block_instance
 

@@ -1746,6 +1746,78 @@ def documents_of_stored_file(path: str) -> List[Dict[str, Any]]:
     ]
 
 
+#: (path, modified, bytes on disk) -> sha256 of the file's plaintext, so a
+#: stored file is read for its fingerprint once.
+_PLAINTEXT_SHA: Dict[Tuple[str, int, int], str] = {}
+
+
+def _plaintext_sha256(path: str) -> str:
+    """The sha256 of a stored file's plaintext, "" when it cannot be read."""
+    import hashlib
+
+    from app.core import file_crypto
+
+    try:
+        held = os.stat(path)
+        key = (path, held.st_mtime_ns, held.st_size)
+        if key not in _PLAINTEXT_SHA:
+            digest = hashlib.sha256()
+            with file_crypto.open_plaintext(path) as plain, open(plain, "rb") as fh:
+                for block in iter(lambda: fh.read(1 << 20), b""):
+                    digest.update(block)
+            _PLAINTEXT_SHA[key] = digest.hexdigest()
+        return _PLAINTEXT_SHA[key]
+    except (OSError, ValueError):
+        logger.warning("could not fingerprint %s", path, exc_info=True)
+        return ""
+
+
+def same_file_stored_here(doc: Dict[str, Any]) -> str:
+    """The stored file of another document of the same project that is this
+    document's own file: the same number of bytes and the sha256 this row
+    records (``content_sha256``). A document ingested from its source keeps
+    no file here; when the same file is later uploaded, that upload is its
+    file. The match is the fingerprint, never the name. Only documents the
+    current session may open are looked at (``list_documents``). "" when the
+    row records no fingerprint or no such file is on this disk."""
+    wanted = str(doc.get("content_sha256") or "").strip().lower()
+    project_id = str(doc.get("project_id") or "")
+    if not wanted or not project_id:
+        return ""
+    size = int(doc.get("size") or 0)
+    for other in list_documents(project_id):
+        path = str(other.get("file_path") or "")
+        if other.get("id") == doc.get("id") or not path:
+            continue
+        held = _local_plaintext_size(path)
+        if held <= 0 or (size > 0 and held != size):
+            continue
+        if _plaintext_sha256(path) == wanted:
+            return path
+    return ""
+
+
+def local_document_path(doc: Dict[str, Any]) -> str:
+    """A readable path on this disk for a document's own file, looked for on
+    this disk only and never at the document's source: its stored file, the
+    copy kept from an earlier fetch, then the same file stored under another
+    document of the project (``same_file_stored_here``). ``doc`` may be a
+    narrow row; the full row is then read by id. "" when this disk does not
+    hold the file."""
+    if not isinstance(doc, dict):
+        return ""
+    full = doc
+    if "content_sha256" not in doc and doc.get("id"):
+        full = get_document(str(doc["id"])) or doc
+    stored = str(full.get("file_path") or "")
+    if _local_plaintext_size(stored) > 0:
+        return stored
+    kept = _preview_cache_path(full)
+    if _local_plaintext_size(kept) > 0:
+        return kept
+    return same_file_stored_here(full)
+
+
 def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
     """Resolve bytes for a document row onto a readable local path.
 
