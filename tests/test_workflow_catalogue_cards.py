@@ -56,11 +56,21 @@ def test_the_overlap_gate_flags_two_cards_that_read_alike():
 
 
 def test_a_catalogue_entry_carries_its_card(monkeypatch):
-    monkeypatch.setattr(routes, "cards", lambda: {"widget_register": _GOOD})
+    from app.agents.driver import catalogue
+
+    declared = {"widget_register": _GOOD}
+    monkeypatch.setattr(routes, "cards", lambda: declared)
     line = routes._entry("widget_register")
     assert line == ("- widget_register: produces a widget register for the stated works. "
                     "Use when the user asks to list the widgets fitted so far. "
                     "Needs the widget schedule or a list of widgets. Inputs: Widgets (widgets).")
+    # The model reads the card as the entry the lookup opens.
+    monkeypatch.setattr(routes, "catalogue", lambda: ["widget_register"])
+    entry = catalogue.lookup(["workflow:widget_register"])["entries"][0]
+    assert entry["for"] == "A widget register for the stated works"
+    assert entry["when_to_use"] == "The user asks to list the widgets fitted so far"
+    assert entry["needs"] == "The widget schedule or a list of widgets"
+    assert [(i["name"], i["label"]) for i in entry["inputs"]] == [("widgets", "Widgets")]
 
 
 @pytest.mark.parametrize("status,ok", [("error", False), ("success", True), (None, True)])
