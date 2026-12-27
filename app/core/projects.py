@@ -1871,18 +1871,42 @@ def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
 
 
 def materialize_document_path(doc: Dict[str, Any]) -> Optional[str]:
-    """A readable local path for a project document a resolver matched by name.
+    """A readable local path for a project document a tool reads when a
+    question is answered (the agent's file resolver, boq_processor, the bill
+    rows, the table rows).
 
-    File-reading tools (the agent's file resolver, boq_processor) used to
-    accept a match only when its ``file_path`` existed on this disk. A
-    Drive-ingested row keeps no local bytes by rule, so its match was always
-    refused and the tool reported "File not found" for a file the project
-    holds. This goes through :func:`materialize_document_file` instead (local
-    bytes, preview cache, Drive by ``drive_file_id``, public Drive).
+    The file is looked for on this disk only (:func:`local_document_path`):
+    the row's stored file, the copy kept from an earlier fetch, then the same
+    file uploaded under another document of the project. The document's
+    source is never asked: nothing is read from Google Drive when a question
+    is answered (owner, 27 Dec). A job an admin starts asks the source by
+    name, through :func:`source_document_path`.
 
-    ``doc`` may be a narrow name-listing row; when it carries no metadata the
-    full row is read by id, so the Drive pointer is visible. ``None`` when
-    the bytes cannot be produced -- the caller keeps its existing not-found.
+    ``doc`` may be a narrow name-listing row; the full row is then read by
+    id. ``None`` when this disk does not hold the file -- the caller keeps
+    its existing not-found.
+    """
+    if not isinstance(doc, dict):
+        return None
+    try:
+        path = local_document_path(doc)
+    except Exception:  # noqa: BLE001 -- a file that cannot be found is a not-found, never a crash
+        logger.warning("could not find the file of document %s", doc.get("id"), exc_info=True)
+        return None
+    if not path:
+        logger.info("document %s has no file on this disk", doc.get("id"))
+    return path or None
+
+
+def source_document_path(doc: Dict[str, Any]) -> Optional[str]:
+    """A readable local path for a document, fetched from its source when
+    this disk does not hold it (:func:`materialize_document_file`). For a job
+    an admin starts only (the bill plan and derivation in the ingest task):
+    never for a tool that answers a question, which reads this disk alone
+    (:func:`materialize_document_path`).
+
+    ``doc`` may be a narrow row; the full row is then read by id, so the
+    source pointer is visible. ``None`` when the bytes cannot be produced.
     """
     if not isinstance(doc, dict):
         return None
@@ -1891,8 +1915,8 @@ def materialize_document_path(doc: Dict[str, Any]) -> Optional[str]:
         full = get_document(str(doc["id"])) or doc
     try:
         path, reason = materialize_document_file(full)
-    except Exception:  # noqa: BLE001 — a failed hydrate is a not-found, never a crash
-        logger.warning("could not materialise document %s", doc.get("id"), exc_info=True)
+    except Exception:  # noqa: BLE001 -- a failed fetch is a not-found, never a crash
+        logger.warning("could not fetch document %s from its source", doc.get("id"), exc_info=True)
         return None
     if not path:
         logger.info("document %s has no readable bytes: %s", doc.get("id"), reason)

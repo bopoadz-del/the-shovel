@@ -1,11 +1,13 @@
-"""File resolvers produce readable bytes for Drive-ingested documents.
+"""File resolvers find a document's file on this disk and never ask its source.
 
-A Drive-ingested row keeps no local copy by rule (docs/INGEST_EXCLUSION_RULE.md):
-its ``file_path`` names a file that is not on this disk and the bytes live in
-Drive under ``drive_file_id``. The agent's file resolver and boq_processor's
-resolver accepted a name match only when ``file_path`` existed, so a tool
-reported "File not found" for a document the project holds. They now go
-through ``projects.materialize_document_path``.
+A Drive-ingested row keeps no stored file (docs/INGEST_EXCLUSION_RULE.md):
+its ``file_path`` names a file that is not on this disk. The agent's file
+resolver and boq_processor's resolver go through
+``projects.materialize_document_path``, which looks on this disk only: the
+stored file, the copy kept from an earlier fetch, the same file uploaded.
+Nothing is read from Google Drive when a question is answered (owner, 27
+Dec). A job an admin starts fetches from the source by name,
+``projects.source_document_path``; that fetch is asserted there.
 
 Every test builds its own project, rows and fake Drive downloader.
 """
@@ -105,7 +107,7 @@ def _resolver(kind):
 
 
 @pytest.mark.parametrize("kind", RESOLVERS)
-def test_local_and_drive_only_documents_both_resolve(store, tmp_path, kind):
+def test_a_stored_document_resolves_and_a_drive_only_one_is_not_fetched(store, tmp_path, kind):
     pid = _project(store)
     names = _names(uuid.uuid4().hex[:6])
     expected = _seed(store, tmp_path, pid, names)
@@ -116,11 +118,43 @@ def test_local_and_drive_only_documents_both_resolve(store, tmp_path, kind):
 
     assert local != names["local"] and os.path.isabs(local)
     assert _read_plain(local) == expected["local"]
-    # The resolved path is the materialised copy, not the bare name or the
-    # stale ledger path.
-    assert drive != names["drive"] and os.path.isabs(drive)
-    assert os.path.exists(drive) and "gone" not in drive
+    # A document whose file is only at its source is not found, and the
+    # source is not asked.
+    assert drive == names["drive"]
+    assert store._test_downloads == []
+
+
+@pytest.mark.parametrize("kind", RESOLVERS)
+def test_a_drive_only_document_resolves_from_the_copy_kept_on_this_disk(store, tmp_path, kind):
+    from app.core import file_crypto
+
+    pid = _project(store)
+    names = _names(uuid.uuid4().hex[:6])
+    expected = _seed(store, tmp_path, pid, names)
+    row = next(d for d in store.list_documents(pid) if d["original_name"] == names["drive"])
+    file_crypto.write_document(store._preview_cache_path(row), expected["drive"])
+
+    drive = _resolver(kind)(pid, names["drive"])
+
+    assert drive != names["drive"] and os.path.isabs(drive) and "gone" not in drive
     assert _read_plain(drive) == expected["drive"]
+    assert store._test_downloads == []
+
+
+@pytest.mark.parametrize("which", ["drive", "local"])
+def test_a_job_an_admin_starts_fetches_from_the_source_by_name(store, tmp_path, which):
+    """The fetch the resolvers no longer make is the named function's."""
+    pid = _project(store)
+    names = _names(uuid.uuid4().hex[:6])
+    expected = _seed(store, tmp_path, pid, names)
+    row = next(d for d in store.list_documents(pid) if d["original_name"] == names[which])
+
+    path = store.source_document_path({"id": row["id"], "original_name": row["original_name"]})
+
+    assert path and os.path.exists(path) and "gone" not in path
+    assert _read_plain(path) == expected[which]
+    assert (len(store._test_downloads) == 1) is (which == "drive")
+    assert store.source_document_path(None) is None and store.source_document_path("a-name.csv") is None
 
 
 @pytest.mark.parametrize("kind", RESOLVERS)
@@ -149,25 +183,30 @@ def test_boq_processor_reports_file_not_found_for_an_unmaterialisable_row(store,
     assert "not found" in text.lower(), text
 
 
-def test_boq_processor_reads_a_drive_only_bill(store, tmp_path):
+def test_boq_processor_reads_a_drive_only_bill_from_the_copy_kept_on_this_disk(store, tmp_path):
     import asyncio
 
     from app.blocks.boq_processor import BOQProcessorBlock
+    from app.core import file_crypto
 
     pid = _project(store)
     names = _names(uuid.uuid4().hex[:6])
-    _seed(store, tmp_path, pid, names)
+    expected = _seed(store, tmp_path, pid, names)
+    row = next(d for d in store.list_documents(pid) if d["original_name"] == names["drive"])
+    file_crypto.write_document(store._preview_cache_path(row), expected["drive"])
 
     out = asyncio.run(BOQProcessorBlock().execute(
         {"file_path": names["drive"]}, {"project_id": pid},
     ))
     text = str(out).lower()
     assert "file not found" not in text, out
+    assert store._test_downloads == []
 
 
 @pytest.mark.parametrize("kind", RESOLVERS)
-def test_drive_download_happens_once_per_resolve(store, tmp_path, kind):
-    """An exact match that cannot be materialised is not retried by the substring pass."""
+def test_the_source_is_never_asked_by_a_resolve(store, tmp_path, kind):
+    """Not for an exact match whose file is not on this disk, and not by the
+    substring pass after it."""
     resolve = _resolver(kind)
     pid = _project(store)
     tag = uuid.uuid4().hex[:6]
@@ -179,7 +218,7 @@ def test_drive_download_happens_once_per_resolve(store, tmp_path, kind):
     )
 
     assert resolve(pid, name) == name
-    assert store._test_downloads.count(fid) == 1
+    assert store._test_downloads == []
 
 
 @pytest.mark.parametrize("kind,listing", [("runtime", "list_document_names"), ("boq", "list_documents")])
@@ -209,9 +248,10 @@ def test_schedule_picker_without_a_project_never_reads_the_store(store, monkeypa
     assert reads == []
 
 
-@pytest.mark.parametrize("where", ["local", "drive"])
+@pytest.mark.parametrize("where", ["local", "kept"])
 def test_schedule_picker_returns_a_readable_xer(store, tmp_path, where):
-    """The .xer picker materialises a Drive-only schedule like a local one."""
+    """The .xer picker reads a schedule whose file is stored, or kept on this
+    disk from an earlier fetch, and asks the source for neither."""
     from app.agents.runtime import _resolve_histogram_schedule_file
     from app.core import file_crypto
 
@@ -224,15 +264,33 @@ def test_schedule_picker_returns_a_readable_xer(store, tmp_path, where):
         file_crypto.write_document(path, body)
         store.add_document(pid, name, file_path=path, size=len(body))
     else:
-        fid = f"drive-{tag}"
-        store._test_drive[fid] = body
-        store.add_document(
+        row = store.add_document(
             pid, name, file_path=str(tmp_path / "gone" / f"{tag}.xer"), size=0,
-            metadata={"drive_file_id": fid},
+            metadata={"drive_file_id": f"drive-{tag}"},
         )
+        file_crypto.write_document(store._preview_cache_path(row), body)
 
     fp, label = _resolve_histogram_schedule_file(pid, "histogram from the schedule")
 
     assert label == name
     assert fp and os.path.exists(fp) and "gone" not in fp
     assert _read_plain(fp) == body
+    assert store._test_downloads == []
+
+
+@pytest.mark.parametrize("tag", ["a", "b"])
+def test_schedule_picker_does_not_fetch_a_schedule_that_is_only_at_its_source(store, tmp_path, tag):
+    from app.agents.runtime import _resolve_histogram_schedule_file
+
+    pid = _project(store)
+    fid = f"drive-{tag}-{uuid.uuid4().hex[:6]}"
+    store._test_drive[fid] = b"ERMHDR\tonly at the source\n"
+    store.add_document(
+        pid, f"{tag}-programme.xer", file_path=str(tmp_path / "gone" / f"{tag}.xer"), size=0,
+        metadata={"drive_file_id": fid},
+    )
+
+    fp, _label = _resolve_histogram_schedule_file(pid, "histogram from the schedule")
+
+    assert not fp
+    assert store._test_downloads == []

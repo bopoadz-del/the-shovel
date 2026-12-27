@@ -36,8 +36,8 @@ Pieces this module only joins, never re-implements:
   verdict stays the cheap gate for an automatic hook;
 * ``bill_table_geometry.extract_bill_rows`` / ``write_bill_workbook`` - word
   boxes to rows to sheets;
-* ``projects.materialize_document_path`` - readable bytes for a row (local,
-  preview cache or Drive);
+* ``projects.source_document_path`` - readable bytes for a row (local,
+  preview cache or its source: this runs in a job an admin starts);
 * ``projects.add_document`` (``reingest_of`` supersedes a previous derived
   row instead of deleting it) and ``doc_index.index_document``.
 
@@ -245,7 +245,7 @@ def _prepare(
         return {"derived": False, "reason": SKIP_NOT_PDF}
     if bc.rows_indexed_as_rows(doc):
         return {"derived": False, "reason": bc.NOT_CANDIDATE_ROWS_INDEXED}
-    file_path = projects.materialize_document_path(doc)
+    file_path = projects.source_document_path(doc)
     if not file_path:
         return {"derived": False, "reason": SKIP_NO_BYTES}
 

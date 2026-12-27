@@ -669,7 +669,7 @@ def production_model_read(document_id: str, work_dir: str, tolerance: float):
 
     def render(index: int) -> bytes:
         if not path:
-            found = projects.materialize_document_path(projects.get_document(document_id) or {})
+            found = projects.source_document_path(projects.get_document(document_id) or {})
             if not found:
                 raise OSError("document bytes not found")
             path.append(found)

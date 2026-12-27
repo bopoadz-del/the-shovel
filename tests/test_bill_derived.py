@@ -113,7 +113,7 @@ class _Docs:
             lambda i, m: self.meta_updates.append((i, m)),
         )
         if not real_bytes:
-            monkeypatch.setattr(projects, "materialize_document_path", lambda d: d.get("file_path"))
+            monkeypatch.setattr(projects, "source_document_path", lambda d: d.get("file_path"))
         monkeypatch.setattr(byte_store, "allocate_path", lambda name: str(tmp_path / name))
         def write(path, data):
             with open(path, "wb") as fh:

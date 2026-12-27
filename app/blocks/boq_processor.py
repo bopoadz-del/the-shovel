@@ -124,8 +124,9 @@ def _resolve_via_project(project_id: str, raw: str) -> str:
     the user, not the disk location). Returns the input unchanged if no
     matching document is found, its bytes cannot be produced, or the project
     store isn't reachable. The matched row goes through
-    ``projects.materialize_document_path``: a Drive-ingested document keeps
-    no local copy, so its ``file_path`` alone never exists on this disk.
+    ``projects.materialize_document_path``, which looks on this disk only
+    (stored file, kept copy, the same file uploaded): an ingested document
+    keeps no stored file, so its ``file_path`` alone never exists here.
     """
     if not raw or not project_id or not isinstance(raw, str):
         return raw

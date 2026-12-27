@@ -332,3 +332,42 @@ def test_every_readers_finder_asks_the_source_only_when_this_disk_does_not_hold_
 
     assert path is None and reason != "ok"
     assert asked  # the source, last
+
+
+# --- nothing is read from the source when a question is answered -----------------
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_the_answering_finder_never_asks_the_source(project, document):
+    _project_id, ingested, _uploaded, asked = project
+    name, pages = document
+    doc = ingested(name, _pdf(pages))
+
+    assert store.materialize_document_path(doc) is None
+    assert store.materialize_document_path({"id": doc["id"], "original_name": name}) is None
+    assert asked == []
+
+
+@pytest.mark.parametrize("name", ["tracker.xlsx", "register.csv"])
+def test_the_table_reader_says_the_file_is_not_here_and_does_not_ask_the_source(project, name):
+    from app.core import table_rows
+
+    project_id, ingested, _uploaded, asked = project
+    doc = ingested(name, b"only at its source")
+
+    out = table_rows.read_project_table(project_id, doc["id"])
+
+    assert out["status"] == "error" and out["reason"] == table_rows.NO_READABLE_BYTES
+    assert asked == []
+
+
+@pytest.mark.parametrize("name", ["bill_workbook.xlsx", "priced_bill.xlsx"])
+def test_the_bill_reader_says_the_file_is_not_here_and_does_not_ask_the_source(project, name):
+    from app.core import bill_aggregate
+
+    _project_id, ingested, _uploaded, asked = project
+    doc = ingested(name, b"only at its source")
+
+    head, rows, _ranges = bill_aggregate._load_bill(doc)
+
+    assert rows is None and head["reason"] == bill_aggregate.NO_READABLE_BYTES
+    assert asked == []
