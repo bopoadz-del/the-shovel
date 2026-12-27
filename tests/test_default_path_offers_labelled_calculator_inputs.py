@@ -80,6 +80,9 @@ def test_optional_inputs_are_marked_on_the_default_path(two_formula_registry, ke
 def test_both_paths_offer_the_same_catalogue(monkeypatch, two_formula_registry, base, other):
     # Two registries: either formula as the base offer, the other in another hat.
     monkeypatch.setattr(formula_registry, "specs_for", lambda hat: [base])
+    # These two stand-in formulas are in no pack: nothing switches them off.
+    from app.agents.driver import catalogue as _catalogue
+    monkeypatch.setattr(_catalogue, "switched_off", lambda: frozenset())
     driver_desc = driver_tools.calculator_schema(None)["function"]["description"]
     default_desc = _default_path_description()
     _specs, lines = driver_tools.calculator_catalogue(None)
@@ -88,9 +91,13 @@ def test_both_paths_offer_the_same_catalogue(monkeypatch, two_formula_registry, 
     # A calculator outside the offer carries the same line, what it does included:
     # a hat is focus, never content.
     assert f"- {other.name}: {other.display_name}. {other.description}" in default_desc
+    # The default path's tool lists every line; the driver path's tool, sent on
+    # every round, names the calculators and lists none (their entries hold the rest).
+    names = driver_tools.calculator_schema(None)["function"]["parameters"]["properties"]["calculation"]["enum"]
+    assert names == [base.name, other.name]
     for line in lines:
-        assert line in driver_desc
         assert line in default_desc
+        assert line not in driver_desc
 
 
 @pytest.mark.parametrize("key,param,expected", [

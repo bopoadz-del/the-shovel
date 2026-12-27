@@ -797,9 +797,9 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 jsonl_events.emit_gate_event(
                     gate_id="plan_time_formula", role="planner",
                     decision="refuse" if unsupported else "allow",
-                    reason_code="unknown_formula" if unsupported else "registered",
+                    reason_code=tools.refusal_code(unsupported),
                     model_version=driver.model() or None, turn_id=turn_id)
-                if unsupported:
+                if tools.refusal_code(unsupported) == tools.UNKNOWN_FORMULA:
                     jsonl_events.record_unsupported_formula(
                         question=user_message, project_id=project_id, user_id=user_id,
                         missing_id=args["calculation"].strip(),
@@ -843,7 +843,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 if entry.get("status") == "waiting_input":
                     result_of_call["needs_input"] = True
                 elif entry.get("use"):  # no calculator by that name: what can be called instead
-                    result_of_call["result"] = tools.no_such_calculator(sheet.entry_name(entry.get("entry")))
+                    called = sheet.entry_name(entry.get("entry"))
+                    result_of_call["result"] = tools.refused_calculator(called) or tools.no_such_calculator(called)
                 elif entry.get("status") != "done":
                     result_of_call["error"] = entry.get("error") or "the step did not run"
             elif name == catalogue.LOOKUP:
