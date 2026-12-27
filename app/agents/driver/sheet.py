@@ -195,6 +195,17 @@ def _kept(step: Any) -> List[Dict[str, Any]]:
     return [r for r in held if isinstance(r, dict) and r]
 
 
+def _held_values(step: Any) -> List[Dict[str, Any]]:
+    """Every value a done step holds: its own result (``_kept``), then each
+    other figure or date of the same run held beside it (``also``). What
+    shows a step or gives a figure its source reads these; a bare step id
+    still means the step's own result alone."""
+    if not _kept(step):
+        return []
+    also = step.get("also") if isinstance(step.get("also"), list) else []
+    return _kept(step) + [r for r in also if isinstance(r, dict) and r]
+
+
 def _holds_non_finite(value: Any) -> bool:
     """True when ``value`` is, or holds at any depth (an object's values, a
     list's items), a float that is NaN or an infinity."""
@@ -380,16 +391,20 @@ def _fetch(sheet: Dict[str, Any], givens: Dict[str, Any], ref: str) -> Tuple[Any
     if _GIVEN_ID.match(ref):
         given = givens.get(ref)
         return (None, f"given {ref} is not on the sheet") if given is None else (_held(given), "")
+    # A bare step id is the step's own result; ``s1.<name>`` also finds a
+    # value the same run holds beside it (``also``).
     sid = _step_named(ref)
     wanted = ref[len(sid) + 1:]
-    kept = _kept(_step(sheet, sid))
+    step = _step(sheet, sid)
+    kept = _kept(step)
     if not kept:
         return None, f"step {sid} has no result yet"
-    found = [r for r in kept if r.get("name") == wanted] if wanted else kept
+    named = _held_values(step)
+    found = [r for r in named if r.get("name") == wanted] if wanted else kept
     if len(found) == 1:
         return _held(found[0]), ""
     what = f"keeps no figure named {wanted!r}" if wanted else "keeps several figures and the input names none"
-    return None, f"step {sid} {what}; write one of: " + ", ".join(f"{sid}.{r.get('name')}" for r in kept)
+    return None, f"step {sid} {what}; write one of: " + ", ".join(f"{sid}.{r.get('name')}" for r in named)
 
 
 def record_result(sheet: Dict[str, Any], step_id: str, call_id: str,
@@ -523,14 +538,14 @@ def close_answered(sheet: Dict[str, Any]) -> Dict[str, Any]:
 
 def code_results(sheet: Any) -> List[Dict[str, Any]]:
     """The results code wrote on the sheet: every figure of each done step,
-    with its step id, entry, output name, value and unit exactly as written. The
+    its own and those held beside them (``_held_values``), with its step id, entry, output name, value and unit exactly as written. The
     model cannot write a step (``apply_update`` refuses it), so every row
     here is a figure from code. Anything not shaped like a sheet gives []."""
     if not isinstance(sheet, dict):
         return []
     rows: List[Dict[str, Any]] = []
     for st in sheet.get("steps") or []:
-        for result in _kept(st):
+        for result in _held_values(st):
             value = _figure(result)
             if value is None:
                 continue
@@ -608,7 +623,7 @@ def for_panel(sheet: Dict[str, Any]) -> Dict[str, Any]:
 
     out = copy.deepcopy(sheet)
     held = [g for g in out.get("givens") or [] if isinstance(g, dict)]
-    held += [r for s in out.get("steps") or [] for r in _kept(s)]
+    held += [r for s in out.get("steps") or [] for r in _held_values(s)]
     for item in held:
         item["unit_shown"] = unit_tokens.shown(str(item.get("unit") or ""), item.get("value"))
     return out
@@ -892,6 +907,72 @@ def _held_output(spec: Any, result: Dict[str, Any], output: str) -> Optional[Dic
     return None
 
 
+#: The longest text a step carries beside its values; a longer one is cut to
+#: this length and ends with "…".
+SAID_CHARS = 200
+#: The most items of a list of words a step carries; a longer list is named.
+SAID_ITEMS = 20
+
+
+def _short(text: str) -> str:
+    """``text`` stripped, cut to SAID_CHARS with "…" as its last character
+    when it is longer."""
+    text = text.strip()
+    return text if len(text) <= SAID_CHARS else text[:SAID_CHARS - 1].rstrip() + "…"
+
+
+def _word(value: Any) -> bool:
+    """A yes/no, or a text that is not blank: what a run says in words."""
+    return isinstance(value, bool) or (isinstance(value, str) and bool(value.strip()))
+
+
+def _also(spec: Any, result: Dict[str, Any], supplied: Any, kept: List[str]) -> List[Dict[str, Any]]:
+    """Every other figure or date this run returned that a step can hold, as
+    a held value (name, value, unit), beside the outputs the step keeps. A
+    text or a yes/no is what the run says in words (``_said``), not a value
+    held beside the step's own."""
+    from app.lib import formula_registry
+
+    held = (_held_output(spec, result, k) for k in _several_outputs(spec, result, supplied) if k not in kept)
+    return [h for h in held if h is not None and h.get("kind") in (None, formula_registry.DATE_KIND)]
+
+
+def _said(result: Dict[str, Any], held_names: List[str], supplied: Any) -> Tuple[Dict[str, Any], List[str]]:
+    """What a run says in words beside the values the step holds, and the
+    names of what it returned that is held nowhere. A text is carried, cut
+    at SAID_CHARS and marked when longer. A record gives its texts and
+    yes/no members; its other members are named, never carried: a figure
+    reaches the model only as a held value with its source. A list of texts
+    or yes/no of at most SAID_ITEMS items is carried item by item; any other
+    list is named. None, an empty record, an empty list and a blank text are
+    absence: neither carried nor named. An input handed back unchanged is
+    the step's own input, already on the step."""
+    said: Dict[str, Any] = {}
+    left: List[str] = []
+    for key, value in result.items():
+        if value is None or (isinstance(value, (dict, list)) and not value):
+            continue
+        if key in held_names or key.endswith("_unit") or key == "method":
+            continue
+        if key in (supplied or {}) and supplied[key] == value:
+            continue
+        if isinstance(value, bool):
+            said[key] = value
+        elif isinstance(value, str):
+            if value.strip():
+                said[key] = _short(value)
+        elif isinstance(value, dict):
+            words = {k: (_short(v) if isinstance(v, str) else v) for k, v in value.items() if _word(v)}
+            if words:
+                said[key] = words
+            left.extend(f"{key}.{k}" for k, v in value.items() if k not in words and v is not None)
+        elif isinstance(value, list) and len(value) <= SAID_ITEMS and all(map(_word, value)):
+            said[key] = [_short(v) if isinstance(v, str) else v for v in value]
+        else:
+            left.append(key)
+    return said, left
+
+
 #: The word the unit table reads as money in no currency named.
 _ANY_CURRENCY = "currency"
 
@@ -1074,14 +1155,29 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
         return _end(status="failed", error=(
             f"output {kept[0]!r} of {name} is {'a table' if kind == 'table' else 'empty'}: "
             "a step keeps one value (a number, a date, a text or a yes/no)"))
+    # The run's other figures and dates, held beside the step's own (a later
+    # step reads them as s1.<name>).
+    others = _also(spec, result, supplied, kept)
     # Money whose formula declares no currency of its own is in the one
-    # currency the step's own money quantities name.
-    code = _one_currency(out, step_id, spec) if any(_currencies(h["unit"]) for h in held) else ""
+    # currency the step's own money quantities name: the step's own result
+    # and those held beside it alike.
+    code = (_one_currency(out, step_id, spec)
+            if any(_currencies(h["unit"]) for h in (*held, *others)) else "")
     held = [{**h, "unit": _in_currency(h["unit"], code)} for h in held]
     done = {"status": "done", **({"result": held[0]} if len(held) == 1 else {"results": held}),
             "inputs": supplied}
     if result.get("method"):
         done["method"] = str(result["method"])
+    # Nothing the run returned disappears: its other figures and dates are
+    # held beside the step's own, what it said in words is carried, and what
+    # the step holds nowhere is named.
+    if others:
+        done["also"] = [{**h, "unit": _in_currency(h["unit"], code)} for h in others]
+    said, left = _said(result, [*kept, *(h["name"] for h in others)], supplied)
+    if said:
+        done["says"] = said
+    if left:
+        done["not_kept"] = left
     # An optional input this run took from the formula's default, found by
     # the rule the calculator path uses, so the model reading the step back
     # can re-plan with the value the user meant; and every step this one

@@ -120,7 +120,10 @@
           "a_unit": "m",
           "b_unit": "m"
         },
-        "method": "12 m * 0.6 m = 7.2 m2"
+        "method": "12 m * 0.6 m = 7.2 m2",
+        "says": {
+          "standard": "arithmetic"
+        }
       },
       {
         "id": "s2",
@@ -140,7 +143,10 @@
           "a_unit": "m2",
           "b_unit": "nr"
         },
-        "method": "7.2 m2 * 7 nr = 50.4 m2"
+        "method": "7.2 m2 * 7 nr = 50.4 m2",
+        "says": {
+          "standard": "arithmetic"
+        }
       },
       {
         "id": "s3",
@@ -160,7 +166,10 @@
           "a_unit": "m2",
           "b_unit": "nr"
         },
-        "method": "50.4 m2 * 2 nr = 100.8 m2"
+        "method": "50.4 m2 * 2 nr = 100.8 m2",
+        "says": {
+          "standard": "arithmetic"
+        }
       }
     ],
     "missing": [],

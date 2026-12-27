@@ -383,7 +383,10 @@ def sheet_schemas() -> List[Dict[str, Any]]:
             "description": ("Run one plan step. Code resolves its inputs from the sheet, converts them to "
                             "the formula's units, runs the formula and writes the result on the sheet. "
                             "A step "
-                            "keeps single values: a calculator whose result is a table is called directly."),
+                            "keeps single values: a calculator whose result is a table is called directly. "
+                            "Beside the step's own result the step holds the run's other figures and dates "
+                            "(also: a later step reads one as s1.<name>), what the run said in words (says) "
+                            "and the names of what it returned that the step holds nowhere (not_kept)."),
             "parameters": {"type": "object", "properties": {"step": {"type": "string"}},
                            "required": ["step"]}}},
     ]

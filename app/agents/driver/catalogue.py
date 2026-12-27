@@ -743,23 +743,26 @@ def _bare_size(entry: Dict[str, Any]) -> int:
     return len(json.dumps({k: v for k, v in entry.items() if k != paged}, default=str))
 
 
-def _document_part(entry: Dict[str, Any], later: List[Dict[str, Any]], start: int,
-                   free: int) -> Tuple[Dict[str, Any], int]:
-    """The knowledge file ``entry`` with as much of its text as its share of
-    ``free`` characters holds: the entries asked for after it (``later``) keep
-    their place, and the files among them an equal share. One whose share holds
-    no part of it comes without text, its ``parts_total`` stated, so no entry
-    asked for is lost to another one's text."""
+def _first_part_chars(entry: Dict[str, Any], start: int) -> int:
+    """The characters of the first part of a knowledge file's text that a
+    lookup would return from ``start``; 0 when there is none."""
     import json
 
+    items = entry.get("states") or []
+    return len(json.dumps(items[start], default=str)) if 0 <= start < len(items) else 0
+
+
+def _document_part(entry: Dict[str, Any], later: List[Dict[str, Any]], start: int,
+                   free: int) -> Tuple[Dict[str, Any], int]:
+    """The knowledge file ``entry`` with as many whole parts of its text as
+    its share of ``free`` characters holds, and never none (``_fit_teaching``):
+    a rule asked for is not returned as a title. The entries asked for after
+    it (``later``) keep their place, and the files among them an equal share;
+    one that no longer fits after the file's first part is named under
+    ``not_returned`` by ``lookup``."""
     files = 1 + sum(1 for e in later if is_file(e))
     spare = free - _bare_size(entry) - sum(map(_bare_size, later))
-    room = _bare_size(entry) + max(spare, 0) // files
-    part, at = _fit_teaching(entry, start, room, "states")
-    if later and len(json.dumps(part, default=str)) > room:
-        part.update(states=[], parts_returned=0)
-        at = part["parts_from"] - 1
-    return part, at
+    return _fit_teaching(entry, start, _bare_size(entry) + max(spare, 0) // files, "states")
 
 
 def with_practice(entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -835,8 +838,10 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     ``not_returned`` and ids the catalogue does not hold under ``unknown``.
     Never the whole catalogue. An encoded rule comes with its own full text
     (``catalogue_knowledge.with_own_text``), a knowledge file with its text,
-    in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``: the
-    text takes the room the other entries asked for leave (``_document_part``).
+    in whole parts like a kernel's teaching: as many as its share of the room
+    the other entries asked for leave within ``LOOKUP_CHARS``, and never fewer
+    than one (``_document_part``); the entries after it that no longer fit are
+    named under ``not_returned``.
     A workflow comes with the approved practice that names it
     (``with_practice``) and every input it is said to take (``with_inputs``),
     a calculator with what each optional choice runs on when not given
@@ -877,10 +882,16 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     opened = [with_inputs(with_defaults(with_practice(with_own_text(e)))) for e in found[:MAX_LOOKUP]]
     for n, entry in enumerate(opened):
         if is_file(entry) and entry.get("states"):
+            # The file's text takes whole parts in what is free when it is
+            # reached, never fewer than one. A file whose shell and first part
+            # would pass the loop's hard limit is named under not_returned, so
+            # it gets its room on the next call.
+            start = first_part if n == 0 else 0
             free = min(limit, LOOKUP_CHARS) - LOOKUP_MARGIN - size
-            if returned and _bare_size(entry) > free:
+            hard = limit - LOOKUP_MARGIN - size
+            if returned and _bare_size(entry) + _first_part_chars(entry, start) > hard:
                 break
-            part, at = _document_part(entry, opened[n + 1:], first_part if n == 0 else 0, free)
+            part, at = _document_part(entry, opened[n + 1:], start, free)
             returned.append(part)
             size += len(json.dumps(part, default=str))
             if at < part["parts_total"] and following is None:

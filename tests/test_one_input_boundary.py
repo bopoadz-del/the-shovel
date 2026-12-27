@@ -264,8 +264,11 @@ def test_a_date_step_runs_on_given_dates_and_holds_its_result_as_a_date(
     assert second["status"] == "done", second
     assert second["result"] == {"name": "elapsed_days", "value": elapsed, "unit": "d"}
     assert sheet["done"] is True
-    # The held date is no figure: only the number is a result code wrote as one.
-    assert [row["step"] for row in ws.code_results(sheet)] == ["s2"]
+    # The held date is no figure: only the numbers are results code wrote as
+    # one -- the step's own and the run's others held beside it (``also``).
+    assert [(row["step"], row["name"]) for row in ws.code_results(sheet)] == [
+        ("s2", "elapsed_days"), *(("s2", h["name"]) for h in second["also"])]
+    assert {h["name"] for h in second["also"]} >= {"elapsed_weeks", "days_counting_both_dates"}
     # The same two calls on the direct calculator give the same results.
     door = cf.run_calculation("calendar_date_step",
                               {"start_date": start, "amount": amount, "period_unit": period})

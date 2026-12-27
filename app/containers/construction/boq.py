@@ -1046,8 +1046,14 @@ class ConstructionBoqMixin:
         else:
             gross_valuation = round(contract_value * work_done_pct, 2)
         retention_held = round(gross_valuation * retention_pct, 2)
+        # A stated recovery percentage is applied to this valuation; it is
+        # capped by the advance only when the advance is known. With no
+        # advance known and no percentage stated, nothing is recovered.
+        owed = gross_valuation * advance_recovery_pct
+        advance_known = advance_payment > 0
         advance_recovered = round(
-            min(advance_payment, gross_valuation * advance_recovery_pct), 2
+            min(advance_payment, owed) if advance_known
+            else (owed if stated_recovery is not None else 0.0), 2
         )
         net_this_period = round(
             gross_valuation - retention_held - advance_recovered - previous_certified, 2
@@ -1066,6 +1072,11 @@ class ConstructionBoqMixin:
                 (src["previous_certified"] for src in (p, data, fig)
                  if isinstance(src, dict) and src.get("previous_certified") not in (None, "")), None)),
         ) if value is None]
+        if stated_recovery is not None and not advance_known:
+            not_given.append(
+                "the advance paid (advance_percent with contract_value, or advance_payment): "
+                "the recovery is the stated percentage of this valuation, not capped by what "
+                "is left of the advance")
         not_given_line = f" Not given: {'; '.join(not_given)}." if not_given else ""
         defaults_used = [
             {"parameter": key, "label": label, "value": round(rate * 100, 4), "unit": "%"}

@@ -1270,11 +1270,14 @@ def test_an_index_line_cuts_a_long_name_to_80_characters(name):
 
 
 @pytest.mark.parametrize("found, rest", [(13, 1), (20, 8)])
-def test_a_lookup_of_more_than_twelve_found_ids_returns_twelve(found, rest):
-    # The smallest entries, asked smallest first, so the first twelve fit the size cap
-    # whichever lines are on (a line that is on carries its words and is larger).
-    every = catalogue.entries()
-    ids = [i for _, i in sorted((len(json.dumps(e, default=str)), e["id"]) for e in every)[:found]]
+def test_a_lookup_of_more_than_twelve_found_ids_returns_twelve(monkeypatch, found, rest):
+    # The count cap, on entries small enough that twelve always fit the size
+    # cap: the catalogue's own smallest twelve no longer do, now that a
+    # knowledge file comes with at least one part of its text.
+    small = [{"id": f"formula:zz_cap_{i:02d}", "kind": "formula", "name": f"cap {i}", "teaching": "t"}
+             for i in range(found)]
+    monkeypatch.setattr(catalogue, "entries", lambda: small)
+    ids = [e["id"] for e in small]
     out = catalogue.lookup(ids)
     assert len(out["entries"]) == 12
     assert out["not_returned"] == ids[12:] and len(out["not_returned"]) == rest

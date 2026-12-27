@@ -76,8 +76,9 @@ def test_a_sheet_turn_tells_each_step_and_shows_the_sheet_after_each_round(
         "1.1": [1, "Point of view: Quantities Hat", True, False, ""],
         "1.2": [1, f"Working sheet: slab length {length} m, slab width {width} m, slab thickness 0.3 m, "
                    f"wastage factor {factor}; to work out: Concrete volume, Arithmetic step", True, False, ""],
+        # The step's own figure, then the run's others held beside it (also).
         "2.1": [2, f"Concrete volume: length {length} m, width {width} m, thickness 0.3 m", True, False,
-                f"Volume is {volume} m³"],
+                f"Volume is {volume} m³; Quantity is 1; Net volume is {volume} m³ and 1 more"],
         "2.2": [2, f"Arithmetic step: first value {volume} m³, second value {factor}, operator multiply",
                 True, False, f"Result is {ordered} m³"],
     }
@@ -193,7 +194,8 @@ def test_the_rows_reach_the_page(monkeypatch, length):
     events = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: {")]
     assert any(e.get("mode") == "driver" for e in events if e["type"] == "start")
     assert _rows(events)["2.1"] == [2, f"Concrete volume: length {length} m, width 10 m, thickness 0.3 m",
-                                    True, False, f"Volume is {length * 3} m³"]
+                                    True, False,
+                                    f"Volume is {length * 3} m³; Quantity is 1; Net volume is {length * 3} m³ and 1 more"]
     sheets = [e for e in events if e["type"] == "sheet"]
     assert [s["round"] for s in sheets] == [1, 2] and sheets[1]["sheet"]["steps"][0]["id"] == "s1"
 

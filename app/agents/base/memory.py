@@ -12,6 +12,7 @@ whether the owner verified it. Every call returns a ``trace`` entry
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Sequence
 
 from app.agents.core.tool_registry import ToolCall, tool
@@ -22,8 +23,26 @@ from app.lib.formula_registry import Param
 _NAME = {
     "type": "string",
     "description": "The note's name: letters, digits, '-' or '_', at most 64 characters; "
-                   "'.json' optional.",
+                   "'.json' optional. Any other name is made valid: a file extension at its end "
+                   "is dropped and every run of other characters becomes one '_'; the note is "
+                   "read back by the name given.",
 }
+
+
+def saved_name(name: str) -> str:
+    """The name a note is kept under: the name given without a file
+    extension (a dot, a letter, then up to four letters or digits, at the
+    end), every run of characters outside letters, digits, '-' and '_' as
+    one '_', at most 64 characters."""
+    stem = re.sub(r"\.[A-Za-z][A-Za-z0-9]{0,4}$", "", str(name or "").strip())
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_")[:64]
+
+
+def _stored(name: Any) -> Any:
+    """The name a tool hands the store for ``name``: its saved name; a name
+    whose saved name is empty (blank, dots only, not text) goes as given, so
+    the store refuses it in the words of the rule."""
+    return saved_name(name) if isinstance(name, str) and saved_name(name) else name
 
 #: What notes are, the one text the model reads it in.
 NOTES_ARE = (
@@ -93,9 +112,10 @@ def turn_of(call: ToolCall) -> str:
 
 def _traced_name(name: Any) -> Any:
     """The note name as the trace may keep it: the stored name when the name
-    is a valid one, else None. A refused name is free text from the model
-    (it can hold the user's words), and the trace goes to the turn's log
-    line, which keeps ids and never text."""
+    given is a valid one, else None. A refused name, and a name the tool made
+    valid (``saved_name``), is free text from the model (it can hold the
+    user's words), and the trace goes to the turn's log line, which keeps
+    ids and never text."""
     return llm_memory.valid_name(name)
 
 
@@ -158,7 +178,7 @@ def told_on_a_delegated_turn(figures: list) -> str:
 async def handle_write_memory(call: ToolCall) -> dict:
     name, turn = call.args.get("name"), turn_of(call)
     try:
-        done = await off_loop(llm_memory.write_retrying, call.project_id or "", name,
+        done = await off_loop(llm_memory.write_retrying, call.project_id or "", _stored(name),
                               call.args.get("data"), turn, users_words(call), True)
     except llm_memory.ToldRefused as exc:
         # On a delegated turn the check had no user's words to hold the
@@ -169,10 +189,15 @@ async def handle_write_memory(call: ToolCall) -> dict:
         return _refused(call, "write", ASKED_ON_A_DELEGATED_TURN if call.depth else str(exc), name)
     except llm_memory.MemoryRefused as exc:
         return _refused(call, "write", str(exc), name)
+    # A name made valid is said, so the model knows what the note is under;
+    # it is read back by the name given as well.
+    renamed = {"saved_as": (f"The note is kept as {done['name']!r}: the name given, {name!r}, made "
+                            "valid (letters, digits, '-' or '_'). It is read back by either name.")
+               } if done["name"] != name else {}
     return {"name": call.name, "ok": True,
             "result": {"status": "success", "written": done["name"], "bytes": done["bytes"],
-                       "replaced": not done["created"]},
-            "trace": {"memory": "write", "name": done["name"], "bytes": done["bytes"],
+                       "replaced": not done["created"], **renamed},
+            "trace": {"memory": "write", "name": _traced_name(name), "bytes": done["bytes"],
                       "turn": turn, "ok": True}}
 
 
@@ -182,7 +207,7 @@ async def handle_write_memory(call: ToolCall) -> dict:
 async def handle_read_memory(call: ToolCall) -> dict:
     name = call.args.get("name")
     try:
-        note = await off_loop(llm_memory.read, call.project_id or "", name)
+        note = await off_loop(llm_memory.read, call.project_id or "", _stored(name))
     except llm_memory.MemoryRefused as exc:
         return _refused(call, "read", str(exc), name)
     told = llm_memory.told_by_user(note["data"])
@@ -192,7 +217,7 @@ async def handle_read_memory(call: ToolCall) -> dict:
                                       llm_memory.asked_words(note["data"])),
                        "name": note["name"], "written_at": note["written_at"],
                        "told_by_user": told, "data": note["data"]},
-            "trace": {"memory": "read", "name": note["name"], "bytes": note["bytes"],
+            "trace": {"memory": "read", "name": _traced_name(name), "bytes": note["bytes"],
                       "turn": turn_of(call), "ok": True}}
 
 
