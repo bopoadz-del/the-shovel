@@ -1362,7 +1362,7 @@
     },
     {
       "id": "tool:look_ahead",
-      "fingerprint": "sha256:eec0468d13b8d6d9",
+      "fingerprint": "sha256:7371a02ea7ffa62f",
       "stage": 100,
       "approved": true,
       "purpose": "Lists, from activities listed in the call (rows read first from whichever document holds the programme, for a .xer by programme_file_read) or from a Primavera programme file (.xer) passed as a file, not as a document id, the activities whose dates overlap a look-ahead window (weeks or days from an as-of or data date), each with remaining duration, total float, critical flag, WBS and name. With no .xer resolved and no activities listed it returns an error asking for one; it never makes up rows.",
@@ -1375,7 +1375,7 @@
     },
     {
       "id": "tool:resource_histogram",
-      "fingerprint": "sha256:70571e469e721a37",
+      "fingerprint": "sha256:ac6d7d61e74a0c2b",
       "stage": 100,
       "approved": true,
       "purpose": "Time-phases a Primavera P6 programme's (.xer) own resource assignments into periods as a manpower histogram, after a CPM run for the early dates. A programme with no resource loading gives an activity-count histogram, never a made-up labour split. A week period is the project's declared working days per week and a month period is a calendar month from the start date, so it needs the project's working week (work_weekdays and holidays, on the call or the project profile) and refuses naming it when none is declared. With no .xer resolved it returns an error.",
@@ -1408,10 +1408,10 @@
     },
     {
       "id": "workflow:look_ahead",
-      "fingerprint": "sha256:f1995f554fd6deb1",
+      "fingerprint": "sha256:3466f72b8b14064e",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs the activities passed as rows read from the programme, whichever document holds it (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file; a document id given as the programme file is not opened (each with its name, start and finish dates), and the data date. Inputs (run_workflow params): Programme file (schedule_file), Activities (activities), Window (weeks) (weeks), Data date (data_date).",
+      "purpose": "Produces a three-to-four-week look-ahead of the activities due in the window, with float and critical flags, run through run_workflow. For when the user asks what work is coming up in the next weeks from the programme. Needs the activities passed as rows read from the programme, whichever document holds it (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) given by its document id (each with its name, start and finish dates), and the data date. Inputs (run_workflow params): Primavera programme file (.xer): the document's id, from list_project_documents (schedule_file), Activities (activities), Window (weeks) (weeks), Data date (data_date).",
       "not_to_be_confused_with": [
         {
           "id": "tool:look_ahead",
@@ -1421,10 +1421,10 @@
     },
     {
       "id": "workflow:resource_histogram",
-      "fingerprint": "sha256:53db899f0a7f8bf0",
+      "fingerprint": "sha256:131645aac7902809",
       "stage": 100,
       "approved": true,
-      "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from bill items or a brief it first builds the work breakdown and says its labour figures are an estimate. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
+      "purpose": "Produces a manpower histogram, the workers needed in each period, run through run_workflow. From activities given in the call (each with its duration, its predecessors and its workers by trade) it time-phases exactly those figures by their logic and adds nothing; from a resource-loaded Primavera programme (.xer), given by its document id in schedule_file, it time-phases the programme's own resource assignments; from bill items or a brief it first builds the work breakdown and says its labour figures are an estimate. It needs the project's working week and refuses naming it when none is declared; a row it cannot read is refused by its id.",
       "not_to_be_confused_with": [
         {
           "id": "tool:resource_histogram",
@@ -1455,6 +1455,19 @@
         {
           "id": "formula:cpm_network",
           "difference": "That calculator runs one network as given; this workflow runs it before and after the user's cuts and says what the cuts saved."
+        }
+      ]
+    },
+    {
+      "id": "workflow:progress_tracker",
+      "fingerprint": "sha256:89128ee1a298cb64",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces progress against plan from planned and actual percent complete, with the variance, an actual-over-planned index (a progress proxy, not classic earned value), the value earned and planned on a contract value, and each activity's variance, run through run_workflow. For when the user gives planned and actual percent complete, overall or per activity, and asks whether the works are ahead or behind. Needs planned and actual percent complete, or a list of activities with both; a contract value for the money figures, and the actual cost for a cost variance. Inputs (run_workflow params): Planned percent complete (planned_percent), Actual percent complete (actual_percent), Contract value (contract_value), Actual cost (actual_cost), Activities, a list of rows: name, planned_percent, actual_percent (activities), Reporting period (reporting_period).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:evm_calculate",
+          "difference": "That one is classic earned value from planned value, earned value and actual cost; this one compares planned and actual percent complete, a progress proxy."
         }
       ]
     }

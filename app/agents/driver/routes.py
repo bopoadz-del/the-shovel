@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 RUN_WORKFLOW = "run_workflow"
 
@@ -18,7 +18,7 @@ def catalogue() -> List[str]:
     method are one workflow; the method's own name stands for it."""
     from app.core.predefined_reasoning import WORKFLOW_REGISTRY, container_action_names
 
-    actions = container_action_names()
+    actions = container_action_names(for_model=True)
     bound: Dict[str, Any] = {}
     if actions:
         try:
@@ -91,6 +91,36 @@ def card_overlaps(declared: Dict[str, Dict[str, Any]], limit: float = OVERLAP_LI
             if share >= limit:
                 out.append(f"{a} / {b}: {share:.2f}")
     return out
+
+
+def file_inputs(name: str) -> List[str]:
+    """The inputs of a workflow that take a file (its card's ``files``)."""
+    return [str(k) for k in (cards().get(name) or {}).get("files") or []]
+
+
+def _files_by_document(action: str, params: Dict[str, Any],
+                       project_id: Optional[str]) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Each file input, given as a document id of this project, as the
+    path of that document's file on this disk. Anything else given in a
+    file input is refused by name: the model is never the source of a path."""
+    from app.core import projects
+
+    out = dict(params)
+    for key in file_inputs(action):
+        given = out.get(key)
+        if given in (None, "", []):
+            continue
+        paths = []
+        for doc_id in (given if isinstance(given, list) else [given]):
+            doc = projects.get_document(str(doc_id)) if project_id else None
+            mine = bool(doc) and doc.get("project_id") == project_id
+            path = projects.local_document_path(doc) if mine else ""
+            if not path:
+                return out, (f"{key}: {doc_id!r} is not a document of this project held on "
+                             "this platform. Give the document's id from list_project_documents.")
+            paths.append(path)
+        out[key] = paths if isinstance(given, list) else paths[0]
+    return out, None
 
 
 def card_inputs(name: str) -> Dict[str, str]:
@@ -211,6 +241,11 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
         context["deliverable"] = args["deliverable"]
     from app.core.offload import off_loop as _off
 
+    # A file input is a document id of this project, read here as its file's
+    # path on this disk; a path given by the model never reaches a file read.
+    params, refused = await _off(_files_by_document, action, params, safe_project_id)
+    if refused:
+        return {"ok": False, "workflow": action, "missing": refused, "inputs": card_inputs(action)}
     # A database read: never on the event loop.
     resolved, ask = await _off(_resolve_predefined_file_params, action, safe_project_id, params, user_message)
     if ask:

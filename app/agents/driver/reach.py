@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Set
 
 #: Why something held is not offered (config/not_offered.yaml, ``because``).
-BECAUSE = ("owner_dropped", "plumbing", "infrastructure", "read_by", "same_as")
+BECAUSE = ("owner_dropped", "plumbing", "infrastructure", "read_by",
+           "same_as", "switched_off", "model_does_it")
 
 _ROOT = Path(__file__).resolve().parents[3]
 _PATH = _ROOT / "config" / "not_offered.yaml"
@@ -98,6 +99,14 @@ def _load() -> Dict[str, Dict[str, Dict[str, Any]]]:
     return {kind: dict(raw.get(kind) or {}) for kind in ("actions", "blocks")}
 
 
+def _a_feature_switch(switch: Any) -> bool:
+    """``switch`` is the switch of a feature the platform registers
+    (``app.core.features``)."""
+    from app.core import features
+
+    return bool(switch) and any(features.get(n).switch == switch for n in features.names())
+
+
 def _names_the_block(at: Any, block: str) -> bool:
     """``at`` (path:line) is a line of the repository that names ``block``."""
     path, _, line = str(at or "").rpartition(":")
@@ -110,8 +119,11 @@ def _names_the_block(at: Any, block: str) -> bool:
 def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
     """config/not_offered.yaml, checked against what is held and offered now.
     Raises ``ReachError`` for a reason not in ``BECAUSE``, a name the model
-    is offered, a drop that does not say when, a read_by or same_as whose
-    target is not offered, or a block's read_by line that does not name it.
+    is offered, a drop that does not say when, a read_by whose target is not
+    offered, a same_as whose target is neither offered nor named read_by, a
+    block's read_by line that does not name it, a switched_off entry whose
+    switch no registered feature has, or a model_does_it entry that does not
+    say why.
     A name the platform does not hold here is not checked (``unknown``)."""
     named = _load()
     now = held()
@@ -131,6 +143,10 @@ def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
                 problems.append(f"{where}: the model is offered it")
             if why == "owner_dropped" and not entry.get("said"):
                 problems.append(f"{where}: a drop says when the owner said it")
+            if why == "switched_off" and not _a_feature_switch(entry.get("switch")):
+                problems.append(f"{where}: switch {entry.get('switch')!r} is no registered feature's")
+            if why == "model_does_it" and not entry.get("said"):
+                problems.append(f"{where}: says why the model does it")
             if why == "read_by":
                 target = entry.get("tool") or entry.get("workflow")
                 door = "tools" if entry.get("tool") else "workflows"
@@ -140,8 +156,9 @@ def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
                     problems.append(f"{where}: {entry.get('at')!r} is no line that names it")
             if why == "same_as":
                 other = entry.get("action") if kind == "actions" else entry.get("block")
-                if not now[kind].get(other):
-                    problems.append(f"{where}: the same as {other!r}, which is not offered")
+                read = (entries.get(other) or {}).get("because") == "read_by"
+                if not (now[kind].get(other) or read):
+                    problems.append(f"{where}: the same as {other!r}, which is not offered or read by one")
     if problems:
         raise ReachError("; ".join(problems))
     return named

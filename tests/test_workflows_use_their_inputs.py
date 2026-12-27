@@ -53,12 +53,12 @@ def _no_model(monkeypatch):
     monkeypatch.setattr(llm_client, "complete_json", _no_provider, raising=False)
 
 
-async def _run(workflow: str, params: dict, message: str = "") -> dict:
+async def _run(workflow: str, params: dict, message: str = "", project_id=None) -> dict:
     from app.agents.driver import routes
     return await routes.run(
         {"workflow": workflow, "params": params, "deliverable": True},
         message or f"run {workflow}",
-        None, None, None,
+        project_id, "system" if project_id else None, None,
     )
 
 
@@ -286,23 +286,35 @@ import os as _os
 _XER = _os.path.join(_os.path.dirname(__file__), "fixtures", "resource_loaded.xer")
 
 
+@pytest.fixture
+def xer():
+    """``(project_id, document_id)``: the resource-loaded programme stored as a
+    document of a project; a file input is given to a workflow by its id."""
+    from app.core import projects
+
+    pid = projects.create_project(f"programme {_os.urandom(4).hex()}")["id"]
+    doc = projects.add_document(project_id=pid, original_name="resource_loaded.xer",
+                                stored_as="resource_loaded.xer", file_path=_XER)
+    return pid, doc["id"]
+
+
 @pytest.mark.asyncio
-async def test_resource_histogram_workflow_uses_schedule_file_and_work_weekdays():
+async def test_resource_histogram_workflow_uses_schedule_file_and_work_weekdays(xer):
     # With a schedule file and the working week, the workflow time-phases the
     # file into periods (it no longer builds a WBS from an empty brief and drops
     # the working week).
     a = _answer(await _run("resource_histogram",
-                           {"schedule_file": _XER, "period_unit": "week",
-                            "work_weekdays": [0, 1, 2, 3, 4], "holidays": []}))
+                           {"schedule_file": xer[1], "period_unit": "week",
+                            "work_weekdays": [0, 1, 2, 3, 4], "holidays": []}, project_id=xer[0]))
     assert "resource_histogram" in a or "histogram" in a.lower()
     assert "W1" in a or "period" in a.lower() or "worker" in a.lower()
 
 
 @pytest.mark.asyncio
-async def test_resource_histogram_workflow_refuses_weekly_without_working_week():
+async def test_resource_histogram_workflow_refuses_weekly_without_working_week(xer):
     # Weekly periods need the working week; without it the workflow refuses and
     # names what it needs, never a fabricated calendar.
-    out = await _run("resource_histogram", {"schedule_file": _XER, "period_unit": "week"})
+    out = await _run("resource_histogram", {"schedule_file": xer[1], "period_unit": "week"}, project_id=xer[0])
     blob = json.dumps(out).lower()
     assert out.get("ok") is False or "working week" in blob or "work_weekdays" in blob
 
@@ -315,7 +327,7 @@ async def test_resource_histogram_workflow_refuses_weekly_without_working_week()
     ([0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3, 4]),
 ])
 @pytest.mark.asyncio
-async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch, week, other):
+async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch, xer, week, other):
     from app.core import predefined_reasoning as pr
     from app.dependencies import get_block_instance
 
@@ -336,8 +348,8 @@ async def test_resource_histogram_workflow_and_tool_agree_on_periods(monkeypatch
                 "period_unit": "week", "work_weekdays": wk, "holidays": []}
 
     tool = (await con.execute(_env(week)))["result"]
-    await _run("resource_histogram", {"schedule_file": _XER, "period_unit": "week",
-                                      "work_weekdays": week, "holidays": []})
+    await _run("resource_histogram", {"schedule_file": xer[1], "period_unit": "week",
+                                      "work_weekdays": week, "holidays": []}, project_id=xer[0])
     wf = captured[-1]["result"]
     # Same file + same working week: the workflow agrees with the tool, period
     # for period, and both read the week that was given.

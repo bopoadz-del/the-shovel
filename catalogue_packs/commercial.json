@@ -813,6 +813,32 @@
       "stage": 100,
       "approved": true,
       "purpose": "Produces value-engineering alternatives with savings and their quality and schedule impact, run through run_workflow. For when the user asks how to reduce the cost of priced work without losing function. Needs a priced BOQ. Inputs (run_workflow params): Priced bill of quantities (boq), Target reduction as a fraction of the project cost (target_reduction)."
+    },
+    {
+      "id": "workflow:benchmark_lookup",
+      "fingerprint": "sha256:e213891d634f8ecc",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces rates from the typed rate card for a named asset type, for one item or for a bill priced line by line; where the card holds no comparable rate, the historical benchmark book's rate, labelled indicative, run through run_workflow. For when the user asks what rate an item or a bill would be priced at from the rate card or the benchmark book. Needs the item, or the bill's lines, and the asset type to price from; a bill with no asset type gets the card's asset types back instead of a total, and a line with no comparable rate is left without one. Inputs (run_workflow params): Item (item), Unit (unit), Quantity (quantity), Asset type of the rate card (asset_type), Currency (currency), Bill lines, a list of rows: description, quantity, unit (line_items), BOQ file: the document's id, from list_project_documents (file_path), Location (location), Project type (project_type).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:estimate_costs",
+          "difference": "That one prices quantities into a whole estimate with overhead, profit and contingency added; this one gives the rate an item or a bill line takes from the rate card or the benchmark book."
+        }
+      ]
+    },
+    {
+      "id": "workflow:estimate_costs",
+      "fingerprint": "sha256:30af3013a11bba20",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces a rough cost estimate priced from indicative benchmark rates line by line, with overhead, profit and contingency added at the percentages given, or else assumed and said so, and the items with no benchmark rate named and left out of the totals, run through run_workflow. For when the user asks for a rough cost of quantities or BOQ lines and gives no project or supplier rates. Needs quantities or BOQ lines, or the measurements a drawing gave; with none it refuses. Inputs (run_workflow params): Quantities, each item with its quantity and unit (quantities), BOQ lines, a list of rows: description, quantity, unit (boq), Measurements read from a drawing (measurements), Location (location), Project type (project_type), Overhead, percent of the subtotal (10 when not given) (overhead_percent), Profit, percent of the subtotal (8 when not given) (profit_percent), Contingency, percent of the subtotal (5 when not given) (contingency_percent).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:benchmark_lookup",
+          "difference": "That one gives the rate an item or a bill line takes from the rate card for a named asset type; this one prices quantities from indicative benchmark rates into a whole estimate with overhead, profit and contingency added."
+        }
+      ]
     }
   ]
 }

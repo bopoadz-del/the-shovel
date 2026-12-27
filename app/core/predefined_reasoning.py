@@ -33,7 +33,12 @@ logger = logging.getLogger(__name__)
 # benchmark_lookup, recommend, learn, analyze_spec, spec_analyze, health_check,
 # status) are DELIBERATELY excluded: they must stay on the RAG-grounded agent
 # path, never be intercepted. Membership is explicit, not a heuristic — adding an
-# action here is a reviewed decision.
+# action here is a reviewed decision. Owner, 27 Dec: an action the container
+# holds goes in once it was run through route() and answered, with its card in
+# config/workflow_cards.yaml and its approved kernel pack line; what is not
+# offered is named with its reason in config/not_offered.yaml
+# (app.agents.driver.reach). A lookup or document action the model may ask for
+# by name goes in MODEL_ASKED_ONLY below, never here.
 SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "cash_flow_forecast",
     "resource_histogram",
@@ -66,19 +71,33 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "tender_bid_analysis",
     "daily_site_report",
     "forensic_delay_analysis",
+    "estimate_costs",
+    "generate_construction_report",
+    "procurement_analysis",
+    "progress_tracker",
+    "safety_briefing",
 })
 
+#: Container actions only the model runs, by asking for one by name
+#: through run_workflow (context["read_by_model"]). The chat route's own
+#: dispatch never picks one: a question about a document stays a question.
+MODEL_ASKED_ONLY = frozenset({"benchmark_lookup", "process_contract",
+                              "process_specification_full", "spec_analyze"})
 
-def container_action_names() -> set:
+
+def container_action_names(for_model: bool = False) -> set:
     """Construction-container actions eligible for reasoner-driven predefined
     dispatch: the explicit SCOPED_DISPATCH_ALLOWLIST intersected with the actions
     the loaded container actually implements. Empty when the kit isn't loaded.
-    Never returns Q&A/lookup actions even if they exist on the container."""
+    Never returns Q&A/lookup actions even if they exist on the container, unless
+    ``for_model``: the model's own catalogue also holds MODEL_ASKED_ONLY, the
+    actions it may ask for by name."""
     try:
         from app.dependencies import get_block_instance
         con = get_block_instance("construction")
         impl = set(con.get_actions().keys()) if hasattr(con, "get_actions") else set()
-        return impl & SCOPED_DISPATCH_ALLOWLIST
+        allowed = SCOPED_DISPATCH_ALLOWLIST | (MODEL_ASKED_ONLY if for_model else frozenset())
+        return impl & allowed
     except Exception:  # noqa: BLE001 -- reported loudly below, never silently
         # A container that does not load takes every one of its workflows
         # out of reach. That must be visible: logged as an error here and
@@ -90,7 +109,7 @@ def container_action_names() -> set:
 
 def workflows_reachable() -> int:
     """How many predefined workflows the model can reach right now."""
-    return len(set(WORKFLOW_REGISTRY) | container_action_names())
+    return len(set(WORKFLOW_REGISTRY) | container_action_names(for_model=True))
 
 # Verbs that mean "I want the artifact", not "answer my question".
 _DELIVERABLE_RE = re.compile(
@@ -941,8 +960,10 @@ async def _run_container_action(action: str, context: Dict[str, Any]) -> Optiona
     container, run it via the container's own execute() and LLM-synthesize the
     result. Returns None otherwise (so the caller keeps its handled=False
     fallthrough to the RAG-grounded agent path). Q&A / lookup / document actions
-    are never in the allowlist, so they are never intercepted here."""
-    if action not in SCOPED_DISPATCH_ALLOWLIST:
+    are never in the allowlist, so they are never intercepted here; one in
+    MODEL_ASKED_ONLY runs only when the model asked for it by name."""
+    asked_by_model = action in MODEL_ASKED_ONLY and bool(context.get("read_by_model"))
+    if action not in SCOPED_DISPATCH_ALLOWLIST and not asked_by_model:
         return None
     try:
         from app.dependencies import get_block_instance

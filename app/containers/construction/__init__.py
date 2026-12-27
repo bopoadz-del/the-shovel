@@ -13,7 +13,7 @@ from app.core.universal_base import UniversalContainer
 from .boq import ConstructionBoqMixin, vo_line_text
 from .chat import ConstructionChatMixin
 from .documents import ConstructionDocumentsMixin
-from .helpers import InputOfAnotherKind
+from .helpers import InputOfAnotherKind, texts_read
 from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
@@ -1799,7 +1799,7 @@ class ConstructionContainer(
     # dispatched; progress_tracker is the real, reachable progress action.
     async def generate_construction_report(self, input_data: Any, params: Dict) -> Dict:
         """Generate comprehensive construction document report"""
-        doc_result = await self.process_document(input_data, params)
+        doc_result = await self.process_document(texts_read(input_data, params, "file_path"), params)
     
         if doc_result.get("status") != "success":
             return doc_result
@@ -1898,11 +1898,12 @@ class ConstructionContainer(
         return recs
 
     async def spec_analyze(self, input_data: Any, params: Dict) -> Dict:
-        """Delegate to SpecAnalyzerBlock: extract grades, materials, compliance."""
+        """Delegate to SpecAnalyzerBlock: extract grades, materials, compliance.
+        Its text and file are read as text first (``helpers.texts_read``)."""
         block = self._resolve_block("spec_analyzer")
         if block is None:
             return {"status": "error", "error": "spec_analyzer block unavailable"}
-        return await block.process(input_data, params)
+        return await block.process(texts_read(input_data, params, "text", "file_path"), params)
     async def sympy_reason(self, input_data: Any, params: Dict) -> Dict:
         """Delegate to SymPyReasoningBlock: variance analysis + recommendations."""
         block = self._resolve_block("sympy_reasoning")
@@ -2274,6 +2275,7 @@ class ConstructionContainer(
         return {
             "chat": self.chat,
             "process_document": self.process_document,
+            "generate_construction_report": self.generate_construction_report,
             "qa_qc_inspection": self.qa_qc_inspection,
             "wir_form": self.wir_form,
             "inspection_request": self.wir_form,

@@ -993,10 +993,10 @@ class ConstructionScheduleMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        planned_pct = float(p.get("planned_percent") or data.get("planned_percent", 0))
-        actual_pct = float(p.get("actual_percent") or data.get("actual_percent", 0))
-        contract_value = float(p.get("contract_value") or data.get("contract_value", 0))
-        activities = p.get("activities") or data.get("activities", [])
+        planned_pct = as_number(p.get("planned_percent") or data.get("planned_percent"), "planned_percent") or 0.0
+        actual_pct = as_number(p.get("actual_percent") or data.get("actual_percent"), "actual_percent") or 0.0
+        contract_value = as_number(p.get("contract_value") or data.get("contract_value"), "contract_value") or 0.0
+        activities = as_rows(p.get("activities") or data.get("activities"), "name")
         has_planned = "planned_percent" in p or "planned_percent" in data
         has_actual = "actual_percent" in p or "actual_percent" in data
         if not has_planned and not has_actual and not activities:

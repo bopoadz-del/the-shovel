@@ -9,7 +9,11 @@
 #   read_by         an offered tool or workflow does its work (``tool`` or
 #                   ``workflow``); a block also names the line (``at``,
 #                   path:line) where that tool's path runs it
-#   same_as         the same work as an offered action (``action``) or block (``block``)
+#   same_as         the same work as an offered action (``action``) or block
+#                   (``block``), or as one named here read_by
+#   switched_off    off until its feature's switch (``switch``) is set; the
+#                   switch is a registered feature's (app/core/features.py)
+#   model_does_it   the model does this work itself; ``said`` says why
 #
 # A name offered to the model is never named here.
 
@@ -39,12 +43,19 @@ actions:
   parse_primavera_schedule: {because: read_by, tool: programme_file_read}
   primavera_parse:          {because: read_by, tool: programme_file_read}
   process_document:         {because: read_by, tool: fetch_document}
+  # Run through route() on 27 Dec (step 2): each is one call to the action named.
+  analyze_schedule_risk:    {because: same_as, action: parse_primavera_schedule}
+  analyze_spec_section:     {because: same_as, action: process_specification_full}
+  generate_carbon_report:   {because: same_as, action: carbon_footprint_calculator}
+  # estimate_costs turns its quantities, BOQ lines or measurements into the
+  # quantities this prices, and runs it with the location and project type.
+  generate_cost_estimate:   {because: read_by, workflow: estimate_costs}
 
 blocks:
   aconex:        {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Aconex"}
   bim:           {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
   bim_extractor: {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
-  google_drive:  {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: reading from Google Drive"}
+  google_drive:  {because: switched_off, switch: SOURCE_READS_ENABLED}  # owner, 27 Dec: off for now, not closed for good (#1114)
 
   chat:                {because: plumbing}
   orchestrator:        {because: plumbing}

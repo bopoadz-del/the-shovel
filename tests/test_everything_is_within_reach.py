@@ -17,7 +17,7 @@ from tests.conftest import requires_construction_kit
 
 #: Still to decide in steps 2 to 4 of the 27 Dec order (production profile).
 #: The mark is removed in the last step.
-STILL_TO_DECIDE = {"actions": 14, "blocks": 26}
+STILL_TO_DECIDE = {"actions": 1, "blocks": 26}
 
 
 @requires_construction_kit
@@ -99,13 +99,36 @@ def _world(monkeypatch, entries):
     ({"blocks": {"engine": {"because": "read_by", "tool": "read_tool", "at": "app/agents/driver/reach.py:1"}}},
      "no line that names it"),
     ({"blocks": {"engine": {"because": "read_by", "tool": "read_tool", "at": "nowhere"}}}, "no line that names it"),
-    ({"actions": {"hidden": {"because": "same_as", "action": "twin"}}}, "which is not offered"),
-    ({"blocks": {"engine": {"because": "same_as", "block": "spare"}}}, "which is not offered"),
+    ({"actions": {"hidden": {"because": "same_as", "action": "twin"}}}, "not offered or read by one"),
+    ({"blocks": {"engine": {"because": "same_as", "block": "spare"}}}, "not offered or read by one"),
+    ({"actions": {"hidden": {"because": "same_as", "action": "twin"}, "twin": {"because": "plumbing"}}},
+     "not offered or read by one"),
+    ({"blocks": {"engine": {"because": "same_as", "block": "spare"},
+                 "spare": {"because": "same_as", "block": "reader"}}}, "not offered or read by one"),
+    ({"blocks": {"engine": {"because": "switched_off", "switch": "NO_SUCH_FEATURE_ENABLED"}}},
+     "no registered feature's"),
+    ({"actions": {"hidden": {"because": "switched_off"}}}, "no registered feature's"),
+    ({"actions": {"hidden": {"because": "model_does_it"}}}, "says why the model does it"),
+    ({"blocks": {"engine": {"because": "model_does_it", "said": ""}}}, "says why the model does it"),
 ])
 def test_the_file_is_refused_when_it_says_what_is_not_so(monkeypatch, entries, says):
     _world(monkeypatch, entries)
     with pytest.raises(reach.ReachError, match=says):
         reach.not_offered()
+
+
+@pytest.mark.parametrize("module, switch", [
+    ("app.core.projects", "SOURCE_READS_ENABLED"),
+    ("app.core.earlier_chats", "EARLIER_CHATS_ENABLED"),
+])
+def test_a_block_switched_off_by_a_registered_feature_is_named(monkeypatch, module, switch):
+    import importlib
+
+    importlib.import_module(module)
+    _world(monkeypatch, {"blocks": {"engine": {"because": "switched_off", "switch": switch},
+                                    "spare": {"because": "model_does_it", "said": "the model reads it"}}})
+    assert reach.not_offered()["blocks"]["engine"]["switch"] == switch
+    assert reach.out_of_reach() == {"actions": ["hidden", "twin"], "blocks": []}
 
 
 @pytest.mark.parametrize("entries, out", [
@@ -115,6 +138,14 @@ def test_the_file_is_refused_when_it_says_what_is_not_so(monkeypatch, entries, s
       "blocks": {"engine": {"because": "same_as", "block": "reader"},
                  "spare": {"because": "owner_dropped", "said": "27 Dec"}}},
      {"actions": ["twin"], "blocks": []}),
+    # the same as one an offered door reads for
+    ({"actions": {"twin": {"because": "read_by", "tool": "read_tool"},
+                  "hidden": {"because": "same_as", "action": "twin"}}},
+     {"actions": [], "blocks": ["engine", "spare"]}),
+    ({"actions": {"twin": {"because": "read_by", "workflow": "shown"},
+                  "hidden": {"because": "same_as", "action": "twin"}},
+      "blocks": {"engine": {"because": "plumbing"}, "spare": {"because": "infrastructure"}}},
+     {"actions": [], "blocks": []}),
     # a name the platform does not hold here is not checked: it is unknown
     ({"actions": {"elsewhere": {"because": "forgotten"}}},
      {"actions": ["hidden", "twin"], "blocks": ["engine", "spare"]}),

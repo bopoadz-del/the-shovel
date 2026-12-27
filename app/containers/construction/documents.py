@@ -560,8 +560,8 @@ class ConstructionDocumentsMixin:
         """
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        file_path = data.get("file_path") or p.get("file_path")
-        extracted_text = data.get("extracted_text") or p.get("extracted_text") or ""
+        file_path = as_text(data.get("file_path") or p.get("file_path"), "file_path")
+        extracted_text = as_text(data.get("extracted_text") or p.get("extracted_text"), "extracted_text")
         division_filter = p.get("division")
 
         if not file_path and not extracted_text:

@@ -140,9 +140,14 @@ def test_a_point_of_view_finds_its_kernels_sheet(discipline, sheet_id):
 # (22 Dec, the owner's word: 17 lines on. money_and_contract 44 -> 47 with the kit,
 # 30 -> 33 without; time_and_supply 67 -> 71 and 58 -> 62; site_quality_and_safety
 # 68 -> 70 and 61 -> 62.)
-_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 49,
-                         "sheet:time_and_supply": 71,
-                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 73}
+# (27 Dec, eight container actions offered after each ran through route() and answered,
+# each with its approved line; with the kit only, as they are kit workflows:
+# money_and_contract 49 -> 52 (benchmark_lookup, estimate_costs, process_contract);
+# time_and_supply 71 -> 73 (progress_tracker, procurement_analysis);
+# site_quality_and_safety 73 -> 76 (safety_briefing, spec_analyze, process_specification_full).)
+_SHIPPED_ON_SHEET_KIT = {"sheet:money_and_contract": 52,
+                         "sheet:time_and_supply": 73,
+                         "sheet:measurement": 36, "sheet:design": 87, "sheet:site_quality_and_safety": 76}
 _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 34,
                             "sheet:time_and_supply": 62,
                             "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 64}

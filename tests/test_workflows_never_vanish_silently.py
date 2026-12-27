@@ -39,6 +39,7 @@ def test_a_container_that_does_not_load_is_logged_as_an_error(monkeypatch):
 def test_health_counts_the_reachable_workflows(monkeypatch):
     from app.routers import health
 
-    monkeypatch.setattr(pr, "container_action_names", lambda: {"syn_action_a", "syn_action_b"})
+    monkeypatch.setattr(pr, "container_action_names",
+                        lambda for_model=False: {"syn_action_a", "syn_action_b"})
     out = health._probe_workflows()
     assert out["reachable"] == len(set(pr.WORKFLOW_REGISTRY) | {"syn_action_a", "syn_action_b"})
