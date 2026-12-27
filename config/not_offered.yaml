@@ -1,0 +1,69 @@
+# What the platform holds and the model is not offered, and why. Read by
+# app/agents/driver/reach.py and checked by tests/test_everything_is_within_reach.py:
+# every container action and every loaded block is either offered to the
+# model or named here with its reason.
+#
+#   owner_dropped   the owner dropped it; ``said`` quotes when
+#   plumbing        the platform's own wiring, not a capability of its own
+#   infrastructure  a service the platform runs on, not a capability
+#   read_by         an offered tool or workflow does its work (``tool`` or
+#                   ``workflow``); a block also names the line (``at``,
+#                   path:line) where that tool's path runs it
+#   same_as         the same work as an offered action (``action``) or block (``block``)
+#
+# A name offered to the model is never named here.
+
+actions:
+  bim_analysis:        {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  bim_clash_detection: {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  bim_extract:         {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  digital_twin_sync:   {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  jetson_dispatch:     {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Jetson"}
+  cde_poll_events:     {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Aconex"}
+
+  chat:                {because: plumbing}
+  health_check:        {because: plumbing}
+  orchestrate:         {because: plumbing}
+  intelligent_workflow: {because: plumbing}
+  auto_pipeline:       {because: plumbing}
+  learn:               {because: plumbing}
+  recommend:           {because: plumbing}
+  formula_execute:     {because: plumbing}
+  sympy_reason:        {because: plumbing}
+  get_actions:         {because: plumbing}
+
+  boq_process:              {because: read_by, tool: bill_rows_read}
+  drawing_qto:              {because: read_by, tool: drawing_measures_read}
+  extract_measurements:     {because: read_by, tool: drawing_measures_read}
+  extract_quantities:       {because: read_by, tool: drawing_measures_read}
+  parse_primavera_schedule: {because: read_by, tool: programme_file_read}
+  primavera_parse:          {because: read_by, tool: programme_file_read}
+  process_document:         {because: read_by, tool: fetch_document}
+
+blocks:
+  aconex:        {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Aconex"}
+  bim:           {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  bim_extractor: {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  google_drive:  {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: reading from Google Drive"}
+
+  chat:                {because: plumbing}
+  orchestrator:        {because: plumbing}
+  smart_orchestrator:  {because: plumbing}
+  sympy_reasoning:     {because: plumbing}
+  formula_executor_v2: {because: plumbing}
+  learning_engine:     {because: plumbing}
+
+  cache_manager:   {because: infrastructure}
+  file_hasher:     {because: infrastructure}
+  async_processor: {because: infrastructure}
+  webhook:         {because: infrastructure}
+  mcp_adapter:     {because: infrastructure}
+  mcp_consumer:    {because: infrastructure}
+  ml_loop:         {because: infrastructure}
+  local_drive:     {because: infrastructure}
+  onedrive:        {because: infrastructure}
+  android_drive:   {because: infrastructure}
+
+  drawing_qto:          {because: read_by, tool: drawing_measures_read, at: "app/agents/base/project_files.py:274"}
+  primavera_parser:     {because: read_by, tool: programme_file_read, at: "app/agents/base/project_files.py:200"}
+  construction_advisor: {because: read_by, tool: construction_advisor, at: "app/agents/base/construction_advisor.py:17"}
