@@ -1827,8 +1827,10 @@ def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
 
     1. Existing local ``file_path`` with plaintext length > 0 (user uploads)
     2. On-demand preview cache from a prior hydrate
-    3. Drive ``drive_file_id`` / ``driveFileId`` on the ledger row
-    4. Public Drive uc/download when the id is anyone-with-link and SA media fails
+    3. The same file stored under another document of the project, matched
+       by this row's fingerprint (``same_file_stored_here``)
+    4. Drive ``drive_file_id`` / ``driveFileId`` on the ledger row
+    5. Public Drive uc/download when the id is anyone-with-link and SA media fails
 
     Returns ``(path, "ok")`` or ``(None, "empty"|reason)``. Reason is a
     logging-safe phrase the router appends to the 404 — never a 500.
@@ -1842,6 +1844,12 @@ def materialize_document_file(doc: Dict[str, Any]) -> Tuple[Optional[str], str]:
     cache = _preview_cache_path(doc)
     if _local_plaintext_size(cache) > 0:
         return cache, "ok"
+
+    # The same file uploaded under another document of the project is this
+    # document's file: on this disk already, so the source is not asked.
+    uploaded = same_file_stored_here(doc)
+    if uploaded:
+        return uploaded, "ok"
 
     raw, source, fetch_error = _fetch_remote_document_bytes(doc)
     if raw is None:
