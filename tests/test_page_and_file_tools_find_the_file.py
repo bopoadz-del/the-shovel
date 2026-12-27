@@ -371,3 +371,33 @@ def test_the_bill_reader_says_the_file_is_not_here_and_does_not_ask_the_source(p
 
     assert rows is None and head["reason"] == bill_aggregate.NO_READABLE_BYTES
     assert asked == []
+
+
+# --- a file that is not here is not a dead end: the reply says where the rows are --
+
+@pytest.mark.parametrize("name", ["tracker.xlsx", "register.csv"])
+def test_the_table_reader_points_to_the_index_when_the_file_is_not_here(project, name):
+    from app.core import table_rows
+
+    project_id, ingested, uploaded, _asked = project
+    doc = ingested(name, b"only at its source")
+
+    out = table_rows.read_project_table(project_id, doc["id"])
+
+    assert out["reason"] == table_rows.NO_READABLE_BYTES
+    assert out["message"] == table_rows.NOT_ON_THIS_DISK
+    assert "fetch_document" in out["message"] and "index" in out["message"]
+
+
+@pytest.mark.parametrize("name", ["bill_workbook.xlsx", "priced_bill.xlsx"])
+def test_the_bill_reader_points_to_the_index_when_the_file_is_not_here(project, name):
+    from app.core import bill_aggregate
+
+    _project_id, ingested, _uploaded, _asked = project
+    doc = ingested(name, b"only at its source")
+
+    head, rows, _ranges = bill_aggregate._load_bill(doc)
+
+    assert rows is None and head["reason"] == bill_aggregate.NO_READABLE_BYTES
+    assert head["message"] == bill_aggregate.NOT_ON_THIS_DISK
+    assert "fetch_document" in head["message"] and "index" in head["message"]
