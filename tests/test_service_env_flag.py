@@ -305,6 +305,83 @@ def test_a_switch_is_never_turned_on_and_no_other_key_is_read_that_way(key, valu
     assert lines[0].startswith("REFUSED")
 
 
+# ------------------------------------------------- the model ids, read only
+
+def _text_td(key, where, held):
+    return _td(secrets=[{"name": key, "valueFrom": f"{_ARN}:{key}::"}] if where == "secret" else [],
+               environment=[{"name": key, "value": held}] if where == "environment" else [])
+
+
+@pytest.mark.parametrize("execute", [False, True])
+@pytest.mark.parametrize("key", sorted(sef.READ_TEXT))
+@pytest.mark.parametrize("where, held, said", [
+    ("secret", "deepseek-chat", "{key}=deepseek-chat"),
+    ("secret", " deepseek/deepseek-v3.2-exp ", "{key}=deepseek/deepseek-v3.2-exp"),
+    ("environment", "deepseek-reasoner", "{key}=deepseek-reasoner"),
+    ("environment", "qwen/qwen3-235b-a22b:free", "{key}=qwen/qwen3-235b-a22b:free"),
+    ("secret", "", "{key} is not set on live"),
+    ("environment", "  ", "{key} is not set on live"),
+    ("absent", None, "{key} is not set on live"),
+])
+def test_a_model_id_is_read_from_live_and_nothing_is_written(key, where, held, said, execute):
+    doc = {key: held, "API_TOKEN": "must-not-print"} if held is not None else {"API_TOKEN": "must-not-print"}
+    rc, lines, calls, secrets = _run(key, "read", execute, td=_text_td(key, where, held), doc=doc)
+    assert (rc, calls) == (0, [])
+    assert lines == [f"mapped_in_task_definition={where}", said.format(key=key), "nothing written"]
+    assert "must-not-print" not in "\n".join(lines)
+    assert json.loads(secrets.value) == doc
+
+
+@pytest.mark.parametrize("key", sorted(sef.READ_TEXT))
+def test_a_model_id_key_absent_from_the_secret_json_is_not_set(key):
+    rc, lines, calls, _ = _run(key, "read", False, td=_text_td(key, "secret", None),
+                               doc={"API_TOKEN": "must-not-print"})
+    assert (rc, calls) == (0, [])
+    assert lines[1] == f"{key} is not set on live"
+
+
+@pytest.mark.parametrize("key", sorted(sef.READ_TEXT))
+@pytest.mark.parametrize("where", ["secret", "environment"])
+@pytest.mark.parametrize("held", [
+    "sk-or-v1-0a1b2c3d4e5f", "sk-ant-api03-short",              # a provider key's opening
+    "AKIAIOSFODNN7EXAMPLEKEY12345",                              # a long run of letters and digits
+    "deepseek chat", "model=deepseek-chat", "https://api.deepseek.com/v1",  # not a model id
+    "x" * 65,
+])
+def test_a_value_shaped_like_a_key_or_not_an_id_is_withheld(key, where, held):
+    rc, lines, calls, _ = _run(key, "read", True, td=_text_td(key, where, held),
+                               doc={key: held, "API_TOKEN": "must-not-print"})
+    assert (rc, calls) == (0, [])
+    assert lines == [f"mapped_in_task_definition={where}", f"{key} is set (value withheld)", "nothing written"]
+    assert held not in "\n".join(lines)
+
+
+@pytest.mark.parametrize("key", sorted(sef.READ_TEXT))
+@pytest.mark.parametrize("value", ["on", "off", "true", "deepseek-chat", "READ", " read", ""])
+@pytest.mark.parametrize("execute, map_key", [(False, False), (True, False), (True, True)])
+def test_a_model_id_key_takes_read_and_nothing_else(key, value, execute, map_key):
+    built, lines = [], []
+    rc = sef.run(key, value, execute, lambda: built.append(1), "c", "s", out=lines.append, map_key=map_key)
+    assert (rc, built) == (2, [])          # refused before any client is built: nothing read or written
+    assert lines == [f"REFUSED: {key} can only be read here"]
+
+
+@pytest.mark.parametrize("text, tell", [
+    ("deepseek-chat", True), ("deepseek-v4-flash", True), ("openai/gpt-5.1:nitro", True),
+    ("sk-deepseek", False), ("SK-ABC", False), ("a" * 24, False), ("model id", False), ("", False),
+    ("https://api.deepseek.com", False), ("s3://bucket/model", False),
+])
+def test_tellable_is_a_model_id_and_nothing_a_credential_looks_like(text, tell):
+    assert sef.tellable(text) is tell
+
+
+@pytest.mark.parametrize("key", sorted(sef.READ_TEXT))
+def test_a_model_id_key_is_on_no_list_that_writes(key):
+    assert key not in sef.ALLOWLIST and key not in sef.OFF_ONLY
+    with pytest.raises(sef.Refused):
+        sef.validate_request(key, "deepseek-chat")
+
+
 @pytest.mark.parametrize("value", ["false", " False "])
 @pytest.mark.parametrize("held", ["true", "1"])
 @pytest.mark.parametrize("execute", [False, True])
