@@ -344,7 +344,7 @@ def test_a_model_id_key_absent_from_the_secret_json_is_not_set(key):
 @pytest.mark.parametrize("where", ["secret", "environment"])
 @pytest.mark.parametrize("held", [
     "sk-or-v1-0a1b2c3d4e5f", "sk-ant-api03-short",              # a provider key's opening
-    "AKIAIOSFODNN7EXAMPLEKEY12345",                              # a long run of letters and digits
+    "q7" * 13,                                                   # a long run of letters and digits
     "deepseek chat", "model=deepseek-chat", "https://api.deepseek.com/v1",  # not a model id
     "x" * 65,
 ])
