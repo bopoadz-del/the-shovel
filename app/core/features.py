@@ -55,6 +55,12 @@ def names() -> List[str]:
     return sorted(_FEATURES)
 
 
+def switch_is_off(switch: object) -> bool:
+    """``switch`` is a declared feature's, and no feature with it is on now."""
+    mine = [f.name for f in _FEATURES.values() if switch and f.switch == switch]
+    return bool(mine) and not any(on(name) for name in mine)
+
+
 def switched(name: str) -> bool:
     """The switch alone, whatever else the feature needs."""
     return (os.environ.get(get(name).switch) or "").strip().lower() in _ON_VALUES

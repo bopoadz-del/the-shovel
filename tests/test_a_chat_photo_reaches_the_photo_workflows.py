@@ -227,3 +227,29 @@ def test_analyze_chat_photo_still_answers_what_it_saw(client, detector, photo):
     body = _attach(client, headers, photo).json()
     assert body["filename"] == photo[0] and photo[0] in body["attachment_marker"]
     assert detector == [_photo(*photo)] and body["safety_qaqc"]["count"] == 1
+
+
+@pytest.mark.parametrize("name, body", [("notes.txt", b"plain words"), ("bill.csv", b"item,qty")])
+def test_analyze_chat_photo_refuses_what_is_not_a_photo_and_keeps_nothing(client, detector, name, body):
+    headers, pid = _user(client, "text")
+    res = client.post("/v1/chat/analyze-photo", headers=headers, files={"file": (name, body, "text/plain")},
+                      data={"project_id": pid, "session_id": f"ws-{pid}-1000"})
+    assert res.status_code == 400 and res.json()["detail"].startswith("Not an image")
+    assert detector == [] and store.list_documents(pid) == []
+
+
+@pytest.mark.parametrize("name, status", [("pour plan.txt", 201), ("diary.md", 201), ("..", 400), (".", 400)])
+def test_add_document_files_a_chats_own_upload_and_refuses_a_bad_name(client, name, status):
+    from app.routers import projects
+
+    assert projects.add_document
+    headers, pid = _user(client, "file")
+    res = client.post(f"/v1/projects/{pid}/documents", headers=headers, files={"file": ("a.txt", b"Pour at 6", "text/plain")},
+                      data={"session_id": f"ws-{pid}-1000", "display_name": name})
+    assert res.status_code == status, res.text
+    if status == 201:
+        doc = res.json()["document"]
+        assert doc["original_name"] == name
+        assert doc["metadata"]["indexing"] == {"status": "not_indexed", "detail": projects.SESSION_ONLY_DETAIL}
+    else:
+        assert store.list_documents(pid) == []

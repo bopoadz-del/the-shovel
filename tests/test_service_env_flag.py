@@ -32,6 +32,8 @@ _ARN = "arn:aws:secretsmanager:us-west-2:111122223333:secret:svc/app-AbCdEf"
     ("SOURCE_READS_ENABLED", "False ", "false"),
     ("WEB_SEARCH_ENABLED", "True ", "true"),
     ("WEB_SEARCH_ENABLED", "false", "false"),
+    ("PHOTO_PROGRESS_ENABLED", "true", "true"),
+    ("PHOTO_PROGRESS_ENABLED", " False", "false"),
     ("HYDRATION_HOUR_UTC", "0", "0"),
     ("HYDRATION_HOUR_UTC", "23", "23"),
     ("PDF_OCR_PAGE_CAP", "080", "80"),
@@ -53,6 +55,8 @@ def test_allowed_values_are_normalised(key, value, want):
     ("SOURCE_READS_ENABLED", "yes"),
     ("WEB_SEARCH_ENABLED", "on"),
     ("WEB_SEARCH_ENABLED", "1"),
+    ("PHOTO_PROGRESS_ENABLED", "yes"),
+    ("PHOTO_PROGRESS_ENABLED", "0"),
     ("HYDRATION_HOUR_UTC", "24"),          # hour out of range
     ("HYDRATION_HOUR_UTC", "-1"),
     ("PDF_OCR_PAGE_CAP", "0"),             # posint must be >= 1

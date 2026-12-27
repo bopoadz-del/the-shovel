@@ -145,8 +145,9 @@ def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
     A name the platform does not hold here is not checked (``unknown``); an
     entry whose tool or workflow the platform declares but this profile does
     not load does not hold here, and is left out of what is returned. A
-    switched_off entry that names the ``tool`` its switch turns on is held to
-    read_by's rule while the switch is on."""
+    switched_off entry that names the ``tool`` or ``workflow`` its switch
+    turns on is held to read_by's rule while the switch is on; one that is
+    itself offered then is left out of what is returned."""
     named = _load()
     now = held()
     doors = offered()
@@ -167,6 +168,9 @@ def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
             where = f"{kind}.{name}"
             if why not in BECAUSE:
                 problems.append(f"{where}: reason {why!r} is not one of {', '.join(BECAUSE)}")
+                continue
+            if why == "switched_off" and now[kind].get(name) and _switched_on(entry.get("switch")):
+                away.append((kind, name))  # its switch is on: offered, so not named here
                 continue
             if now[kind].get(name):
                 problems.append(f"{where}: the model is offered it")

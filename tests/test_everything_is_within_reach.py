@@ -337,3 +337,14 @@ def test_a_place_named_by_its_function_holds_when_the_file_moves(
         'def says_it_only():\n    # engine\n    return None\n'), encoding="utf-8")
     monkeypatch.setattr(reach, "_ROOT", tmp_path)
     assert reach._names_the_block(f"part.py:{place}", block) is names
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("value, on", [(None, False), ("false", False), ("true", True)])
+def test_progress_by_photo_is_named_while_off_and_offered_while_on(monkeypatch, value, on):
+    monkeypatch.delenv("PHOTO_PROGRESS_ENABLED", raising=False)
+    if value is not None:
+        monkeypatch.setenv("PHOTO_PROGRESS_ENABLED", value)
+    assert ("track_progress" in reach.offered()["workflows"]) is on
+    assert ("track_progress" in reach.not_offered()["actions"]) is not on
+    assert reach.out_of_reach()["actions"] == []

@@ -1470,6 +1470,19 @@
           "difference": "That one is classic earned value from planned value, earned value and actual cost; this one compares planned and actual percent complete, a progress proxy."
         }
       ]
+    },
+    {
+      "id": "workflow:track_progress",
+      "fingerprint": "sha256:6273cd4aa370a122",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces the share of a BIM model's elements that were identified in site photos, with the elements found, missing and seen but not in the model, run through run_workflow. For when the user asks to compare site photos with the BIM model to see how far the works have got. Needs site photos and an IFC model file, each stored as a document of the project and given by its id; without either it refuses. An element not seen in a photo is not proof that it is not built. Inputs (run_workflow params): Site photos: a list of the documents' ids, from list_project_documents (photos), IFC model file: the document's id, from list_project_documents (bim_file), Location shown in the photos (location).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:progress_tracker",
+          "difference": "That one compares planned and actual percent complete the user gives; this one looks at site photos against a BIM model."
+        }
+      ]
     }
   ]
 }

@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas.execution_plan import ExecutionPlan, PlanStep
 from app.schemas.project_session import ProjectSession
+from app.core import features
 from app.core.plan_executor import PlanExecutor
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,15 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
 MODEL_ASKED_ONLY = frozenset({"benchmark_lookup", "process_contract",
                               "process_specification_full", "spec_analyze"})
 
+#: Progress read off site photos against a BIM model: kept, and off until its
+#: switch is set (owner, 27 Dec). While it is off no door runs it.
+PHOTO_PROGRESS = features.register(features.Feature("photo_progress", "PHOTO_PROGRESS_ENABLED"))
+
+
+def model_asked_only() -> frozenset:
+    """MODEL_ASKED_ONLY, with the actions whose feature is on now."""
+    return MODEL_ASKED_ONLY | ({"track_progress"} if features.on(PHOTO_PROGRESS.name) else frozenset())
+
 
 def container_action_names(for_model: bool = False) -> set:
     """Construction-container actions eligible for reasoner-driven predefined
@@ -96,7 +106,7 @@ def container_action_names(for_model: bool = False) -> set:
         from app.dependencies import get_block_instance
         con = get_block_instance("construction")
         impl = set(con.get_actions().keys()) if hasattr(con, "get_actions") else set()
-        allowed = SCOPED_DISPATCH_ALLOWLIST | (MODEL_ASKED_ONLY if for_model else frozenset())
+        allowed = SCOPED_DISPATCH_ALLOWLIST | (model_asked_only() if for_model else frozenset())
         return impl & allowed
     except Exception:  # noqa: BLE001 -- reported loudly below, never silently
         # A container that does not load takes every one of its workflows
@@ -962,7 +972,7 @@ async def _run_container_action(action: str, context: Dict[str, Any]) -> Optiona
     fallthrough to the RAG-grounded agent path). Q&A / lookup / document actions
     are never in the allowlist, so they are never intercepted here; one in
     MODEL_ASKED_ONLY runs only when the model asked for it by name."""
-    asked_by_model = action in MODEL_ASKED_ONLY and bool(context.get("read_by_model"))
+    asked_by_model = action in model_asked_only() and bool(context.get("read_by_model"))
     if action not in SCOPED_DISPATCH_ALLOWLIST and not asked_by_model:
         return None
     try:

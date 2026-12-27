@@ -61,7 +61,10 @@ def _content_words(card: Dict[str, Any]) -> set:
 
 def card_gaps(workflows: List[str], declared: Dict[str, Dict[str, Any]]) -> List[str]:
     """Every catalogue entry needs a complete card; every card names a
-    workflow that exists."""
+    workflow that exists. A card that names its feature's ``switch`` is out
+    of the catalogue while that switch is off."""
+    from app.core import features
+
     gaps = []
     for w in workflows:
         card = declared.get(w) or {}
@@ -75,7 +78,8 @@ def card_gaps(workflows: List[str], declared: Dict[str, Dict[str, Any]]) -> List
             gaps += [f"{w}: input {k} has no display label" for k, v in inputs.items()
                      if not str(v or "").strip() or str(v).strip() == k]
     gaps += [f"{name}: card for a workflow that is not in the catalogue"
-             for name in sorted(set(declared) - set(workflows))]
+             for name in sorted(set(declared) - set(workflows))
+             if not features.switch_is_off((declared[name] or {}).get("switch"))]
     return gaps
 
 

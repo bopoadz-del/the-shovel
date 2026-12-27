@@ -130,3 +130,24 @@ def test_a_workflow_has_one_door(monkeypatch):
     offered = [t["function"]["name"] for t in tools.offered(_agent(), None, hat, [hat])]
     assert routes.RUN_WORKFLOW in offered
     assert shared[0] not in offered
+
+
+@pytest.mark.parametrize("switch, on, gaps", [
+    ("CARD_TEST_ENABLED", False, 0), ("CARD_TEST_ENABLED", True, 1),
+    ("NO_FEATURE_HAS_THIS", False, 1), (None, False, 1),
+])
+def test_a_card_out_of_the_catalogue_is_a_gap_unless_its_switch_is_off(monkeypatch, switch, on, gaps):
+    from app.core import features
+
+    monkeypatch.setitem(features._FEATURES, "card_test", features.Feature("card_test", "CARD_TEST_ENABLED"))
+    monkeypatch.setenv("CARD_TEST_ENABLED", "true" if on else "false")
+    assert features.switch_is_off(switch) is (gaps == 0)
+    assert len(routes.card_gaps([], {"gadget_register": {**_GOOD, "switch": switch}})) == gaps
+
+
+@pytest.mark.parametrize("action", ["track_progress", "progress_tracker"])
+def test_the_container_lists_the_action_it_runs(action):
+    from app.containers.construction import ConstructionContainer
+
+    container = ConstructionContainer()
+    assert container.get_actions()[action] == getattr(container, action)

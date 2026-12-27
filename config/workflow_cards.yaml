@@ -377,6 +377,17 @@ progress_tracker:
     reporting_period: Reporting period
 
 
+track_progress:
+  switch: PHOTO_PROGRESS_ENABLED
+  produces: The share of a BIM model's elements that were identified in site photos, with the elements found, missing and seen but not in the model
+  use_when: The user asks to compare site photos with the BIM model to see how far the works have got
+  needs: Site photos and an IFC model file; without either it refuses
+  files: [photos, bim_file]
+  inputs:
+    photos: "Site photos: a list of the documents' ids, from list_project_documents"
+    bim_file: "IFC model file: The document's id, from list_project_documents"
+    location: Location shown in the photos
+
 resource_histogram:
   produces: A manpower histogram of workers per period, from the activities given or else estimated from a norms-based WBS of a brief
   use_when: The user asks how many workers or crews are needed over time and has no resource-loaded programme
