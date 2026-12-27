@@ -43,8 +43,11 @@ def test_the_schema_the_model_sees_offers_amount_per_day(hat):
     from app.agents.driver.tools import calculator_schema
 
     fn = calculator_schema(hat)["function"]
-    line = next(l for l in fn["description"].splitlines() if l.startswith("- delay_damages_daily:"))
-    assert "amount_per_day = flat daily delay damages amount" in line
+    from app.agents.driver import catalogue
+
+    entry = catalogue.lookup([f"{catalogue.FORMULA}:delay_damages_daily"])["entries"][0]
+    labels = {i["name"]: i["label"] for i in entry["inputs"]}
+    assert labels["amount_per_day"] == "flat daily delay damages amount"
     assert "delay_damages_daily" in fn["parameters"]["properties"]["calculation"]["enum"]
 
 

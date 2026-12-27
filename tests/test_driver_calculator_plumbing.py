@@ -38,11 +38,17 @@ def synthetic_formula():
 def test_the_schema_offers_every_input_by_label_unit_range_and_required():
     schema = tools.calculator_schema(None)
     assert NAME in schema["function"]["parameters"]["properties"]["calculation"]["enum"]
-    d = schema["function"]["description"]
-    line = next(x for x in d.splitlines() if x.startswith(f"- {NAME}:"))
-    assert "Synthetic widget area" in line
-    assert "widget_width_m = widget width (m, 0.01 to 50)" in line
-    assert "finish_layers = finish layers (count, 1 to 10, optional)" in line
+    # The tool, sent on every round, carries how to call and the names; what
+    # the calculator does and its inputs are its own entry, read with the lookup.
+    assert f"- {NAME}:" not in schema["function"]["description"]
+    from app.agents.driver import catalogue
+
+    entry = catalogue.lookup([f"{catalogue.FORMULA}:{NAME}"])["entries"][0]
+    assert entry["name"] == "Synthetic widget area" and entry["for"]
+    inputs = {i["name"]: i for i in entry["inputs"]}
+    width, layers = inputs["widget_width_m"], inputs["finish_layers"]
+    assert (width["label"], width["unit"], width["range"], width["required"]) == ("widget width", "m", [0.01, 50], True)
+    assert (layers["label"], layers["unit"], layers["range"], layers["required"]) == ("finish layers", "count", [1, 10], False)
 
 
 def test_a_result_reaches_the_model_as_prose_without_identifiers():

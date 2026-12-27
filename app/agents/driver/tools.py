@@ -139,10 +139,32 @@ def calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
 
     from app.lib import formula_registry
 
-    key = (hat, tuple((spec.name, id(spec)) for spec in formula_registry.all_specs()))
+    from app.agents.driver import catalogue
+
+    key = (hat, tuple((spec.name, id(spec)) for spec in formula_registry.all_specs()),
+           catalogue.switched_off())
     if key not in _SCHEMA_CACHE:
         _SCHEMA_CACHE[key] = _build_calculator_schema(hat)
     return copy.deepcopy(_SCHEMA_CACHE[key])
+
+
+def calculator_line(spec: Any) -> str:
+    """One calculator as the model is told it, on one line: its name, display
+    name and what it does; every input's label, unit, range, whether it is
+    required and what it runs on when not given; and what it gives. The one
+    line the default chat path's calculator tool lists for each calculator;
+    the driver path reads the same facts from the calculator's catalogue
+    entry (``catalogue.lookup``)."""
+    from app.lib import formula_registry
+
+    params = formula_registry.parameters(spec)
+    inputs = "; ".join(_input_line(k, p) for k, p in params.items())
+    # What the formula returns of its own (an input it hands back is not a result):
+    # the names a working-sheet step can keep, so a plan need not guess them.
+    gives = ", ".join(k for k in (getattr(spec, "outputs", None) or {})
+                      if not k.endswith("_unit") and k not in params)
+    return (f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}."
+            + (f" Gives: {gives}." if gives else ""))
 
 
 def calculator_catalogue(hat: Optional[str]) -> "tuple[List[Any], List[str]]":
@@ -157,16 +179,7 @@ def calculator_catalogue(hat: Optional[str]) -> "tuple[List[Any], List[str]]":
     from app.lib import formula_registry
 
     specs = formula_registry.specs_for(hat)[:_MAX_CALCULATIONS]
-    def line(spec: Any) -> str:
-        params = formula_registry.parameters(spec)
-        inputs = "; ".join(_input_line(k, p) for k, p in params.items())
-        # What the formula returns of its own (an input it hands back is not a result):
-        # the names a working-sheet step can keep, so a plan need not guess them.
-        gives = ", ".join(k for k in (getattr(spec, "outputs", None) or {})
-                          if not k.endswith("_unit") and k not in params)
-        return (f"- {spec.name}: {spec.display_name}. {spec.description} Inputs: {inputs or 'none'}."
-                + (f" Gives: {gives}." if gives else ""))
-
+    line = calculator_line
     lines = [line(spec) for spec in specs]
     # Every other registered calculator stays callable before its hat is
     # chosen: a calculator the turn needs is never out of reach, so the model
@@ -180,12 +193,22 @@ def calculator_catalogue(hat: Optional[str]) -> "tuple[List[Any], List[str]]":
 
 
 def _build_calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
-    """The platform calculator as the model sees it in driver mode, built from
-    the formula registry: the formulas offered to this hat (base plus its own),
-    each with its display name, what it does, and every input's label, unit,
-    range and whether it is required. The model fills ``params`` from the
-    user's words by those labels and units -- no per-formula phrase lists."""
-    specs, lines = calculator_catalogue(hat)
+    """The platform calculator as the model sees it in driver mode: how a
+    calculator is called, and the name of every calculator that can be (the
+    worn hat's first; one the owner's packs switch off is not among them).
+
+    The calculators themselves are not listed here. Each is in the table of
+    contents every turn carries, once, by subject, with its name and what it
+    is for (``catalogue.master_table``); its inputs with labels, units and
+    ranges and what it gives are its catalogue entry, read with the lookup;
+    and a call with an input missing or under another name is answered by the
+    calculator with the inputs it takes. This tool is sent on every round of
+    a turn, so the list is said once, not on each of them."""
+    from app.agents.driver import catalogue
+
+    specs, _lines = calculator_catalogue(hat)
+    off = catalogue.switched_off()
+    specs = [s for s in specs if f"{catalogue.FORMULA}:{s.name}" not in off]
     return {
         "type": "function",
         "function": {
@@ -203,7 +226,12 @@ def _build_calculator_schema(hat: Optional[str]) -> Dict[str, Any]:
                 "default. A figure read from a document goes in only when the user asks for "
                 "that document's or project's figures. Never invent a value. "
                 "In the answer, name inputs and the calculator by their labels and display "
-                "name, never by the identifiers below.\n" + "\n".join(lines)
+                "name, never by their identifiers. "
+                "Every calculator is in the table of contents once, by subject, as "
+                f"{catalogue.FORMULA}:<calculation> with its name and what it is for. Its inputs "
+                "(label, unit, range, which are required) and what it gives are its entry, read "
+                f"with {catalogue.LOOKUP} and that id. A call with an input missing or under "
+                "another name comes back naming the inputs the calculator takes."
             ),
             "parameters": {
                 "type": "object",
@@ -228,19 +256,58 @@ def no_such_calculator(name: str) -> Dict[str, Any]:
     return {"status": "no_such_calculator", "error": f"{name} is not a platform calculator", "use": NAME}
 
 
-def unsupported_calculation(calculation: Any) -> Optional[Dict[str, Any]]:
-    """The plan-time answer for a calculation the formula registry does not
-    hold (``no_such_calculator``), else None: nothing runs under that name. A
-    missing or blank name is None here -- the calculator's own missing-input
-    ask answers that, not this one."""
+#: The plan-time gate's reason for a name the registry does not hold.
+UNKNOWN_FORMULA = "unknown_formula"
+
+
+def refusal_code(unsupported: Optional[Dict[str, Any]]) -> str:
+    """The plan-time gate's reason code for ``unsupported_calculation``'s
+    answer: ``registered`` when the name runs, ``unknown_formula`` when the
+    registry does not hold it, else the refusal's own status."""
+    if not unsupported:
+        return "registered"
+    status = str((unsupported.get("result") or {}).get("status") or "")
+    return UNKNOWN_FORMULA if status == "no_such_calculator" else status
+
+
+def switched_off_calculator(name: str) -> Dict[str, Any]:
+    """What a call or a plan step on a calculator the owner's packs switch off
+    is answered with: that it is switched off, and what can be called."""
+    from app.agents.base.code_runner import NAME
+
+    return {"status": "switched_off", "error": f"{name} is switched off on this platform", "use": NAME}
+
+
+def calculator_is_off(name: str) -> bool:
+    """True for a registered calculator the owner's packs switch off
+    (``catalogue.switched_off``, the one source the offer reads)."""
+    from app.agents.driver import catalogue
+
+    return f"{catalogue.FORMULA}:{name}" in catalogue.switched_off()
+
+
+def refused_calculator(name: str) -> Optional[Dict[str, Any]]:
+    """Why nothing runs under ``name``, else None: the formula registry does
+    not hold it (``no_such_calculator``) or the owner's packs switch it off
+    (``switched_off_calculator``)."""
     from app.lib import formula_registry
 
+    if formula_registry.get(name) is None:
+        return no_such_calculator(name)
+    if calculator_is_off(name):
+        return switched_off_calculator(name)
+    return None
+
+
+def unsupported_calculation(calculation: Any) -> Optional[Dict[str, Any]]:
+    """The plan-time answer for a calculation that cannot be called
+    (``refused_calculator``), else None: nothing runs under that name. A
+    missing or blank name is None here -- the calculator's own missing-input
+    ask answers that, not this one."""
     if not isinstance(calculation, str) or not calculation.strip():
         return None
-    name = calculation.strip()
-    if formula_registry.get(name) is not None:
-        return None
-    return {"ok": False, "result": no_such_calculator(name)}
+    told = refused_calculator(calculation.strip())
+    return {"ok": False, "result": told} if told else None
 
 
 #: The working-sheet tools a catalogue-path turn adds (DESIGN V2).

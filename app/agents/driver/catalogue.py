@@ -44,6 +44,9 @@ KINDS = ("formula", "tool", "workflow", "skill", "kernel", "knowledge", "documen
 #: The optional declarations an entry is checked for; a missing one is a gap.
 DECLARED = ("when_to_use", "when_not", "examples")
 
+#: The kind of a calculator's entry: its id is ``formula:<calculation>``.
+FORMULA = "formula"
+
 LOOKUP = "catalogue_lookup"
 #: What a user reads while the model looks entries up.
 LOOKUP_NAME = "Platform catalogue"
@@ -773,6 +776,38 @@ def with_practice(entry: Dict[str, Any]) -> Dict[str, Any]:
     return dict(entry, practice=practice) if practice else entry
 
 
+#: On an optional input of a calculator's entry as it is opened: what the
+#: calculator runs on when the input is not given.
+WHEN_NOT_GIVEN = "when_not_given"
+
+
+def with_defaults(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A calculator's entry as it is opened: each optional input that takes
+    one of a closed set of values also says which the calculator runs on
+    when it is not given (``when_not_given``), the one fact about an input
+    the registry's entry does not hold. Added when the entry is read, never
+    to the entry the packs are stamped against. Any other entry, and a
+    calculator with no such input, is returned as it is."""
+    kind, _, name = str(entry.get("id") or "").partition(":")
+    if kind != FORMULA or not name:
+        return entry
+    from app.lib import formula_registry
+
+    spec = formula_registry.get(name)
+    if spec is None:
+        return entry
+    params = formula_registry.parameters(spec)
+
+    def told(given: Dict[str, Any]) -> Dict[str, Any]:
+        declared = params.get(given.get("name"))
+        if declared is None or declared.required or not getattr(declared, "choices", ()):
+            return given
+        return dict(given, **{WHEN_NOT_GIVEN: declared.default})
+
+    inputs = [told(i) for i in entry.get("inputs") or []]
+    return dict(entry, inputs=inputs) if inputs != (entry.get("inputs") or []) else entry
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
@@ -783,7 +818,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``: the
     text takes the room the other entries asked for leave (``_document_part``).
     A workflow comes with the approved practice that names it
-    (``with_practice``).
+    (``with_practice``), a calculator with what each optional choice runs
+    on when not given (``with_defaults``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -817,7 +853,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    opened = [with_practice(with_own_text(e)) for e in found[:MAX_LOOKUP]]
+    opened = [with_defaults(with_practice(with_own_text(e))) for e in found[:MAX_LOOKUP]]
     for n, entry in enumerate(opened):
         if is_file(entry) and entry.get("states"):
             free = min(limit, LOOKUP_CHARS) - LOOKUP_MARGIN - size
@@ -924,7 +960,7 @@ def _taught_items() -> Tuple[List[Tuple[str, Dict[str, Any]]], Dict[str, Dict[st
 def master_table() -> str:
     """The one table of contents every turn carries, built from the state
     alone (no question, project or wording): every entry the index lists
-    (``entries``), every approved chain and every approved craft note, each
+    (``entries``) that is not switched off (``switched_off``), every approved chain and every approved craft note, each
     once. First the items of every job: the base kernel, the kernels on no
     sheet, and the entries no pack line names. Then each sheet of
     config/teaching_sheets.json by its title, its kernels in the sheet's
@@ -935,7 +971,9 @@ def master_table() -> str:
     layout = sheets.load()
     on_sheets = [(s, list(s["kernels"])) for s in layout.get("sheets") or []]
     sheet_kernels = [k for _, ks in on_sheets for k in ks]
-    listed = {e["id"]: e for e in entries()}
+    # What the owner's packs switch off is not offered, so it is not listed.
+    off = switched_off()
+    listed = {e["id"]: e for e in entries() if e["id"] not in off}
     _, taught = _taught_items()
     base = kernel_packs.base_kernel_id()
     job_kernels = sorted((k for k in taught if k not in sheet_kernels), key=lambda k: (k != base, k))

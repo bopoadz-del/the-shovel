@@ -1010,6 +1010,12 @@ def run_step(sheet: Dict[str, Any], step_id: str, call_id: str = "",
 
         told = no_such_calculator(entry_name(plan.get("entry")))
         return _end(status="failed", error=told["error"], use=told["use"])
+    if spec is not None:
+        from app.agents.driver import tools
+
+        if tools.calculator_is_off(spec.name):
+            told = tools.switched_off_calculator(spec.name)
+            return _end(status="failed", error=told["error"], use=told["use"])
     values, problems = resolve_inputs(out, step_id)
     if problems:
         return _end(status="failed", error="; ".join(problems))
