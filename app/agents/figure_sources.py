@@ -883,36 +883,32 @@ def _cited_page(whole: str, start: int, end: int, pages: list[Holder]) -> Holder
     A citation is a page locator with the shown page's document named right
     beside it, inside the figure's sentence or the bracket that closes it
     (``_cites``). A figure is read within its clause (``_clause``), and a
-    figure written inside a bracket within that bracket only. The first
-    bracket written after a figure, before the next figure, is that figure's
-    citation: its locators are the figure's own, and only they, whatever it
-    cites. With no bracket of its own, the last figure's own are those written
-    after it; a locator unbracketed between two figures could be either's and
-    is neither's. A figure with no bracket and no locator of its own takes
-    those written before every figure of where it is read, when no locator
-    stands between, and, outside a bracket, those of the bracket that closes
-    the sentence."""
+    figure written inside a bracket within that bracket only. Its citation is
+    one place, the first of: the first bracket written after it, before the
+    next figure (whatever it cites); for the last figure, the locator written
+    nearest after it; the locator written nearest before it, outside a bracket
+    (a bracket is the citation of what stands before it); and, outside a
+    bracket, the bracket that closes the sentence when it holds no figure of
+    its own. A locator written between two figures is not the earlier one's."""
     read = _read(whole)
     left, stop, right = _figure_sentence(whole, start, end)
     first, last = _clause(whole, left, stop, start)
     held_in = max(((o, c) for o, c in read.pairs.items() if o < start < c), default=None)
     if held_in is not None:
         first, last = max(first, held_in[0] + 1), min(last, held_in[1])
-    figures = sorted({first + m.start() for m, _value in cp._figure_mentions(whole[first:last])} | {start})
-    later = [f for f in figures if f > start]
-    in_clause = [t for t in read.tokens if first <= t[0] < last]
+    later = [first + m.start() for m, _value in cp._figure_mentions(whole[first:last]) if first + m.start() > start]
     upto = later[0] if later else last
-    after = [t for t in in_clause if start < t[0] < upto]
+    in_clause = [t for t in read.tokens if first <= t[0] < last]
     bracket = min((o for o in read.pairs if start < o < upto), default=None)
     if bracket is not None:
-        own = [t for t in after if bracket < t[0] < read.pairs[bracket]]
+        own = [t for t in in_clause if bracket < t[0] < read.pairs[bracket]]
     else:
-        own = [] if later else after
-    if not own and bracket is None:
-        if not [t for t in in_clause if figures[0] < t[0] < start]:
-            own += [t for t in in_clause if t[0] < figures[0]]
-        if held_in is None:
-            own += [t for t in read.tokens if stop <= t[0] < right]
+        own = [t for t in in_clause if t[0] > start][:1] if not later else []
+        if not own:
+            own = [t for t in in_clause if t[0] < start
+                   and not any(first <= o < t[0] < c for o, c in read.pairs.items())][-1:]
+        if not own and held_in is None and not cp._figure_mentions(whole[stop:right]):
+            own = [t for t in read.tokens if stop <= t[0] < right]
     for token in own:
         for holder in pages:
             if _cites(read, token, holder, (left, right)):

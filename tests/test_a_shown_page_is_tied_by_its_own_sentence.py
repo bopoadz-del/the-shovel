@@ -166,7 +166,7 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     ("The slab is 38 mm and, per plan_level_2.pdf p. 3, the beam is 450 mm.", "38 mm", None),
     ("The beam is 450 mm per spec.pdf, while plan_level_2.pdf p. 3 shows a slab of 38 mm.", "450 mm", None),
     ("From plan_level_2.pdf p. 3: beam 450 mm, and from deck-sched.pdf p. 2: slab 38 mm.", "450 mm", "c1"),
-    ("From plan_level_2.pdf p. 3: beam 450 mm, and from deck-sched.pdf p. 2: slab 38 mm.", "38 mm", None),
+    ("From plan_level_2.pdf p. 3: beam 450 mm, and from deck-sched.pdf p. 2: slab 38 mm.", "38 mm", "c4"),
     # a figure cited to another document takes no later figure's citation
     ("Beam 450 mm (spec.pdf) and slab 38 mm (deck-sched.pdf, p. 2).", "450 mm", None),
     ("Beam 450 mm from spec.pdf, slab 38 mm from deck-sched.pdf p. 2.", "450 mm", None),
@@ -199,6 +199,17 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     ("The beam depth (450 mm, spec.pdf) is checked against plan_level_2.pdf p. 3.", "450 mm", None),
     ("The beam (450 mm, plan_level_2.pdf p. 3) is as drawn.", "450 mm", "c1"),
     ("(The planks are 38 mm thick [deck-sched.pdf, p. 2].)", "38 mm", "c4"),
+    # one place is the citation: the nearest locator, not any of the clause
+    ("The slab is 450 mm per plan_level_2.pdf p. 2, and the grid is on plan_level_2.pdf p. 3.", "450 mm", None),
+    ("plan_level_2.pdf p. 3 is the grid, but plan_level_2.pdf p. 2 sets the slab at 450 mm.", "450 mm", None),
+    ("plan_level_2.pdf p. 2 is the grid, but plan_level_2.pdf p. 3 sets the slab at 450 mm.", "450 mm", "c1"),
+    # a bracket before a figure is the citation of what stands before it
+    ("The door is 2100 high (plan_level_2.pdf p. 3) and the window is 450 mm wide.", "450 mm", None),
+    ("The slab (see plan_level_2.pdf p. 3) differs from the beam, which is 450 mm deep.", "450 mm", None),
+    ("The beam on plan_level_2.pdf p. 3 is 450 mm deep.", "450 mm", "c1"),
+    # a closing bracket with a figure of its own is that figure's citation
+    ("The beam is 450 mm. (The slab is 200 mm per plan_level_2.pdf p. 3.)", "450 mm", None),
+    ("The beam is 450 mm. (The slab is 200 mm per plan_level_2.pdf p. 3.)", "200 mm", "c1"),
 ])
 def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text, figure, call_id):
     at = text.index(figure)
