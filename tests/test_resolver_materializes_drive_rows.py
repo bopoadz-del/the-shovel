@@ -183,14 +183,15 @@ def test_boq_processor_reports_file_not_found_for_an_unmaterialisable_row(store,
     assert "not found" in text.lower(), text
 
 
-def test_boq_processor_reads_a_drive_only_bill_from_the_copy_kept_on_this_disk(store, tmp_path):
+@pytest.mark.parametrize("tag", ["north", "south"])
+def test_boq_processor_reads_a_drive_only_bill_from_the_copy_kept_on_this_disk(store, tmp_path, tag):
     import asyncio
 
     from app.blocks.boq_processor import BOQProcessorBlock
     from app.core import file_crypto
 
     pid = _project(store)
-    names = _names(uuid.uuid4().hex[:6])
+    names = _names(f"{tag}-{uuid.uuid4().hex[:6]}")
     expected = _seed(store, tmp_path, pid, names)
     row = next(d for d in store.list_documents(pid) if d["original_name"] == names["drive"])
     file_crypto.write_document(store._preview_cache_path(row), expected["drive"])
