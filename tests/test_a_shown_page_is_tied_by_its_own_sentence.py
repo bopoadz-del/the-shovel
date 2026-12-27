@@ -138,6 +138,26 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     # a citation before every figure of the sentence, or closing it, is each figure's
     ("Per plan_level_2.pdf p. 3, the beam is 600 mm deep and the joists 450 mm apart.", "450 mm", "c1"),
     ("The beam is 600 mm deep and the planks 38 mm thick. (deck-sched.pdf, page 2)", "38 mm", "c4"),
+    # one citation after two figures is both figures'
+    ("The beam is 600 mm deep and 450 mm wide (plan_level_2.pdf, p. 3).", "600 mm", "c1"),
+    ("The beam is 600 mm deep and 450 mm wide (plan_level_2.pdf, p. 3).", "450 mm", "c1"),
+    # a citation before its figure, in its own clause, is that figure's only
+    ("Per plan_level_2.pdf, page 3, the beam is 450 mm; per deck-sched.pdf, page 9, the slab is 38 mm.",
+     "450 mm", "c1"),
+    ("Per plan_level_2.pdf, page 3, the beam is 450 mm; per deck-sched.pdf, page 9, the slab is 38 mm.",
+     "38 mm", None),
+    ("From plan_level_2.pdf, page 3: beam 450 mm, and from deck-sched.pdf, page 9: slab 38 mm.", "38 mm", None),
+    # the document named on another line is not named in the figure's sentence
+    ("From plan_level_2.pdf:\n- page 3: joists at 450 mm centres.", "450 mm", None),
+    ("Sheets read: plan_level_2.pdf\nPage 3 gives joists at 450 mm centres.", "450 mm", None),
+    # a citation written in markdown, or with its page in a bracket
+    ("The joists are 450 mm apart, per **plan_level_2.pdf**, page 3.", "450 mm", "c1"),
+    ("The joists are 450 mm apart, per `plan_level_2.pdf` (page 3).", "450 mm", "c1"),
+    ("The planks are 38 mm thick, as page 2 of the deck-sched.pdf shows.", "38 mm", "c4"),
+    # a figure's own citation is its citation, whatever else the sentence cites
+    ("Per plan_level_2.pdf p. 3, the beam is 450 mm (deck-sched.pdf p. 9).", "450 mm", None),
+    ("The beam is 450 mm (deck-sched.pdf p. 9). (plan_level_2.pdf, page 3)", "450 mm", None),
+    ("Per deck-sched.pdf p. 9, the beam is 450 mm (plan_level_2.pdf p. 3).", "450 mm", "c1"),
 ])
 def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text, figure, call_id):
     at = text.index(figure)
@@ -224,3 +244,22 @@ def test_a_given_nobody_gave_does_not_keep_a_figure_from_the_page_it_cites(row, 
     (entry,) = fs.mark(answer, turn, [])
     assert (entry["source"], entry["traces_to"], entry.get("given")) == want
     assert (entry["flag"] == pt.FLAG_PAGE_IMAGE) is (want[0] == pt.SOURCE_PAGE_IMAGE)
+
+
+@pytest.mark.parametrize("text, at, clause", [
+    ("a 4 m; b 450 mm; c", 9, (6, 15)), ("a (x; y) 450 mm", 10, (0, 15)), ("450 mm only", 0, (0, 11)),
+])
+def test_a_clause_runs_between_the_semicolons_outside_a_bracket(text, at, clause):
+    assert fs._clause(text, 0, len(text), at) == clause
+
+
+@pytest.mark.parametrize("text, tokens, shut", [
+    ("Joists (plan.pdf, p. 3) are 450 mm.", [(18, 22, {3})], (7, 23)),
+    ("See page 2 and 4.", [(4, 16, {2, 4})], (4, 16)),
+])
+def test_a_text_is_read_once_for_every_figure_of_it(text, tokens, shut):
+    fs._read.cache_clear()
+    read = fs._read(text)
+    assert read.tokens == tokens and read.low == text.lower()
+    assert [i for i, b in enumerate(read.shut) if b] == list(range(*shut))
+    assert fs._read(text) is read and fs._read.cache_info().hits == 1

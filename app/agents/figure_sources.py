@@ -27,6 +27,7 @@ turn; ``origin_of`` settles a given; ``mark`` settles a figure of the answer.
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -738,10 +739,11 @@ def shown_pages(messages: list[dict[str, Any]] | None) -> list[Holder]:
 _OPENS, _CLOSES = "([", ")]"
 #: What ends a sentence when a space or the end follows it.
 _SENTENCE_ENDS = ".!?\u061f"
-#: What may stand between a document's name and its page ("plan.pdf, p. 3"),
-#: and between a page and its document ("page 3 of plan.pdf").
-_NAME_THEN_PAGE = re.compile(r"[\s,:;\u2013\u2014-]*")
-_PAGE_THEN_NAME = re.compile(r"\s+(?:of|in)\s+")
+#: What may stand between a document's name and its page ("plan.pdf, p. 3",
+#: "**plan.pdf** (page 3)"), and between a page and its document ("page 3 of
+#: the plan.pdf"), on one line.
+_NAME_THEN_PAGE = re.compile(r"[ \t,:;\u2013\u2014*`(\[-]*")
+_PAGE_THEN_NAME = re.compile(r"[ \t]+(?:of|in)[ \t]+(?:the[ \t]+)?[*`]*")
 
 
 def _bracket_pairs(text: str) -> dict[int, int]:
@@ -792,6 +794,30 @@ def _page_tokens(text: str) -> list[tuple[int, int, set[int]]]:
     return found
 
 
+class _Read(NamedTuple):
+    """What the page check reads of a text once, for every figure of it."""
+
+    low: str                                # lower case letter for letter: a place in it is the same place
+    pairs: dict[int, int]                   # ``_bracket_pairs``
+    tokens: list[tuple[int, int, set[int]]]  # ``_page_tokens``
+    shut: bytes                             # 1 where a bracket or a page locator holds a sentence open
+
+
+@functools.lru_cache(maxsize=8)
+def _read(text: str) -> _Read:
+    """``text`` as the page check reads it, read once for all its figures and
+    for every piece of an answer marked against it."""
+    pairs = _bracket_pairs(text)
+    tokens = _page_tokens(text)
+    shut = bytearray(len(text))
+    for opens, closes in pairs.items():
+        shut[opens:closes + 1] = b"\x01" * (closes + 1 - opens)
+    for at, to, _pages in tokens:
+        shut[at:to] = b"\x01" * (to - at)
+    low = "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+    return _Read(low, pairs, tokens, bytes(shut))
+
+
 def _figure_sentence(text: str, start: int, end: int) -> tuple[int, int, int]:
     """``(left, stop, right)`` of the sentence of ``text`` that holds
     ``text[start:end]``: the sentence is ``[left, stop)`` and the bracket that
@@ -799,19 +825,14 @@ def _figure_sentence(text: str, start: int, end: int) -> tuple[int, int, int]:
     locator ("p. 3") holds it open (``_ends_sentence``), or at the end of a
     line; a bracket right after the end of a sentence closes that sentence
     and is no part of the next."""
-    pairs = _bracket_pairs(text)
-    shut = bytearray(len(text))
-    for opens, closes in pairs.items():
-        shut[opens:closes + 1] = b"\x01" * (closes + 1 - opens)
-    for at, to, _pages in _page_tokens(text):
-        shut[at:to] = b"\x01" * (to - at)
+    read = _read(text)
     left = 0
     for i in range(start - 1, -1, -1):
         if text[i] == "\n":
             left = i + 1
             break
-        if not shut[i] and _ends_sentence(text, i):
-            closes = _closing_bracket(text, i + 1, pairs)
+        if not read.shut[i] and _ends_sentence(text, i):
+            closes = _closing_bracket(text, i + 1, read.pairs)
             left = closes + 1 if closes is not None and closes < start else i + 1
             break
     stop = len(text)
@@ -819,50 +840,64 @@ def _figure_sentence(text: str, start: int, end: int) -> tuple[int, int, int]:
         if text[j] == "\n":
             stop = j
             break
-        if not shut[j] and _ends_sentence(text, j):
+        if not read.shut[j] and _ends_sentence(text, j):
             stop = j + 1
             break
-    closes = _closing_bracket(text, stop, pairs)
+    closes = _closing_bracket(text, stop, read.pairs)
     return left, stop, closes + 1 if closes is not None else stop
 
 
-def _cites(low: str, token: tuple[int, int, set[int]], holder: Holder) -> bool:
-    """The page locator ``token`` of ``low`` cites the shown page ``holder``:
-    its number is the page's, and the page's document is named right beside
-    it ("plan.pdf, p. 3", "page 3 of plan.pdf")."""
+def _clause(text: str, left: int, stop: int, at: int) -> tuple[int, int]:
+    """The part of the sentence ``text[left:stop]`` that holds ``at``, between
+    the semicolons outside a bracket."""
+    shut = _read(text).shut
+    cuts = [i for i in range(left, stop) if text[i] == ";" and not shut[i]]
+    return (max([c + 1 for c in cuts if c < at], default=left),
+            min([c for c in cuts if c >= at], default=stop))
+
+
+def _cites(read: _Read, token: tuple[int, int, set[int]], holder: Holder, within: tuple[int, int]) -> bool:
+    """The page locator ``token`` cites the shown page ``holder``: its number
+    is the page's, and the page's document is named right beside it, inside
+    ``within`` ("plan.pdf, p. 3", "page 3 of plan.pdf")."""
     at, to, pages = token
     if holder.entry["page"] not in pages:
         return False
-    return any(bool(_NAME_THEN_PAGE.fullmatch(low[b:at])) if b <= at
-               else bool(to <= a and _PAGE_THEN_NAME.fullmatch(low[to:a]))
-               for a, b in _name_spans(low, holder))
+    low, (w0, w1) = read.low, within
+    return any(_NAME_THEN_PAGE.fullmatch(low[w0 + b:at]) if w0 + b <= at
+               else to <= w0 + a and _PAGE_THEN_NAME.fullmatch(low[to:w0 + a])
+               for a, b in _name_spans(low[w0:w1], holder))
 
 
 def _cited_page(whole: str, start: int, end: int, pages: list[Holder]) -> Holder | None:
     """The page shown this turn that the figure ``whole[start:end]`` is cited to.
 
     A citation is a page locator with the shown page's document named right
-    beside it (``_cites``). A locator in the figure's own sentence belongs to
-    the figure written last before it there; one written before every figure
-    of the sentence, or in the bracket that closes it, to each figure of the
-    sentence that has none of its own."""
-    if not pages:
-        return None
-    # Lower case letter for letter, so that a place in it is the same place in ``whole``.
-    low = "".join(c.lower() if len(c.lower()) == 1 else c for c in whole)
+    beside it, inside the figure's sentence or the bracket that closes it
+    (``_cites``). Within the figure's clause (``_clause``) the locators after a
+    figure, up to the next figure, are that figure's own. A figure with none
+    of its own takes those written before every figure of the clause, or after
+    the last, when no other figure's own locator stands between; and those of
+    the bracket that closes the sentence."""
+    read = _read(whole)
     left, stop, right = _figure_sentence(whole, start, end)
-    figures = sorted({left + m.start() for m, _value in cp._figure_mentions(whole[left:stop])} | {start})
-    own, shared = [], []
-    for token in _page_tokens(whole):
-        before = [f for f in figures if f < token[0]]
-        if left <= token[0] < stop and before:
-            if before[-1] == start:
-                own.append(token)
-        elif left <= token[0] < right:
-            shared.append(token)
-    for token in own or shared:
+    first, last = _clause(whole, left, stop, start)
+    figures = sorted({first + m.start() for m, _value in cp._figure_mentions(whole[first:last])} | {start})
+    later = [f for f in figures if f > start]
+    in_clause = [t for t in read.tokens if first <= t[0] < last]
+    own = [t for t in in_clause if start < t[0] < (later[0] if later else last)]
+    if not own:
+        # Another figure's own locator between this figure and the shared ones
+        # makes them its, not this figure's.
+        between = [t for t in in_clause if figures[0] < t[0] < figures[-1]]
+        if not [t for t in between if t[0] < start]:
+            own += [t for t in in_clause if t[0] < figures[0]]
+        if later and not [t for t in between if t[0] > start]:
+            own += [t for t in in_clause if t[0] > figures[-1]]
+        own += [t for t in read.tokens if stop <= t[0] < right]
+    for token in own:
         for holder in pages:
-            if _cites(low, token, holder):
+            if _cites(read, token, holder, (left, right)):
                 return holder
     return None
 
