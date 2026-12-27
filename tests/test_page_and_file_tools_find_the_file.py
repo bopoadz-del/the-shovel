@@ -303,3 +303,32 @@ def test_a_row_with_no_fingerprint_is_matched_to_no_file(project, monkeypatch, d
     monkeypatch.setattr(store, "_plaintext_sha256", lambda path: "")
 
     assert store.same_file_stored_here(ingested(name, None)) == ""
+
+
+# --- the finder every other file reader uses ------------------------------------
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_every_readers_finder_gives_the_same_file_uploaded_and_does_not_ask_the_source(project, document):
+    _project_id, ingested, uploaded, asked = project
+    name, pages = document
+    body = _pdf(pages)
+    doc = ingested(name, body)
+    sent = uploaded(f"sent again {name}", body)
+
+    assert store.materialize_document_file(doc) == (sent["file_path"], "ok")
+    assert store.materialize_document_path(doc) == sent["file_path"]
+    assert store.materialize_document_path({"id": doc["id"], "original_name": name}) == sent["file_path"]
+    assert asked == []
+
+
+@pytest.mark.parametrize("document", [PLANKS, JOISTS])
+def test_every_readers_finder_asks_the_source_only_when_this_disk_does_not_hold_the_file(project, document):
+    _project_id, ingested, uploaded, asked = project
+    name, pages = document
+    doc = ingested(name, _pdf(pages))
+    uploaded("another file.pdf", _pdf(["Another file"]))
+
+    path, reason = store.materialize_document_file(doc)
+
+    assert path is None and reason != "ok"
+    assert asked  # the source, last
