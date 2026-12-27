@@ -23,8 +23,9 @@ so it is never counted. Link targets are not text either.
 
 A citation's locator is not content either. A page or chunk the answer cites
 ("p. 4", "chunk=7", read by the exit check's own page and chunk tokens) is
-held when an evidence record carries that page or chunk index, and is
-recorded unheld as written ("p. 9") when none does. A bracketed index marker
+held when an evidence record carries that page or chunk index, or when that page was shown to the model
+as an image this turn (``sources.pages_shown``), and is recorded unheld as
+written ("p. 9") when neither is so. A bracketed index marker
 ("[1]", "[2, 3]") points at a passage; it is the answer's structure, like a
 list index, and is never counted.
 """
@@ -162,10 +163,14 @@ def unheld(answer: str, messages: Iterable[Dict[str, Any]],
     cited = locators(answer)
     if not numbers and not cited:
         return []
+    messages = list(messages or [])
     records = _records(messages, rag_sys_msg)
     held = _values_of(records)
     out = [n for n in numbers if not (_values(n) & held)]
-    places = {"page": {r.page for r in records if r.page is not None},
+    from app.agents.driver.sources import pages_shown
+
+    shown = {p["page"] for p in pages_shown([m for m in messages or [] if isinstance(m, dict)])}
+    places = {"page": {r.page for r in records if r.page is not None} | shown,
               "chunk": {r.chunk_index for r in records if r.chunk_index is not None}}
     out += [written for kind, written, nums in cited if not set(nums) <= places[kind]]
     return out

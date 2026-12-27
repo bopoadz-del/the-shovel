@@ -1834,7 +1834,8 @@ def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, A
     return figure_sources.Turn(
         held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet, own)),
         "\n".join(str(g.get("source") or "") for g in (sheet or {}).get("givens") or [] if isinstance(g, dict)),
-        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev))
+        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev),
+        pages=figure_sources.shown_pages(messages))
 
 
 def _rested(ev: Any, sheet: dict[str, Any] | None, own: Any) -> Callable[[str], str]:
@@ -1877,7 +1878,13 @@ def figure_marks(pieces: list[str], messages: list[dict[str, Any]] | None,
     try:
         turn = _turn_figures(None, messages, tool_passages=True, sheet=sheet)
         used = figure_sources.used_by("\n".join(pieces), turn)
-        return [entry for piece in pieces for entry in figure_sources.mark(piece, turn, used)]
+        # The pieces are the answer's consecutive cuts: a page shown as an
+        # image is tied by the citations of the whole answer (``mark``).
+        whole, starts = "".join(pieces), [0]
+        for piece in pieces:
+            starts.append(starts[-1] + len(piece))
+        return [entry for piece, at in zip(pieces, starts)
+                for entry in figure_sources.mark(piece, turn, used, whole=whole, at=at)]
     except Exception:  # noqa: BLE001 -- a mark must never break an answer
         _LOG.exception("figure_marks failed; the answer carries no marks")
         return []
