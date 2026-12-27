@@ -1457,6 +1457,19 @@
           "difference": "That calculator runs one network as given; this workflow runs it before and after the user's cuts and says what the cuts saved."
         }
       ]
+    },
+    {
+      "id": "workflow:progress_tracker",
+      "fingerprint": "sha256:89128ee1a298cb64",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces progress against plan from planned and actual percent complete, with the variance, an actual-over-planned index (a progress proxy, not classic earned value), the value earned and planned on a contract value, and each activity's variance, run through run_workflow. For when the user gives planned and actual percent complete, overall or per activity, and asks whether the works are ahead or behind. Needs planned and actual percent complete, or a list of activities with both; a contract value for the money figures, and the actual cost for a cost variance. Inputs (run_workflow params): Planned percent complete (planned_percent), Actual percent complete (actual_percent), Contract value (contract_value), Actual cost (actual_cost), Activities, a list of rows: name, planned_percent, actual_percent (activities), Reporting period (reporting_period).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:evm_calculate",
+          "difference": "That one is classic earned value from planned value, earned value and actual cost; this one compares planned and actual percent complete, a progress proxy."
+        }
+      ]
     }
   ]
 }

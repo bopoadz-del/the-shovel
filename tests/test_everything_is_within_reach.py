@@ -17,7 +17,7 @@ from tests.conftest import requires_construction_kit
 
 #: Still to decide in steps 2 to 4 of the 27 Dec order (production profile).
 #: The mark is removed in the last step.
-STILL_TO_DECIDE = {"actions": 14, "blocks": 26}
+STILL_TO_DECIDE = {"actions": 1, "blocks": 26}
 
 
 @requires_construction_kit
@@ -99,8 +99,12 @@ def _world(monkeypatch, entries):
     ({"blocks": {"engine": {"because": "read_by", "tool": "read_tool", "at": "app/agents/driver/reach.py:1"}}},
      "no line that names it"),
     ({"blocks": {"engine": {"because": "read_by", "tool": "read_tool", "at": "nowhere"}}}, "no line that names it"),
-    ({"actions": {"hidden": {"because": "same_as", "action": "twin"}}}, "which is not offered"),
-    ({"blocks": {"engine": {"because": "same_as", "block": "spare"}}}, "which is not offered"),
+    ({"actions": {"hidden": {"because": "same_as", "action": "twin"}}}, "not offered or read by one"),
+    ({"blocks": {"engine": {"because": "same_as", "block": "spare"}}}, "not offered or read by one"),
+    ({"actions": {"hidden": {"because": "same_as", "action": "twin"}, "twin": {"because": "plumbing"}}},
+     "not offered or read by one"),
+    ({"blocks": {"engine": {"because": "same_as", "block": "spare"},
+                 "spare": {"because": "same_as", "block": "reader"}}}, "not offered or read by one"),
 ])
 def test_the_file_is_refused_when_it_says_what_is_not_so(monkeypatch, entries, says):
     _world(monkeypatch, entries)
@@ -115,6 +119,14 @@ def test_the_file_is_refused_when_it_says_what_is_not_so(monkeypatch, entries, s
       "blocks": {"engine": {"because": "same_as", "block": "reader"},
                  "spare": {"because": "owner_dropped", "said": "27 Dec"}}},
      {"actions": ["twin"], "blocks": []}),
+    # the same as one an offered door reads for
+    ({"actions": {"twin": {"because": "read_by", "tool": "read_tool"},
+                  "hidden": {"because": "same_as", "action": "twin"}}},
+     {"actions": [], "blocks": ["engine", "spare"]}),
+    ({"actions": {"twin": {"because": "read_by", "workflow": "shown"},
+                  "hidden": {"because": "same_as", "action": "twin"}},
+      "blocks": {"engine": {"because": "plumbing"}, "spare": {"because": "infrastructure"}}},
+     {"actions": [], "blocks": []}),
     # a name the platform does not hold here is not checked: it is unknown
     ({"actions": {"elsewhere": {"because": "forgotten"}}},
      {"actions": ["hidden", "twin"], "blocks": ["engine", "spare"]}),

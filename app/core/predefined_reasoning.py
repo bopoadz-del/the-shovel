@@ -28,12 +28,12 @@ logger = logging.getLogger(__name__)
 # reasoner-driven predefined dispatch. These are deliverable-PRODUCING actions
 # (they generate a register / schedule / certificate / report from project data)
 # where deterministic container execution + LLM synthesis beats the agent tool
-# loop's short answer. Q&A / lookup / document-processing / RAG-grounded actions
-# (chat, process_document, process_contract, process_specification_full,
-# benchmark_lookup, recommend, learn, analyze_spec, spec_analyze, health_check,
-# status) are DELIBERATELY excluded: they must stay on the RAG-grounded agent
-# path, never be intercepted. Membership is explicit, not a heuristic — adding an
-# action here is a reviewed decision.
+# loop's short answer. Membership is explicit, not a heuristic — adding an
+# action here is a reviewed decision. Owner, 27 Dec: an action the container
+# holds goes in once it was run through route() and answered, with its card in
+# config/workflow_cards.yaml and its approved kernel pack line; what is not
+# offered is named with its reason in config/not_offered.yaml
+# (app.agents.driver.reach).
 SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "cash_flow_forecast",
     "resource_histogram",
@@ -66,6 +66,15 @@ SCOPED_DISPATCH_ALLOWLIST = frozenset({
     "tender_bid_analysis",
     "daily_site_report",
     "forensic_delay_analysis",
+    "benchmark_lookup",
+    "estimate_costs",
+    "generate_construction_report",
+    "procurement_analysis",
+    "progress_tracker",
+    "safety_briefing",
+    "spec_analyze",
+    "process_specification_full",
+    "process_contract",
 })
 
 

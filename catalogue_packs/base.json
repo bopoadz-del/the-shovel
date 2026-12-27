@@ -751,6 +751,13 @@
           "difference": "construction_calc runs a checked construction calculator; run_code runs your own Python for a working no checked calculator does."
         }
       ]
+    },
+    {
+      "id": "workflow:generate_construction_report",
+      "fingerprint": "sha256:8c50e1a82066a3bf",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces a report on one project document as read by the document reader, with its type, disciplines, page count, the number of measurements and tables found, any cost summary the reading gave, and recommendations, run through run_workflow. For when the user asks for a report on what one drawing, specification or other project file holds. Needs the document file. Inputs (run_workflow params): Document file (file_path), Include the full reading (include_raw)."
     }
   ]
 }

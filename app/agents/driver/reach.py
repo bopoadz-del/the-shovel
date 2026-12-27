@@ -110,8 +110,9 @@ def _names_the_block(at: Any, block: str) -> bool:
 def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
     """config/not_offered.yaml, checked against what is held and offered now.
     Raises ``ReachError`` for a reason not in ``BECAUSE``, a name the model
-    is offered, a drop that does not say when, a read_by or same_as whose
-    target is not offered, or a block's read_by line that does not name it.
+    is offered, a drop that does not say when, a read_by whose target is not
+    offered, a same_as whose target is neither offered nor named read_by, or
+    a block's read_by line that does not name it.
     A name the platform does not hold here is not checked (``unknown``)."""
     named = _load()
     now = held()
@@ -140,8 +141,9 @@ def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
                     problems.append(f"{where}: {entry.get('at')!r} is no line that names it")
             if why == "same_as":
                 other = entry.get("action") if kind == "actions" else entry.get("block")
-                if not now[kind].get(other):
-                    problems.append(f"{where}: the same as {other!r}, which is not offered")
+                read = (entries.get(other) or {}).get("because") == "read_by"
+                if not (now[kind].get(other) or read):
+                    problems.append(f"{where}: the same as {other!r}, which is not offered or read by one")
     if problems:
         raise ReachError("; ".join(problems))
     return named

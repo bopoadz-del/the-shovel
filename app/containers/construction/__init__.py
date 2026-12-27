@@ -2274,6 +2274,7 @@ class ConstructionContainer(
         return {
             "chat": self.chat,
             "process_document": self.process_document,
+            "generate_construction_report": self.generate_construction_report,
             "qa_qc_inspection": self.qa_qc_inspection,
             "wir_form": self.wir_form,
             "inspection_request": self.wir_form,

@@ -565,6 +565,13 @@
           "difference": "That one assesses a proposed change's cost and time impact before any order is drafted; this one drafts, issues or logs the variation order."
         }
       ]
+    },
+    {
+      "id": "workflow:process_contract",
+      "fingerprint": "sha256:e6ceb32a18e25913",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces a contract analysis of a contract file, giving the clauses found among payment terms, delay damages, retention, insurance, termination, force majeure and dispute resolution, the key obligations, the financial terms, a risk score with its issues and warnings, and a summary, run through run_workflow. For when the user asks which of the usual clauses a contract holds, what it obliges, and how risky it reads. Needs the contract file (PDF); with none it refuses. Inputs (run_workflow params): Contract file (PDF) (file_path), Contract type (contract_type)."
     }
   ],
   "craft": [

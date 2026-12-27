@@ -757,6 +757,32 @@
       "stage": 100,
       "approved": true,
       "purpose": "Produces a quality inspection of one site photo, listing the defects seen on it, run through run_workflow. For when the user asks to check a site photo for defects in concrete, masonry, steel or finishes. Needs one site photo file. Inputs (run_workflow params): Photo file (file_path), What is inspected: concrete, masonry, steel, finish or general (type)."
+    },
+    {
+      "id": "workflow:spec_analyze",
+      "fingerprint": "sha256:6a0313be05592423",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces the grade requirements, material specifications, compliance flags and standards one specification states, as the specification reader finds them, without splitting it by division, run through run_workflow. For when the user asks which grades, materials, standards or approvals a specification calls for. Needs the specification text or file. Inputs (run_workflow params): Specification text (text), Specification file (file_path).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:process_specification_full",
+          "difference": "That one splits the specification by CSI division and adds its testing and QA/QC requirements; this one gives the grades, materials, compliance flags and standards without splitting it."
+        }
+      ]
+    },
+    {
+      "id": "workflow:process_specification_full",
+      "fingerprint": "sha256:891838bc8229c029",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces a specification analysis split by CSI MasterFormat division, with the grade requirements, material specifications, compliance flags, testing and QA/QC requirements, and the materials and standards referenced, run through run_workflow. For when the user asks for a specification broken down division by division with its testing and inspection requirements, or for one division of it. Needs the specification file (PDF) or its extracted text; with neither it refuses. Inputs (run_workflow params): Specification file (PDF) (file_path), Specification text (extracted_text), Division to keep (division).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:spec_analyze",
+          "difference": "That one gives the grades, materials, compliance flags and standards without splitting by division; this one splits the specification by CSI division and adds its testing and QA/QC requirements."
+        }
+      ]
     }
   ],
   "craft": [

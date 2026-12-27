@@ -298,6 +298,23 @@
           "difference": "That one invites bids before any are received; this one compares the bids received."
         }
       ]
+    },
+    {
+      "id": "workflow:procurement_analysis",
+      "fingerprint": "sha256:12a8ce96d08b83cd",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Produces the procurement list of the materials to buy and, run on it, the supplier comparison, in one pass, run through run_workflow. For when the user asks both what to buy and which supplier to buy it from. Needs bOQ line items or quantities for the list, and the suppliers' offers for the comparison. Inputs (run_workflow params): BOQ line items, a list of rows: description, quantity, unit, unit_price, lead_time_weeks, required_date, category, supplier (line_items), Quantities (quantities), Date the items are needed, for rows with no date of their own (schedule_start_date), Budget (budget), Supplier offers, a list of rows: name, lead_time (weeks), capabilities, price and the scores given to it (suppliers), Weight of each supplier score (weights), Required date (required_date).",
+      "not_to_be_confused_with": [
+        {
+          "id": "workflow:procurement_list_generator",
+          "difference": "That one is the procurement list alone; this one runs the supplier comparison on the list as well."
+        },
+        {
+          "id": "workflow:procurement_optimizer",
+          "difference": "That one ranks the suppliers for materials already listed; this one builds the list first and then ranks."
+        }
+      ]
     }
   ],
   "craft": [
