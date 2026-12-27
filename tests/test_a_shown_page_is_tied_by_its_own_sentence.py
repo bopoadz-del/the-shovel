@@ -69,10 +69,10 @@ def test_a_shown_page_is_a_holder_that_holds_no_number(msgs, want):
 
 @pytest.mark.parametrize("text, i, ends", [
     ("It is 6 m. Then", 9, True), ("It is 6 m!\nThen", 9, True), ("It is 6 m?", 9, True),
-    ("see No. 3 here", 6, True), ("as e.g. a rule", 6, False), ("plan.pdf, page", 4, False),
-    ("It is 6 m, then", 9, False),
+    ("see No. 3 here", 6, True), ("as e.g. a rule", 6, True), ("plan.pdf, page", 4, False),
+    ("It is 6 m, then", 9, False), ("\u0627\u0644\u0628\u0639\u062f 6 m\u061f \u062b\u0645", 9, True),
 ])
-def test_a_sentence_ends_where_no_word_goes_on(text, i, ends):
+def test_a_sentence_ends_at_a_stop_with_a_space_after_it(text, i, ends):
     assert fs._ends_sentence(text, i) is ends
 
 
@@ -92,29 +92,76 @@ def test_a_sentence_ends_where_no_word_goes_on(text, i, ends):
     ("Spacing is 450 mm (see plan.pdf. Beam on page 3.", "Spacing is 450 mm (see plan.pdf."),
     # the bracket that closes one sentence is no part of the next
     ("Joists are 6 m. (plan.pdf, page 3) Planks are 450 mm thick. The rest.", "Planks are 450 mm thick."),
+    # a file name written small after a full stop starts the next sentence
+    ("Joists are 450 mm apart. plan.pdf, page 3 shows the planks.", "Joists are 450 mm apart."),
+    ("\u0627\u0644\u062a\u0628\u0627\u0639\u062f 450 mm\u061f \u0627\u0646\u0638\u0631 plan.pdf p. 3",
+     "\u0627\u0644\u062a\u0628\u0627\u0639\u062f 450 mm\u061f"),
 ])
 def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     at = text.index("450 mm")
-    assert fs._figure_sentence(text, at, at + len("450 mm")) == want
+    left, stop, right = fs._figure_sentence(text, at, at + len("450 mm"))
+    assert left <= at < stop <= right
+    assert text[left:right].strip() == want
 
 
-@pytest.mark.parametrize("sentence, call_id", [
-    ("The joists are 450 mm apart (plan_level_2.pdf, page 3).", "c1"),
-    ("The planks are 38 mm thick. [source: deck-sched.pdf, p. 2]", "c4"),
-    ("The joists are 450 mm apart (plan_level_2, pp. 2-4).", "c1"),      # its stem, and a range holding 3
-    ("The joists are 450 mm apart (plan_level_2.pdf, page 2).", None),   # a page of it not shown
-    ("The joists are 450 mm apart (deck-sched.pdf, page 3).", None),     # another document's number
-    ("The joists are 450 mm apart (page 3).", None),                     # no document
-    ("The joists are 450 mm apart (plan_level_2.pdf).", None),           # no page
-    # the page written beside the document's name is its own, not another number in the sentence
-    ("The joists are 450 mm apart (plan_level_2.pdf, page 4), as the notes on page 3 confirm.", None),
-    ("The joists are 450 mm apart (plan_level_2.pdf, page 2; deck-sched.pdf, page 3).", None),
-    ("The joists are 450 mm apart, as page 3 of plan_level_2.pdf shows.", "c1"),
-    ("The joists are 450 mm apart (deck-sched.pdf, page 7; plan_level_2.pdf, page 3).", "c1"),
+@pytest.mark.parametrize("text, figure, call_id", [
+    ("The joists are 450 mm apart (plan_level_2.pdf, page 3).", "450 mm", "c1"),
+    ("The planks are 38 mm thick. [source: deck-sched.pdf, p. 2]", "38 mm", "c4"),
+    ("The joists are 450 mm apart (plan_level_2, pp. 2-4).", "450 mm", "c1"),      # its stem; a range holding 3
+    ("The joists are 450 mm apart (plan_level_2.pdf, page 2).", "450 mm", None),   # a page of it not shown
+    ("The joists are 450 mm apart (deck-sched.pdf, page 3).", "450 mm", None),     # another document's number
+    ("The joists are 450 mm apart (page 3).", "450 mm", None),                     # no document
+    ("The joists are 450 mm apart (plan_level_2.pdf).", "450 mm", None),           # no page
+    # the page written right beside the document's name is its own; no other number of the sentence is
+    ("The joists are 450 mm apart (plan_level_2.pdf, page 4), as the notes on page 3 confirm.", "450 mm", None),
+    ("The joists are 450 mm apart (plan_level_2.pdf, page 2; deck-sched.pdf, page 3).", "450 mm", None),
+    ("The slab is 450 mm thick (deck-sched.pdf, page 3; plan_level_2.pdf).", "450 mm", None),
+    ("The slab is 450 mm thick (plan_level_2.pdf; deck-sched.pdf, page 3).", "450 mm", None),
+    ("The plan_level_2 agrees; the spec (spec.pdf, page 3) gives 450 mm cover.", "450 mm", None),
+    ("The joists are 450 mm apart, as page 3 of plan_level_2.pdf shows.", "450 mm", "c1"),
+    ("The joists are 450 mm apart (deck-sched.pdf, page 7; plan_level_2.pdf, page 3).", "450 mm", "c1"),
+    # a count written after the page is no page
+    ("Per plan_level_2.pdf page 7, 3 piles of 450 mm each.", "450 mm", None),
+    ("Per deck-sched.pdf page 2, 4 planks of 38 mm each.", "38 mm", "c4"),
+    # only the figure's own sentence
+    ("The joists are 450 mm apart. plan_level_2.pdf, page 3 shows the planks.", "450 mm", None),
+    ("\u0627\u0644\u062a\u0628\u0627\u0639\u062f 450 mm\u061f \u0627\u0646\u0638\u0631 plan_level_2.pdf p. 3",
+     "450 mm", None),
+    # two figures in one sentence: each its own citation
+    ("The beam is 450 mm deep (plan_level_2.pdf p. 3) and the slab is 38 mm thick (deck-sched.pdf p. 2).",
+     "450 mm", "c1"),
+    ("The beam is 450 mm deep (plan_level_2.pdf p. 3) and the slab is 38 mm thick (deck-sched.pdf p. 2).",
+     "38 mm", "c4"),
+    ("The beam is 450 mm deep (plan_level_2.pdf p. 3) and the slab is 38 mm thick (deck-sched.pdf p. 9).",
+     "38 mm", None),
+    ("The beam is 450 mm deep (plan_level_2.pdf p. 3) and the slab is 38 mm thick.", "38 mm", None),
+    # a citation before every figure of the sentence, or closing it, is each figure's
+    ("Per plan_level_2.pdf p. 3, the beam is 600 mm deep and the joists 450 mm apart.", "450 mm", "c1"),
+    ("The beam is 600 mm deep and the planks 38 mm thick. (deck-sched.pdf, page 2)", "38 mm", "c4"),
 ])
-def test_a_page_is_cited_when_its_sentence_names_its_document_and_its_number(sentence, call_id):
-    found = fs._cited_page(sentence, fs.shown_pages(TURN))
+def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text, figure, call_id):
+    at = text.index(figure)
+    found = fs._cited_page(text, at, at + len(figure), fs.shown_pages(TURN))
     assert (found.entry["traces_to"] if found is not None else None) == call_id
+
+
+@pytest.mark.parametrize("text, pages", [
+    ("see page 3 and p. 4-6", [{3}, {4, 5, 6}]), ("page 7, 4 piles", [{7}]),
+    ("pages 7, 4 and page 2", [{7, 4}, {2}]), ("pages 7, 4 of plan.pdf", [{7, 4}]),
+    ("p. 7, 2 beams", [{7}]), ("no page here", []),
+])
+def test_a_count_written_after_a_page_is_no_page(text, pages):
+    assert [t[2] for t in fs._page_tokens(text)] == pages
+
+
+@pytest.mark.parametrize("pieces, want", [
+    (["The beam is 450 mm deep. ", "(plan_level_2.pdf, page 3) The slab is 38 mm thick."],
+     [("450 mm", pt.SOURCE_PAGE_IMAGE, "c1"), ("38 mm", None, None)]),
+    (["The planks are 38 mm thick. ", "(deck-sched.pdf, p. 2)"], [("38 mm", pt.SOURCE_PAGE_IMAGE, "c4")]),
+])
+def test_an_answer_marked_in_pieces_is_tied_by_its_whole_text(pieces, want):
+    marks = cp.figure_marks(pieces, TURN)
+    assert [(e["figure"], e["source"], e.get("traces_to")) for e in marks] == want
 
 
 @pytest.mark.parametrize("cited, page, unheld", [
@@ -161,8 +208,11 @@ def _row(row_id, value, unit, source):
     # a given of the sheet nobody gave holds nothing: the page it cites is its source
     (_row("g1", 450.0, "mm", {"source": None, "stated": "plan_level_2.pdf, page 3"}),
      "The joists are at 450 mm centres (plan_level_2.pdf, page 3).", (pt.SOURCE_PAGE_IMAGE, "c1", "g1")),
-    (_row("g2", 38.0, "mm", {"source": None, "stated": "the deck schedule"}),
+    (_row("g2", 38.0, "mm", {"source": None, "stated": "deck-sched.pdf"}),
      "The planks are 38 mm thick (deck-sched.pdf, page 2).", (pt.SOURCE_PAGE_IMAGE, "c4", "g2")),
+    # a given whose working names another document keeps saying so
+    (_row("g4", 450.0, "mm", {"source": None, "stated": "spec.pdf clause 4.2"}),
+     "The joists are at 450 mm centres (plan_level_2.pdf, page 3).", (None, None, "g4")),
     # a given someone gave keeps its source; a step's result stays traced to its step
     (_row("g3", 450.0, "mm", {"source": pt.SOURCE_USER, "kind": "user"}),
      "The joists are at 450 mm centres (plan_level_2.pdf, page 3).", (pt.SOURCE_USER, None, "g3")),

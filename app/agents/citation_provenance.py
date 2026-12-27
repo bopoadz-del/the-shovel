@@ -1878,7 +1878,13 @@ def figure_marks(pieces: list[str], messages: list[dict[str, Any]] | None,
     try:
         turn = _turn_figures(None, messages, tool_passages=True, sheet=sheet)
         used = figure_sources.used_by("\n".join(pieces), turn)
-        return [entry for piece in pieces for entry in figure_sources.mark(piece, turn, used)]
+        # The pieces are the answer's consecutive cuts: a page shown as an
+        # image is tied by the citations of the whole answer (``mark``).
+        whole, starts = "".join(pieces), [0]
+        for piece in pieces:
+            starts.append(starts[-1] + len(piece))
+        return [entry for piece, at in zip(pieces, starts)
+                for entry in figure_sources.mark(piece, turn, used, whole=whole, at=at)]
     except Exception:  # noqa: BLE001 -- a mark must never break an answer
         _LOG.exception("figure_marks failed; the answer carries no marks")
         return []

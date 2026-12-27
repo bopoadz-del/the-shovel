@@ -736,6 +736,12 @@ def shown_pages(messages: list[dict[str, Any]] | None) -> list[Holder]:
 
 #: Brackets a citation is written in.
 _OPENS, _CLOSES = "([", ")]"
+#: What ends a sentence when a space or the end follows it.
+_SENTENCE_ENDS = ".!?\u061f"
+#: What may stand between a document's name and its page ("plan.pdf, p. 3"),
+#: and between a page and its document ("page 3 of plan.pdf").
+_NAME_THEN_PAGE = re.compile(r"[\s,:;\u2013\u2014-]*")
+_PAGE_THEN_NAME = re.compile(r"\s+(?:of|in)\s+")
 
 
 def _bracket_pairs(text: str) -> dict[int, int]:
@@ -755,13 +761,9 @@ def _bracket_pairs(text: str) -> dict[int, int]:
 
 
 def _ends_sentence(text: str, i: int) -> bool:
-    """``text[i]`` ends a sentence: a full stop, ! or ? with a space or the
-    end after it, and no word after it that goes on (a small letter:
-    "e.g. a")."""
-    if text[i] not in ".!?" or text[i + 1:i + 2].strip():
-        return False
-    after = text[i + 1:].lstrip(" \t")
-    return not after or after[0] == "\n" or not "a" <= after[0] <= "z"
+    """``text[i]`` ends a sentence: a full stop, ! or ? (or the Arabic ?)
+    with a space or the end after it."""
+    return text[i] in _SENTENCE_ENDS and not text[i + 1:i + 2].strip()
 
 
 def _closing_bracket(text: str, at: int, pairs: dict[int, int]) -> int | None:
@@ -773,60 +775,94 @@ def _closing_bracket(text: str, at: int, pairs: dict[int, int]) -> int | None:
     return pairs.get(k)
 
 
-def _figure_sentence(text: str, start: int, end: int) -> str:
-    """The sentence of ``text`` that holds ``text[start:end]``, with the
-    bracket that closes it. A sentence ends outside a bracket and outside a
-    page locator ("p. 3", the exit check's own page token) (``_ends_sentence``),
-    or at the end of a line; a bracket right after the end of a sentence closes
-    that sentence and is no part of the next."""
-    from app.agents.answer_exit import _PAGE_TOKEN_RE
+def _page_tokens(text: str) -> list[tuple[int, int, set[int]]]:
+    """Each page locator of ``text`` (the exit check's own page token) with
+    the pages it names. A last number after a comma that a word follows is a
+    count, not a page ("page 7, 4 piles"); a word that joins it to a page or
+    to its document does not ("pages 7, 4 of plan.pdf")."""
+    from app.agents.answer_exit import _PAGE_TOKEN_RE, _numbers
 
-    pairs = _bracket_pairs(text)
-    inside = bytearray(len(text))
-    for opens, closes in pairs.items():
-        inside[opens:closes + 1] = b"\x01" * (closes + 1 - opens)
+    found = []
     for m in _PAGE_TOKEN_RE.finditer(text):
-        inside[m.start():m.end()] = b"\x01" * (m.end() - m.start())
+        written, stop = m.group("nums"), m.end()
+        last = re.search(r",\s*\d+$", written)
+        if last and re.match(r"\s+(?!(?:of|in|and|to|on)\b)[^\W\d_]", text[stop:], re.IGNORECASE):
+            written, stop = written[:last.start()], m.end() - len(last.group(0))
+        found.append((m.start(), stop, set(_numbers(written))))
+    return found
+
+
+def _figure_sentence(text: str, start: int, end: int) -> tuple[int, int, int]:
+    """``(left, stop, right)`` of the sentence of ``text`` that holds
+    ``text[start:end]``: the sentence is ``[left, stop)`` and the bracket that
+    closes it ``[stop, right)``. A sentence ends where no bracket and no page
+    locator ("p. 3") holds it open (``_ends_sentence``), or at the end of a
+    line; a bracket right after the end of a sentence closes that sentence
+    and is no part of the next."""
+    pairs = _bracket_pairs(text)
+    shut = bytearray(len(text))
+    for opens, closes in pairs.items():
+        shut[opens:closes + 1] = b"\x01" * (closes + 1 - opens)
+    for at, to, _pages in _page_tokens(text):
+        shut[at:to] = b"\x01" * (to - at)
     left = 0
     for i in range(start - 1, -1, -1):
         if text[i] == "\n":
             left = i + 1
             break
-        if not inside[i] and _ends_sentence(text, i):
+        if not shut[i] and _ends_sentence(text, i):
             closes = _closing_bracket(text, i + 1, pairs)
             left = closes + 1 if closes is not None and closes < start else i + 1
             break
-    right = len(text)
+    stop = len(text)
     for j in range(end, len(text)):
         if text[j] == "\n":
-            right = j
+            stop = j
             break
-        if not inside[j] and _ends_sentence(text, j):
-            right = j + 1
+        if not shut[j] and _ends_sentence(text, j):
+            stop = j + 1
             break
-    closes = _closing_bracket(text, right, pairs)
-    if closes is not None:
-        right = closes + 1
-    return text[left:right].strip()
+    closes = _closing_bracket(text, stop, pairs)
+    return left, stop, closes + 1 if closes is not None else stop
 
 
-def _cited_page(sentence: str, pages: list[Holder]) -> Holder | None:
-    """The page shown this turn that ``sentence`` cites: where the sentence
-    names the page's document (``_named``), the page number written nearest
-    that name is the page's own, read by the exit check's own page token; of
-    two as near, the one written after the name ("plan.pdf, page 3")."""
-    from app.agents.answer_exit import _PAGE_TOKEN_RE, _numbers
+def _cites(low: str, token: tuple[int, int, set[int]], holder: Holder) -> bool:
+    """The page locator ``token`` of ``low`` cites the shown page ``holder``:
+    its number is the page's, and the page's document is named right beside
+    it ("plan.pdf, p. 3", "page 3 of plan.pdf")."""
+    at, to, pages = token
+    if holder.entry["page"] not in pages:
+        return False
+    return any(bool(_NAME_THEN_PAGE.fullmatch(low[b:at])) if b <= at
+               else bool(to <= a and _PAGE_THEN_NAME.fullmatch(low[to:a]))
+               for a, b in _name_spans(low, holder))
 
-    low = sentence.lower()
-    tokens = [(m.start(), m.end(), set(_numbers(m.group("nums")))) for m in _PAGE_TOKEN_RE.finditer(low)]
-    for holder in pages:
-        spans = _name_spans(low, holder)
-        # One name inside another (the stem inside the whole file name) is one naming.
-        whole = [(a, b) for a, b in spans if not any(c <= a and b <= d and (c, d) != (a, b) for c, d in spans)]
-        for named_at, named_to in whole:
-            nearest = min(tokens, default=None,
-                          key=lambda t: (max(t[0] - named_to, named_at - t[1], 0), t[0] < named_at))
-            if nearest is not None and holder.entry["page"] in nearest[2]:
+
+def _cited_page(whole: str, start: int, end: int, pages: list[Holder]) -> Holder | None:
+    """The page shown this turn that the figure ``whole[start:end]`` is cited to.
+
+    A citation is a page locator with the shown page's document named right
+    beside it (``_cites``). A locator in the figure's own sentence belongs to
+    the figure written last before it there; one written before every figure
+    of the sentence, or in the bracket that closes it, to each figure of the
+    sentence that has none of its own."""
+    if not pages:
+        return None
+    # Lower case letter for letter, so that a place in it is the same place in ``whole``.
+    low = "".join(c.lower() if len(c.lower()) == 1 else c for c in whole)
+    left, stop, right = _figure_sentence(whole, start, end)
+    figures = sorted({left + m.start() for m, _value in cp._figure_mentions(whole[left:stop])} | {start})
+    own, shared = [], []
+    for token in _page_tokens(whole):
+        before = [f for f in figures if f < token[0]]
+        if left <= token[0] < stop and before:
+            if before[-1] == start:
+                own.append(token)
+        elif left <= token[0] < right:
+            shared.append(token)
+    for token in own or shared:
+        for holder in pages:
+            if _cites(low, token, holder):
                 return holder
     return None
 
@@ -838,8 +874,12 @@ def used_by(whole: str, turn: Turn) -> list[Holder]:
             and (turn.handed or _named(whole, h) or _named(turn.claims, h))]
 
 
-def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[dict[str, Any]]:
-    """Every figure of ``text`` with its source and the words shown beside it."""
+def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True,
+         whole: str | None = None, at: int = 0) -> list[dict[str, Any]]:
+    """Every figure of ``text`` with its source and the words shown beside it.
+    ``whole``: the answer ``text`` is a piece of, starting at ``at``; a page
+    shown as an image is tied to a figure by the citations of the whole
+    answer, where a bracket written after a piece's full stop still is."""
     out: list[dict[str, Any]] = []
     for m, value in cp._figure_mentions(text):
         figure = figure_at(text, m, value)
@@ -863,8 +903,11 @@ def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[
         if turn.pages and not entry.get("source") and not entry.get("traces_to"):
             # Only when nothing of the turn holds it (a given of the sheet that
             # nobody gave holds nothing): a page shown as an image that the
-            # figure's own sentence cites.
-            page = _cited_page(_figure_sentence(text, m.start(), m.end()), turn.pages)
+            # figure is cited to. A given whose working names another source
+            # keeps saying so.
+            page = _cited_page(text if whole is None else whole, at + m.start(), at + m.end(), turn.pages)
+            if page is not None and entry.get("stated") and not _named(str(entry["stated"]), page):
+                page = None
             if page is not None:
                 given = {"given": entry["given"]} if entry.get("given") else {}
                 entry = {"figure": entry["figure"], **page.entry, **given}
