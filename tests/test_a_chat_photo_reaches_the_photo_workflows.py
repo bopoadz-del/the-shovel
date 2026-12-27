@@ -253,3 +253,15 @@ def test_add_document_files_a_chats_own_upload_and_refuses_a_bad_name(client, na
         assert doc["metadata"]["indexing"] == {"status": "not_indexed", "detail": projects.SESSION_ONLY_DETAIL}
     else:
         assert store.list_documents(pid) == []
+
+
+@pytest.mark.parametrize("session", ["ws-another-project-1000", "not a chat"])
+def test_add_document_refuses_a_chat_of_another_project(client, session):
+    from app.routers import projects
+
+    assert projects.add_document
+    headers, pid = _user(client, "foreign")
+    res = client.post(f"/v1/projects/{pid}/documents", headers=headers, data={"session_id": session},
+                      files={"file": ("a.txt", b"Pour at 6", "text/plain")})
+    assert res.status_code == 400, res.text
+    assert store.list_documents(pid) == []
