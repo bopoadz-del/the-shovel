@@ -52,6 +52,20 @@ def _later_lines(layout, on_sheet=True):
     return out
 
 
+def _carried(kid, line):
+    """Whether a turn's message carries this pack line's words, or only lists
+    it in the table of contents to be opened (``kernel_packs.in_the_message``)."""
+    if not _PART_OF:   # which part a line sits in does not change with the stage: read once
+        for k, pack in kernel_packs.load().items():
+            for p in kernel_packs.LINE_PARTS:
+                for x in pack.get(p) or []:
+                    _PART_OF[(k, x["id"])] = p
+    return kernel_packs.in_the_message(kid, _PART_OF[(kid, line["id"])], line)
+
+
+_PART_OF: dict = {}
+
+
 # -- the layout -------------------------------------------------------------------
 
 _SHIPPED_SHEETS = [s["id"] for s in sheets.load()["sheets"]]
@@ -134,15 +148,20 @@ _SHIPPED_ON_SHEET_NO_KIT = {"sheet:money_and_contract": 34,
                             "sheet:measurement": 36, "sheet:design": 86, "sheet:site_quality_and_safety": 64}
 
 
-def _held(sheet, packs, basis, layout):
+def _held_lines(sheet, packs, basis, layout):
+    """(kernel id, part, line) of every switched-on line the sheet holds."""
     out = []
     for kid in sheet["kernels"]:
         let = set(kernel_packs.approved_lines(packs[kid], basis))
         for part in kernel_packs.LINE_PARTS:
             for line in packs[kid].get(part) or []:
                 if f"{part}/{line['id']}" in let and not sheets.every_turn(kid, line, layout):
-                    out.append(line["id"])
+                    out.append((kid, part, line))
     return out
+
+
+def _held(sheet, packs, basis, layout):
+    return [line["id"] for _kid, _part, line in _held_lines(sheet, packs, basis, layout)]
 
 
 @pytest.mark.parametrize("sheet_id", _SHIPPED_SHEETS)
@@ -157,10 +176,20 @@ def test_as_shipped_a_sheet_holds_its_switched_on_lines_and_no_turn_carries_them
     assert len(held) == pinned[sheet_id]
     block = kernel_packs.sheet_block(sheet, packs, basis)
     every = kernel_packs.teaching_block(packs, basis)
-    for line_id in held:
-        own_row = next(r for r in block.splitlines() if r.startswith(f"- {line_id}: "))
-        assert own_row not in every.splitlines()
-    assert (block != "") == bool(held)
+    opened = "\n".join(kernel_packs.sheet_teaching(sheet, packs, basis)).splitlines()
+    carried = 0
+    for kid, part, line in _held_lines(sheet, packs, basis, layout):
+        start = f"- {line['id']}: "
+        if kernel_packs.in_the_message(kid, part, line):
+            # carried with the sheet's point of view, and by no turn without it
+            own_row = next(r for r in block.splitlines() if r.startswith(start))
+            assert own_row not in every.splitlines()
+            carried += 1
+        else:
+            # listed in the table (below), in no turn's message, whole when the sheet is opened
+            assert not any(r.startswith(start) for r in block.splitlines() + every.splitlines()), line["id"]
+            assert any(r.startswith(start) for r in opened), line["id"]
+    assert block != "" or not carried
     # The table of contents names each held line once, under this sheet.
     table = catalogue.master_table()
     rows = _table_ids(table)
@@ -181,6 +210,8 @@ def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(
     assert later, "no shipped line past the every-turn stage on a sheet"
     plain = context.system_message(None, None, None)["content"]
     every_turn = kernel_packs.teaching_block()
+    table = _table_ids(catalogue.master_table())
+    worn_as: dict = {}   # one message per point of view, built once
     for kid, line in later:
         text = kernel_packs.line_text(line)
         # (The same item may also reach every turn as a catalogue file's
@@ -188,8 +219,13 @@ def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(
         assert text not in every_turn, line["id"]
         sheet = sheets.sheet_of(kid, stage50)
         for discipline in (k.split(":", 1)[1] for k in sheet["kernels"]):
-            worn = context.system_message(None, None, discipline)["content"]
-            assert text in worn, (line["id"], discipline)
+            if discipline not in worn_as:
+                worn_as[discipline] = context.system_message(None, None, discipline)["content"]
+            worn = worn_as[discipline]
+            # a line the message carries comes whole with its point of view; one that
+            # opens on lookup is in no message and is listed in the table by its id
+            assert (text in worn) is _carried(kid, line), (line["id"], discipline)
+        assert _carried(kid, line) or line["id"] in table, line["id"]
     # Every turn's table of contents heads each sheet that holds switched-on items.
     for sheet in stage50["sheets"]:
         if kernel_packs.sheet_teaching(sheet):
@@ -198,8 +234,11 @@ def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(
 
 def test_a_line_of_a_kernel_on_no_sheet_stays_on_every_turn(stage50):
     plain = context.system_message(None, None, None)["content"]
-    for _, line in _later_lines(stage50, on_sheet=False):
-        assert kernel_packs.line_text(line) in plain, line["id"]
+    table = _table_ids(catalogue.master_table())
+    for kid, line in _later_lines(stage50, on_sheet=False):
+        # carried on every turn, or (a line that opens on lookup) listed on every turn
+        assert (kernel_packs.line_text(line) in plain) is _carried(kid, line), line["id"]
+        assert _carried(kid, line) or line["id"] in table, line["id"]
 
 
 def test_a_point_of_view_carries_only_its_own_sheet(stage50):

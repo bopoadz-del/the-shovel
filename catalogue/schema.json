@@ -10,7 +10,8 @@
     "id": { "type": "string", "pattern": "^(formula|kernel|knowledge|tool):[A-Za-z0-9][A-Za-z0-9_.-]*$" },
     "kind": { "enum": ["formula", "kernel", "knowledge", "rag"] },
     "facts": { "$ref": "#/definitions/facts" },
-    "hints": { "$ref": "#/definitions/hints" }
+    "hints": { "$ref": "#/definitions/hints" },
+    "every_turn": { "type": "boolean", "description": "The file's hint is a rule the model follows on every turn: while the hint is approved it is carried in every turn's message, whatever the file's kind. Absent or false: a formula's or a knowledge file's hint is listed in the table of contents and opens when looked up. A switch beside the hint, not part of its text." }
   },
   "allOf": [
     {

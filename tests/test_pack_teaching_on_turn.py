@@ -1,7 +1,10 @@
 """Every turn, hat or no hat, carries every kernel pack's approved, non-stale
-lines (id, purpose, each neighbour and the difference) and approved chains,
-grouped under the pack's kernel id, in the static lead: after the standing
-rules and before the table of contents and the user's point of view. Every pack here is a copy of a shipped
+lines that the message carries (``kernel_packs.in_the_message``: id, purpose,
+each neighbour and the difference) and approved chains, grouped under the
+pack's kernel id, in the static lead: after the standing rules and before the
+table of contents and the user's point of view. An approved line that opens
+on lookup (a formula line) is in no turn and comes whole when its kernel is
+opened. Every pack here is a copy of a shipped
 pack with the approved flag set by the test, so each rule is checked both
 ways on two different lines."""
 from __future__ import annotations
@@ -55,18 +58,25 @@ def _sound_chains(pack, entries):
     return [f"chains/{c['id']}" for c in pack.get("chains") or [] if not kp.example_problems(c, entries)]
 
 
+def _carried_anywhere(part, line):
+    """A line every turn's message carries whichever kernel its pack is
+    filed under (these tests file a pack's copy under other kernel ids)."""
+    return all(kp.in_the_message(kid, part, line) for kid in (kp.base_kernel_id(), "kernel:not-the-base"))
+
+
 def _two_packs(shipped, entries):
-    """Two packs, each with a sound chain and a line with a neighbour."""
+    """Two packs, each with a sound chain and a line with a neighbour that
+    the message carries."""
     found = []
     for kid, pack in sorted(shipped.items()):
         lines = [f"{p}/{x['id']}" for p in kp.LINE_PARTS for x in pack.get(p) or []
-                 if x.get("not_to_be_confused_with")]
+                 if x.get("not_to_be_confused_with") and _carried_anywhere(p, x)]
         chains = _sound_chains(pack, entries)
         if lines and chains:
             found.append((kid, pack, lines[0], chains[0]))
         if len(found) == 2:
             return found
-    pytest.skip("no two shipped packs with a sound chain and a line with a neighbour")
+    pytest.fail("no two shipped packs with a sound chain and a carried line with a neighbour")
 
 
 def _marker(key):
@@ -143,8 +153,17 @@ def test_only_approved_lines_and_chains_are_sent_each_way(shipped, entries):
         for key in (l1, c1, l2, c2):
             assert (_marker(key) in block) is (key in on), key
     every = _with_steps(shipped, {l1, c1, l2, c2})
-    block = kp.teaching_block({k1: _fresh(p1, entries, every), k2: _fresh(p2, entries, every)}, entries)
+    packs = {k1: _fresh(p1, entries, every), k2: _fresh(p2, entries, every)}
+    block = kp.teaching_block(packs, entries)
     assert all(_marker(k) in block for k in (l1, c1, l2, c2))
+    # The chains' steps are approved formula lines: they open on lookup, so
+    # no turn carries them, and each comes whole when its kernel is opened.
+    steps = _steps_of(shipped, c1, c2)
+    assert steps
+    opened = "\n".join(t for pack in packs.values() for t in kp.kernel_teaching(pack, entries))
+    for key in steps:
+        assert f"\n{_marker(key)}" not in block, key
+        assert f"{_marker(key)}" in opened, key
     # Grouped under the kernel id: each pack's lines come after its own heading.
     assert block.index(f"\n{k1}\n") < block.index(_marker(l1))
     assert block.index(f"\n{k2}\n") < block.index(_marker(l2))
@@ -289,7 +308,13 @@ def test_lookup_of_a_kernel_id_returns_its_teaching_whole(monkeypatch, shipped, 
         assert entry["teaching"] == kp.kernel_teaching(packs[k1], entries)
         assert kp.chain_text(_chain(p1, c1)) in entry["teaching"]
         assert any(t.startswith(_marker(l1)) for t in entry["teaching"])
-        assert all(t in block for t in entry["teaching"])  # word for word as the turn says it
+        # word for word as the turn says it; a formula line is in the opened
+        # kernel only, whole
+        carried = [t for t in entry["teaching"]
+                   if not any(t == kp.line_text(x) for x in packs[k1]["formulas"])]
+        assert carried and len(carried) < len(entry["teaching"])
+        assert all(t in block for t in carried)
+        assert all(t not in block for t in entry["teaching"] if t not in carried)
         assert kp.chain_text(_chain(p2, c2)) not in entry["teaching"]
         [second] = catalogue.lookup([k2])["entries"]
         assert second["teaching"] == kp.kernel_teaching(packs[k2], entries)

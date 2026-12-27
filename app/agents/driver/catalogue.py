@@ -713,14 +713,14 @@ def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
     """A copy of what ``build`` (``kernel_entries`` or ``sheet_entries``)
     gives, built once per state: the catalogue's state (``_state_key``,
     which holds the packs' and the sheet layout's file identities) and the
-    pack and layout loaders in use, so a pack or layout added, removed or
-    rewritten, or a swapped loader, is built again. Kept in ``_CACHE``, so
+    pack and layout loaders and the builder in use, so a pack or layout added,
+    removed or rewritten, or a swapped loader or builder, is built again. Kept in ``_CACHE``, so
     whatever drops the catalogue's stored entries drops these too. Each
     caller gets its own copy."""
     from app.agents.driver import kernel_packs, sheets
 
     _built()  # drops what an older state stored
-    key = ("lookup", which, kernel_packs.load, sheets.load, _state_key())
+    key = ("lookup", which, build, kernel_packs.load, sheets.load, _state_key())
     if key not in _CACHE:
         built = build()
         for old in [k for k in _CACHE if isinstance(k, tuple) and k[:2] == ("lookup", which)]:
@@ -756,6 +756,23 @@ def _document_part(entry: Dict[str, Any], later: List[Dict[str, Any]], start: in
     return part, at
 
 
+def with_practice(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A workflow's entry as it is opened: with ``practice``, every approved
+    chain and note whose own text names the workflow, each whole and by its
+    id. Derived from the packs' text, never listed. Any other entry, and a
+    workflow no approved text names, is returned as it is."""
+    kind, _, name = str(entry.get("id") or "").partition(":")
+    if kind != "workflow" or not name:
+        return entry
+    named = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+    # The taught items as lookup itself holds them: built once per state of the
+    # packs and the layout (``_stored_entries``), never again for every entry.
+    practice = [{"id": item["id"], "text": item["text"]}
+                for item in _stored_entries("taught", taught_item_entries)
+                if named.search(item["text"])]
+    return dict(entry, practice=practice) if practice else entry
+
+
 def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict[str, Any]:
     """The full entries for ``ids`` (entry ids from the index, kernel ids or
     sheet ids), in the order asked: at most ``MAX_LOOKUP`` entries and
@@ -765,6 +782,8 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     (``catalogue_knowledge.with_own_text``), a knowledge file with its text,
     in whole parts like a kernel's teaching but within ``LOOKUP_CHARS``: the
     text takes the room the other entries asked for leave (``_document_part``).
+    A workflow comes with the approved practice that names it
+    (``with_practice``).
 
     A kernel's or a sheet's teaching is never cut: it comes in whole items,
     as many as fit, with ``parts_from``, ``parts_returned`` and
@@ -798,7 +817,7 @@ def lookup(ids: Any, limit: Optional[int] = None, from_part: Any = None) -> Dict
     returned: List[Dict[str, Any]] = []
     following: Optional[Dict[str, Any]] = None
     size = 0
-    opened = [with_own_text(e) for e in found[:MAX_LOOKUP]]
+    opened = [with_practice(with_own_text(e)) for e in found[:MAX_LOOKUP]]
     for n, entry in enumerate(opened):
         if is_file(entry) and entry.get("states"):
             free = min(limit, LOOKUP_CHARS) - LOOKUP_MARGIN - size

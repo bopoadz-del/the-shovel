@@ -59,6 +59,9 @@ def _problems(doc: Any) -> List[str]:
         seen_ids.add(sid)
         if not isinstance(sheet.get("title"), str) or not sheet["title"].strip():
             out.append(f"{sid}: no title")
+        chain = sheet.get("chain")
+        if chain is not None and (not isinstance(chain, str) or not chain.strip()):
+            out.append(f"{sid}: chain is not a chain id")
         kernels = sheet.get("kernels")
         if not isinstance(kernels, list) or not kernels:
             out.append(f"{sid}: no kernels")
@@ -119,6 +122,15 @@ def every_turn(kernel_id: str, line: Dict[str, Any], layout: Dict[str, Any]) -> 
     if stage is None or stage <= layout["every_turn_up_to_stage"]:
         return True
     return sheet_of(kernel_id, layout) is None
+
+
+def chain_every_turn(kernel_id: str, chain_id: str, layout: Dict[str, Any]) -> bool:
+    """True when a turn carries this worked chain whole: its kernel is on no
+    sheet, or it is the one chain its sheet names (``chain``). Every other
+    approved chain is listed in the table of contents by its steps and opens
+    whole when looked up."""
+    sheet = sheet_of(kernel_id, layout)
+    return sheet is None or sheet.get("chain") == chain_id
 
 
 def sheet_for_point_of_view(discipline: Optional[str], layout: Dict[str, Any]) -> Optional[Dict[str, Any]]:

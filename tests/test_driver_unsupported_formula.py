@@ -54,11 +54,13 @@ def test_a_missing_or_blank_calculation_name_is_not_this_refusal():
         assert tools.unsupported_calculation(blank) is None
 
 
-def test_the_standing_rules_permit_no_improvised_formula():
+def test_the_standing_rules_run_a_calculator_that_fits_and_name_the_rest_as_own_working():
     from app.agents.driver import context
 
     rules = context.standing_rules()
-    assert "Never improvise a formula" in rules
+    assert "When a platform calculator fits, run it." in rules
+    assert "worked in one run_code run on the figures you hold, and shown as your own working" in rules
+    assert "Never invent a figure." in rules
     assert "improvised formula —" not in rules  # the old labelled-fallback licence is gone
 
 

@@ -401,6 +401,8 @@ class SearchTurn:
         self.handed: set[str] = {str(cid) for cid in handed if cid}
         #: Chunks the latest search reached but left out as already handed.
         self.last_skipped = 0
+        #: Chunks the latest search found and handed.
+        self.last_handed = 0
 
     @classmethod
     def from_audit(cls, cap: int, audit: dict[str, Any] | None) -> SearchTurn:
@@ -424,4 +426,5 @@ class SearchTurn:
         """What one search did: the chunks it handed join the handed set;
         ``skipped`` is how many it left out because they were handed before."""
         self.handed.update(str(cid) for cid in handed_ids if cid)
+        self.last_handed = sum(1 for cid in handed_ids if cid)
         self.last_skipped = max(0, int(skipped))

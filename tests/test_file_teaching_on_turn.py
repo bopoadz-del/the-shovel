@@ -1,5 +1,7 @@
-"""Every turn, hat or no hat, carries every catalogue file's switched-on
-hints whole: purpose, each neighbour, when it is not for the job, each
+"""Every turn, hat or no hat, carries the switched-on hints of every catalogue
+file that the message carries (``catalogue_files.carried_every_turn``: every
+kind but a formula's and a knowledge file's, and any file that declares its
+hint a rule for every turn) whole: purpose, each neighbour, when it is not for the job, each
 question kind, each output's meaning, each link and the worked example, word
 for word from the file, after the standing rules and before the index. A
 file whose hints are not switched on sends nothing. Each rule is checked on
@@ -37,11 +39,17 @@ def files():
     return cf.load()
 
 
-def _two(files, on):
+def _kind_is_carried(doc):
+    return doc["kind"] not in cf.OPENED_ON_LOOKUP or doc.get("every_turn") is True
+
+
+def _two(files, on, carried=None):
+    """Two files whose hints are switched ``on``; with ``carried`` given,
+    only files the message carries (True) or that open on lookup (False)."""
     picked = [d for _, d in sorted(files.items()) if bool(d["hints"].get("approved")) is on
-              and len(_parts(d)) >= 2]
+              and len(_parts(d)) >= 2 and carried in (None, _kind_is_carried(d))]
     if len(picked) < 2:
-        pytest.skip("fewer than two such catalogue files")
+        pytest.fail("fewer than two such catalogue files")
     return picked[0], picked[-1]
 
 
@@ -55,16 +63,28 @@ def test_a_switched_on_file_is_told_whole(files, which):
 
 @pytest.mark.parametrize("which", [0, 1])
 def test_only_switched_on_files_are_in_the_block(files, which):
-    on, off = _two(files, True)[which], _two(files, False)[which]
+    on, off = _two(files, True, carried=True)[which], _two(files, False)[which]
     block = cf.teaching_block(files)
     assert f"- {on['id']}:" in block
     assert f"- {off['id']}:" not in block
     flipped = copy.deepcopy(files)
     flipped[on["id"]]["hints"]["approved"] = False
     flipped[off["id"]]["hints"]["approved"] = True
+    flipped[off["id"]]["every_turn"] = True   # carried whatever its kind
     block = cf.teaching_block(flipped)
     assert f"- {on['id']}:" not in block
     assert f"- {off['id']}:" in block
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_switched_on_file_that_opens_on_lookup_is_in_no_turn(files, which):
+    doc = _two(files, True, carried=False)[which]
+    assert doc["kind"] in cf.OPENED_ON_LOOKUP
+    assert f"- {doc['id']}:" not in cf.teaching_block(files)
+    assert f"- {doc['id']}:" not in context.system_message(None, None, None)["content"].split("Table of contents")[0]
+    declared = copy.deepcopy(files)
+    declared[doc["id"]]["every_turn"] = True
+    assert cf.teaching_text(doc) in cf.teaching_block(declared)
 
 
 @pytest.mark.parametrize("switch", [True, False])
@@ -81,7 +101,7 @@ def test_every_turn_carries_it_after_the_rules_and_before_the_table(files, hat):
     content = context.system_message(None, None, hat)["content"]
     assert block and block in content
     assert content.index("Standing rules") < content.index(block) < content.index("Table of contents")
-    for doc in _two(files, True):
+    for doc in _two(files, True, carried=True):
         assert all(part in _norm(content) for part in _parts(doc))
 
 

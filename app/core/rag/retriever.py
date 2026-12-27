@@ -569,12 +569,15 @@ class _ContractScope:
         self,
         query: str,
         ranked_docs: Optional[Iterable[Tuple[str, str]]] = None,
+        subject_passes: bool = True,
     ) -> None:
         self.query = query or ""
+        self._plain = not subject_passes
         self.named = extract_contract_doc_ids(self.query)
         self.winning: Optional[str] = None
         self._particulars = (
             not self.named
+            and subject_passes
             and query_asks_for_contract_particulars(self.query)
         )
         self._title_phrases: List[str] = []
@@ -616,7 +619,7 @@ class _ContractScope:
         self._part_summary_refs: List[str] = []
         self._part_summary_in_pool = False
         docs: Optional[List[Tuple[str, str]]] = (
-            list(ranked_docs) if ranked_docs is not None else None
+            list(ranked_docs) if ranked_docs is not None and subject_passes else None
         )
         if docs is not None:
             if query_asks_which_document(
@@ -759,6 +762,8 @@ class _ContractScope:
         # Named PREFIX-YEAR-SEQ (#443) is fail-closed onto that year.
         # The rate / Engineer fences are unnamed-only — a question that
         # names an earlier contract id must still see that year's chunks.
+        if self._plain:
+            return self._allow_contract(filename, chunk_text)
         daily_damages_ask = query_asks_delay_damages_daily_amount(self.query)
         if self._priced_item_in_pool and not daily_damages_ask:
             # A priced Part Nr. 3 line beats Rate Only /
@@ -838,6 +843,11 @@ class _ContractScope:
             and chunk_states_commencement_pack(chunk_text)
         ):
             return False
+        return self._allow_contract(filename, chunk_text)
+
+    def _allow_contract(self, filename: str, chunk_text: str) -> bool:
+        """The contract named in the question, else one contract for the
+        whole result: whatever the question is about."""
         if self.named:
             return filename_matches_named_contracts(
                 filename, self.named, chunk_text=chunk_text,
@@ -1440,6 +1450,7 @@ def filename_match_bonus(
     terms: List[str],
     *,
     letter_query: bool,
+    letters: bool = True,
 ) -> float:
     """Additive lift for a chunk whose document name matches the query.
 
@@ -1447,14 +1458,15 @@ def filename_match_bonus(
     that share a place-name cannot outrank the letter the question named.
     Zero when the name shares no distinctive term, and zero on a weak
     one-token collision (``contract.pdf`` vs "Conditions of Contract")
-    so ordinary Q&A ranking stays byte-identical.
+    so ordinary Q&A ranking stays byte-identical. ``letters=False``: a
+    letter is a document like any other.
     """
     cleaned = [t for t in terms if t and len(t) >= 3]
     overlap = filename_query_overlap(filename, cleaned)
     if overlap <= 0.0 or not cleaned:
         return 0.0
     hits = overlap * len(cleaned)
-    is_letter = filename_looks_like_letter(filename)
+    is_letter = letters and filename_looks_like_letter(filename)
     if letter_query:
         if hits < _FILENAME_RESCUE_MIN_TERMS and not is_letter:
             return 0.0
@@ -2676,15 +2688,16 @@ def _apply_filename_overlap_boost(
     query: str,
     scored: List[Tuple[float, Chunk]],
     name_by_id: Dict[str, str],
+    subject_passes: bool = True,
 ) -> None:
     """In-place: lift chunks whose resolved filename matches the query."""
     terms = distinctive_query_terms(query)
     if len(terms) < _FILENAME_RESCUE_MIN_TERMS:
         return
-    letter_q = query_asks_for_letter_or_signatory(query)
+    letter_q = subject_passes and query_asks_for_letter_or_signatory(query)
     for i, (score, chunk) in enumerate(scored):
         name = name_by_id.get(chunk.doc_id, "") or getattr(chunk, "source_name", "") or ""
-        add = filename_match_bonus(name, terms, letter_query=letter_q)
+        add = filename_match_bonus(name, terms, letter_query=letter_q, letters=subject_passes)
         if add <= 0.0:
             continue
         boosted = score + add
@@ -2698,6 +2711,7 @@ def _pool_docs_named_by_query(
     fused: Dict[str, Tuple],
     store,
     extra_pids: List[str],
+    subject_passes: bool = True,
 ) -> Dict[str, str]:
     """Pull chunks from filename-matched letters into ``fused``.
 
@@ -2707,7 +2721,7 @@ def _pool_docs_named_by_query(
     """
     names: Dict[str, str] = {}
     terms = distinctive_query_terms(query)
-    letter_q = query_asks_for_letter_or_signatory(query)
+    letter_q = subject_passes and query_asks_for_letter_or_signatory(query)
     if letter_q:
         if len(terms) < _FILENAME_RESCUE_MIN_TERMS:
             return names
@@ -9392,7 +9406,7 @@ def candidate_overfetch(k: int) -> int:
     return max(n * _OVERFETCH_MULTIPLIER, _OVERFETCH_FLOOR)
 
 
-def _lexical_only_retrieve(query: str, project_id: str, k: int) -> tuple:
+def _lexical_only_retrieve(query: str, project_id: str, k: int, subject_passes: bool = True) -> tuple:
     """BM25-only retrieval for when no embedder can be loaded.
 
     Used when the embedding model is absent, removed, or failed to load. The
@@ -9427,7 +9441,7 @@ def _lexical_only_retrieve(query: str, project_id: str, k: int) -> tuple:
     candidates: List[Chunk] = []
     try:
         candidates.extend(store.bm25_search(
-            project_id, retrieval_lexical_query(query), over_fetch,
+            project_id, retrieval_lexical_query(query) if subject_passes else query, over_fetch,
         ))
     except Exception as exc:  # noqa: BLE001
         logger.warning("lexical retrieval failed for %s: %s", project_id, exc)
@@ -9443,69 +9457,75 @@ def _lexical_only_retrieve(query: str, project_id: str, k: int) -> tuple:
         except Exception as exc:  # noqa: BLE001 — GK never breaks the primary leg
             logger.warning("lexical GK retrieval for %s failed: %s", gk_pid, exc)
 
-    if (
-        _cd_particulars_boost_enabled()
-        and query_asks_for_contract_particulars(query)
-    ):
-        particulars_q = (
-            f"{query.strip()} Contract Data particulars filled-in amount "
-            "duration percentage"
-        )
-        try:
-            extra = store.bm25_search(project_id, particulars_q, over_fetch)
-            seen = {c.chunk_id for c in candidates}
-            for chunk in extra:
-                if chunk.chunk_id not in seen:
-                    candidates.append(chunk)
-                    seen.add(chunk.chunk_id)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "lexical contract-data particulars retrieval failed: %s", exc,
+    if subject_passes:
+        if (
+            _cd_particulars_boost_enabled()
+            and query_asks_for_contract_particulars(query)
+        ):
+            particulars_q = (
+                f"{query.strip()} Contract Data particulars filled-in amount "
+                "duration percentage"
             )
-        for chunk in candidates:
-            delta = contract_data_particulars_delta(chunk.text or "")
-            if delta:
-                chunk.score = round((chunk.score or 0.0) + delta, 6)
+            try:
+                extra = store.bm25_search(project_id, particulars_q, over_fetch)
+                seen = {c.chunk_id for c in candidates}
+                for chunk in extra:
+                    if chunk.chunk_id not in seen:
+                        candidates.append(chunk)
+                        seen.add(chunk.chunk_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "lexical contract-data particulars retrieval failed: %s", exc,
+                )
+            for chunk in candidates:
+                delta = contract_data_particulars_delta(chunk.text or "")
+                if delta:
+                    chunk.score = round((chunk.score or 0.0) + delta, 6)
 
     seen_lex = {c.chunk_id for c in candidates}
-    candidates.extend(
-        _fetch_numeric_requirement_chunks(
-            query, project_id, store, over_fetch, seen_lex,
+    if subject_passes:
+        candidates.extend(
+            _fetch_numeric_requirement_chunks(
+                query, project_id, store, over_fetch, seen_lex,
+            )
         )
-    )
 
     fused_lex: Dict[str, Tuple] = {
         c.chunk_id: (c, c.score or 0.0, 0.0) for c in candidates
     }
     extra_lex_pids = _general_knowledge_project_ids()
-    recall_asked_quantity_chunks(
-        query, project_id, fused_lex, store, k=k, extra_pids=extra_lex_pids,
-    )
+    if subject_passes:
+        recall_asked_quantity_chunks(
+            query, project_id, fused_lex, store, k=k, extra_pids=extra_lex_pids,
+        )
     filename_names = _pool_docs_named_by_query(
         query, project_id, fused_lex, store,
         extra_pids=extra_lex_pids,
+        subject_passes=subject_passes,
     )
-    filename_names.update(recall_titled_documents(
-        query, project_id, fused_lex, store,
-        extra_pids=extra_lex_pids,
-    ))
-    filename_names.update(recall_labelled_rows(
-        query, project_id, fused_lex, store,
-        extra_pids=extra_lex_pids,
-    ))
-    _pool_named_document_control_block(
-        query, project_id, fused_lex, store,
-        extra_pids=extra_lex_pids,
-    )
-    recall_issue_stamps(
-        query, project_id, fused_lex, store,
-        extra_pids=extra_lex_pids,
-    )
-    recall_composition_operands(query, project_id, fused_lex, store)
-    recall_rows_deep_in_pooled_documents(query, project_id, fused_lex, store)
-    _pool_page_total_rows(
-        query, project_id, fused_lex, store,
-    )
+    if subject_passes:
+        filename_names.update(recall_titled_documents(
+            query, project_id, fused_lex, store,
+            extra_pids=extra_lex_pids,
+        ))
+    if subject_passes:
+        filename_names.update(recall_labelled_rows(
+            query, project_id, fused_lex, store,
+            extra_pids=extra_lex_pids,
+        ))
+        _pool_named_document_control_block(
+            query, project_id, fused_lex, store,
+            extra_pids=extra_lex_pids,
+        )
+        recall_issue_stamps(
+            query, project_id, fused_lex, store,
+            extra_pids=extra_lex_pids,
+        )
+        recall_composition_operands(query, project_id, fused_lex, store)
+        recall_rows_deep_in_pooled_documents(query, project_id, fused_lex, store)
+        _pool_page_total_rows(
+            query, project_id, fused_lex, store,
+        )
     recall_list_continuations(query, project_id, fused_lex, store, k=k)
     if len(fused_lex) > len(candidates):
         seen = {c.chunk_id for c in candidates}
@@ -9524,20 +9544,21 @@ def _lexical_only_retrieve(query: str, project_id: str, k: int) -> tuple:
         for _, chunk in scored_lex:
             if chunk.doc_id not in name_by_id:
                 name_by_id[chunk.doc_id] = _doc_name_for_id(chunk.doc_id)
-    _apply_filename_overlap_boost(query, scored_lex, name_by_id)
-    _apply_source_class_preference(query, scored_lex, name_by_id)
-    _cap_specification_class_bonus(query, scored_lex, name_by_id)
-    _apply_numeric_requirement_boost(query, scored_lex, higher_is_better=False)
-    _apply_title_filename_boost(query, scored_lex, name_by_id)
-    _apply_register_line_boost(query, scored_lex)
-    _apply_contract_data_filename_boost(query, scored_lex, name_by_id)
-    _apply_asked_particular_value_boost(query, scored_lex)
-    _apply_schedule_register_boost(query, scored_lex)
-    _apply_pcg_value_boost(query, scored_lex)
-    _apply_commencement_date_boost(query, scored_lex)
-    _apply_rate_only_boost(query, scored_lex)
-    _apply_priced_boq_boost(query, scored_lex)
-    _apply_part_summary_boost(query, scored_lex)
+    _apply_filename_overlap_boost(query, scored_lex, name_by_id, subject_passes)
+    if subject_passes:
+        _apply_source_class_preference(query, scored_lex, name_by_id)
+        _cap_specification_class_bonus(query, scored_lex, name_by_id)
+        _apply_numeric_requirement_boost(query, scored_lex, higher_is_better=False)
+        _apply_title_filename_boost(query, scored_lex, name_by_id)
+        _apply_register_line_boost(query, scored_lex)
+        _apply_contract_data_filename_boost(query, scored_lex, name_by_id)
+        _apply_asked_particular_value_boost(query, scored_lex)
+        _apply_schedule_register_boost(query, scored_lex)
+        _apply_pcg_value_boost(query, scored_lex)
+        _apply_commencement_date_boost(query, scored_lex)
+        _apply_rate_only_boost(query, scored_lex)
+        _apply_priced_boq_boost(query, scored_lex)
+        _apply_part_summary_boost(query, scored_lex)
     candidates = [chunk for _s, chunk in scored_lex]
 
     # Stable sort keeps the active project ahead of GK on equal scores.
@@ -9557,6 +9578,7 @@ def _lexical_only_retrieve(query: str, project_id: str, k: int) -> tuple:
     scope = _ContractScope(
         query,
         ranked_docs=((_name(c.doc_id), c.text or "") for c in candidates),
+        subject_passes=subject_passes,
     )
     for chunk in candidates:
         name = _name(chunk.doc_id)
@@ -9578,11 +9600,12 @@ def _lexical_only_retrieve(query: str, project_id: str, k: int) -> tuple:
         lambda c: not _is_noise_filename(_name(c.doc_id))
         and scope.allow(_name(c.doc_id), c.text or "")
     )
-    reserve_matching_particulars_row(query, kept, candidates, allow=_allow)
-    reserve_monetary_base_row(query, kept, candidates, allow=_allow)
-    reserve_daily_damages_operands(query, kept, candidates, allow=_allow)
-    ensure_kept_can_compose_daily_damages(query, kept, candidates, allow=_allow)
-    ensure_kept_has_including_vat(query, kept, candidates, allow=_allow)
+    if subject_passes:
+        reserve_matching_particulars_row(query, kept, candidates, allow=_allow)
+        reserve_monetary_base_row(query, kept, candidates, allow=_allow)
+        reserve_daily_damages_operands(query, kept, candidates, allow=_allow)
+        ensure_kept_can_compose_daily_damages(query, kept, candidates, allow=_allow)
+        ensure_kept_has_including_vat(query, kept, candidates, allow=_allow)
     for chunk in kept:
         chunk.source_name = _name(chunk.doc_id)
     return kept, noise_filtered
@@ -9613,8 +9636,15 @@ def retrieve_with_filter(
     *,
     intent: Optional[str] = None,
     operator_text: Optional[str] = None,
+    subject_passes: bool = True,
 ) -> tuple:
     """Returns ``(chunks, noise_filtered_count)``.
+
+    ``subject_passes=False``: nothing that recognises what the question is
+    about (a cover, a compaction, a date, the damages, a guarantee, an
+    amount, a party, a bill row) adds, lifts or holds a place for a passage.
+    What is left is the search itself: meaning, words, the reference codes
+    and the document names the query writes, the layers and the revisions.
 
     Pulls ``candidate_overfetch(k)`` raw candidates (floor 60, so
     production k=5 yields a pool of 60) from the active project's
@@ -9681,7 +9711,7 @@ def retrieve_with_filter(
         # taking search down with it: semantic ranking is lost, keyword
         # retrieval survives. Degrade a capability, not the product.
         logger.debug("embedding stack unavailable; retrieving lexical-only")
-        return _lexical_only_retrieve(query, project_id, k)
+        return _lexical_only_retrieve(query, project_id, k, subject_passes)
     if not query or not query.strip():
         return [], 0
     if not project_id:
@@ -9706,7 +9736,7 @@ def retrieve_with_filter(
     # follows its best single-leg candidates (S-R7b; no ranking change).
     fusion_mark = len(fusion_records(project_id))
     raw_active = _dual_search(
-        store, project_id, query_vec, retrieval_lexical_query(query),
+        store, project_id, query_vec, retrieval_lexical_query(query) if subject_passes else query,
         alt_vec, alt_query, k=over_fetch,
     )
     _new_fusions = fusion_records(project_id)[fusion_mark:]
@@ -9715,49 +9745,22 @@ def retrieve_with_filter(
     # Particulars-shaped questions: a third search whose wording matches the
     # index-time "CONTRACT DATA particulars" prefix. Additive to F18 dual-query
     # (that transform stays the alt_query above). Failures never break primary.
-    if (
-        _cd_particulars_boost_enabled()
-        and query_asks_for_contract_particulars(query)
-    ):
-        particulars_q = (
-            f"{query.strip()} Contract Data particulars filled-in amount "
-            "duration percentage"
-        )
-        try:
-            pvec = embedder.encode_queries([particulars_q])[0]
-            p_hits = store.search(
-                project_id, pvec, k=over_fetch, query_text=particulars_q,
+    if subject_passes:
+        if (
+            _cd_particulars_boost_enabled()
+            and query_asks_for_contract_particulars(query)
+        ):
+            particulars_q = (
+                f"{query.strip()} Contract Data particulars filled-in amount "
+                "duration percentage"
             )
-            by_id = {c.chunk_id: c for c in raw_active}
-            for c in p_hits:
-                prev = by_id.get(c.chunk_id)
-                if prev is None or (c.score or 0.0) > (prev.score or 0.0):
-                    by_id[c.chunk_id] = c
-            raw_active = sorted(
-                by_id.values(), key=lambda c: -(c.score or 0.0),
-            )
-        except Exception as exc:  # noqa: BLE001 — extras must not break the turn
-            logger.warning(
-                "contract-data particulars retrieval for %s failed: %s; "
-                "primary results stand",
-                project_id, exc,
-            )
-
-    # Contract-term synonym boost: a supplementary search whose wording adds
-    # the canonical FIDIC heading for any synonym the user used ("contract sum"
-    # -> "Accepted Contract Amount"). Additive to the primary + particulars
-    # legs; the primary query is unchanged. Failures never break primary.
-    if _contract_synonym_boost_enabled():
-        synonym_terms = expand_contract_synonyms(query)
-        if synonym_terms:
-            synonym_q = f"{query.strip()} {synonym_terms}"
             try:
-                svec = embedder.encode_queries([synonym_q])[0]
-                s_hits = store.search(
-                    project_id, svec, k=over_fetch, query_text=synonym_q,
+                pvec = embedder.encode_queries([particulars_q])[0]
+                p_hits = store.search(
+                    project_id, pvec, k=over_fetch, query_text=particulars_q,
                 )
                 by_id = {c.chunk_id: c for c in raw_active}
-                for c in s_hits:
+                for c in p_hits:
                     prev = by_id.get(c.chunk_id)
                     if prev is None or (c.score or 0.0) > (prev.score or 0.0):
                         by_id[c.chunk_id] = c
@@ -9766,17 +9769,46 @@ def retrieve_with_filter(
                 )
             except Exception as exc:  # noqa: BLE001 — extras must not break the turn
                 logger.warning(
-                    "contract-synonym retrieval for %s failed: %s; "
+                    "contract-data particulars retrieval for %s failed: %s; "
                     "primary results stand",
                     project_id, exc,
                 )
 
-    seen_active = {c.chunk_id for c in raw_active}
-    numeric_extra = _fetch_numeric_requirement_chunks(
-        query, project_id, store, over_fetch, seen_active,
-    )
-    if numeric_extra:
-        raw_active = list(raw_active) + numeric_extra
+        # Contract-term synonym boost: a supplementary search whose wording adds
+        # the canonical FIDIC heading for any synonym the user used ("contract sum"
+        # -> "Accepted Contract Amount"). Additive to the primary + particulars
+        # legs; the primary query is unchanged. Failures never break primary.
+        if _contract_synonym_boost_enabled():
+            synonym_terms = expand_contract_synonyms(query)
+            if synonym_terms:
+                synonym_q = f"{query.strip()} {synonym_terms}"
+                try:
+                    svec = embedder.encode_queries([synonym_q])[0]
+                    s_hits = store.search(
+                        project_id, svec, k=over_fetch, query_text=synonym_q,
+                    )
+                    by_id = {c.chunk_id: c for c in raw_active}
+                    for c in s_hits:
+                        prev = by_id.get(c.chunk_id)
+                        if prev is None or (c.score or 0.0) > (prev.score or 0.0):
+                            by_id[c.chunk_id] = c
+                    raw_active = sorted(
+                        by_id.values(), key=lambda c: -(c.score or 0.0),
+                    )
+                except Exception as exc:  # noqa: BLE001 — extras must not break the turn
+                    logger.warning(
+                        "contract-synonym retrieval for %s failed: %s; "
+                        "primary results stand",
+                        project_id, exc,
+                    )
+
+    if subject_passes:
+        seen_active = {c.chunk_id for c in raw_active}
+        numeric_extra = _fetch_numeric_requirement_chunks(
+            query, project_id, store, over_fetch, seen_active,
+        )
+        if numeric_extra:
+            raw_active = list(raw_active) + numeric_extra
 
     # General-knowledge projects (cross-project background context).
     # Only merge GK when the active project already has indexed chunks.
@@ -10039,16 +10071,18 @@ def retrieve_with_filter(
     # FW4 S1: "per the specification" + a cover ask. The specification's own
     # clause says the cover is "as specified on the Drawings" and states no
     # millimetre, so neither cosine nor the numeric fetch ever pools it.
-    spec_deferral_names = follow_quantity_pointers(
-        query, project_id, fused, store, k=k,
-        embedder=embedder, query_vec=query_vec,
-    )
-    # Asked-quantity recall: the chunk that states the asked figure for the
-    # asked subject (a table row, a drawing note) in the document's own words.
-    recall_asked_quantity_chunks(
-        query, project_id, fused, store, k=k,
-        extra_pids=extra_rescue_pids, embedder=embedder, query_vec=query_vec,
-    )
+    spec_deferral_names: Dict[str, str] = {}
+    if subject_passes:
+        spec_deferral_names = follow_quantity_pointers(
+            query, project_id, fused, store, k=k,
+            embedder=embedder, query_vec=query_vec,
+        )
+        # Asked-quantity recall: the chunk that states the asked figure for the
+        # asked subject (a table row, a drawing note) in the document's own words.
+        recall_asked_quantity_chunks(
+            query, project_id, fused, store, k=k,
+            extra_pids=extra_rescue_pids, embedder=embedder, query_vec=query_vec,
+        )
 
     # Letter / named-party filename rescue (D1). Runs EVEN WHEN term rescue
     # already found place-name overlap in Volume 5 — that in-pool hit is
@@ -10059,48 +10093,51 @@ def retrieve_with_filter(
         fused,
         store,
         extra_pids=extra_rescue_pids,
+        subject_passes=subject_passes,
     )
     # Titled-document recall. Runs EVEN WHEN term rescue already found the
     # topic's words in some long volume -- that in-pool hit is what used to
     # skip the out-of-pool fetch of the document the question names.
     for _did, _nm in spec_deferral_names.items():
         filename_names.setdefault(_did, _nm)
-    filename_names.update(recall_titled_documents(
-        query,
-        project_id,
-        fused,
-        store,
-        extra_pids=extra_rescue_pids,
-    ))
+    if subject_passes:
+        filename_names.update(recall_titled_documents(
+            query,
+            project_id,
+            fused,
+            store,
+            extra_pids=extra_rescue_pids,
+        ))
     # Labelled-row recall: the filled row for every label the question names
     # (a particular, a register entry, a bill item), from the particulars
     # documents and -- for a particulars-shaped question -- the project text.
-    filename_names.update(recall_labelled_rows(
-        query,
-        project_id,
-        fused,
-        store,
-        extra_pids=extra_rescue_pids,
-    ))
-    # Number / revision / author of a document the question names.
-    _pool_named_document_control_block(
-        query, project_id, fused, store,
-        extra_pids=extra_rescue_pids,
-    )
-    # Issue stamp of the named document. Filename recall cannot see a volume
-    # whose name does not repeat the document's title; the stamp does.
-    recall_issue_stamps(
-        query, project_id, fused, store,
-        extra_pids=extra_rescue_pids,
-    )
-    # Rows past the early windows of a pooled volume: every operand a
-    # composition needs, and the asked particular's own row.
-    recall_composition_operands(query, project_id, fused, store)
-    recall_rows_deep_in_pooled_documents(query, project_id, fused, store)
-    # Page-total ask: the page's summary footer loses to the item lines on
-    # the same page. Project-only so a reference rate note cannot
-    # impersonate the client's page total.
-    _pool_page_total_rows(query, project_id, fused, store)
+    if subject_passes:
+        filename_names.update(recall_labelled_rows(
+            query,
+            project_id,
+            fused,
+            store,
+            extra_pids=extra_rescue_pids,
+        ))
+        # Number / revision / author of a document the question names.
+        _pool_named_document_control_block(
+            query, project_id, fused, store,
+            extra_pids=extra_rescue_pids,
+        )
+        # Issue stamp of the named document. Filename recall cannot see a volume
+        # whose name does not repeat the document's title; the stamp does.
+        recall_issue_stamps(
+            query, project_id, fused, store,
+            extra_pids=extra_rescue_pids,
+        )
+        # Rows past the early windows of a pooled volume: every operand a
+        # composition needs, and the asked particular's own row.
+        recall_composition_operands(query, project_id, fused, store)
+        recall_rows_deep_in_pooled_documents(query, project_id, fused, store)
+        # Page-total ask: the page's summary footer loses to the item lines on
+        # the same page. Project-only so a reference rate note cannot
+        # impersonate the client's page total.
+        _pool_page_total_rows(query, project_id, fused, store)
     # List continuation: an in-pool introduction that ends "as follows";
     # the items are the next same-doc chunk. Project-only so a reference
     # note cannot impersonate the client's list.
@@ -10141,7 +10178,8 @@ def retrieve_with_filter(
         chunk.score = round(final_score, 6)
         scored.append((final_score, chunk))
 
-    _apply_contract_data_particulars_boost(query, scored)
+    if subject_passes:
+        _apply_contract_data_particulars_boost(query, scored)
 
     # GK contamination knobs — see the docstring. Each is None (OFF) unless
     # its env var is set AND the intent is lookup-shaped; when all are None
@@ -10229,22 +10267,24 @@ def retrieve_with_filter(
             chunk.score = round(demoted, 6)
             scored[i] = (demoted, chunk)
 
-    _apply_filename_overlap_boost(query, scored, name_by_id)
-    _apply_source_class_preference(query, scored, name_by_id)
-    _cap_specification_class_bonus(query, scored, name_by_id)
-    _apply_numeric_requirement_boost(query, scored)
-    _apply_quantity_pointer_boost(query, scored, name_by_id)
-    _apply_title_filename_boost(query, scored, name_by_id)
-    _apply_register_line_boost(query, scored)
-    _apply_contract_data_filename_boost(query, scored, name_by_id)
-    _apply_asked_particular_value_boost(query, scored)
-    _apply_schedule_register_boost(query, scored)
-    _apply_pcg_value_boost(query, scored)
-    _apply_commencement_date_boost(query, scored)
+    _apply_filename_overlap_boost(query, scored, name_by_id, subject_passes)
+    if subject_passes:
+        _apply_source_class_preference(query, scored, name_by_id)
+        _cap_specification_class_bonus(query, scored, name_by_id)
+        _apply_numeric_requirement_boost(query, scored)
+        _apply_quantity_pointer_boost(query, scored, name_by_id)
+        _apply_title_filename_boost(query, scored, name_by_id)
+        _apply_register_line_boost(query, scored)
+        _apply_contract_data_filename_boost(query, scored, name_by_id)
+        _apply_asked_particular_value_boost(query, scored)
+        _apply_schedule_register_boost(query, scored)
+        _apply_pcg_value_boost(query, scored)
+        _apply_commencement_date_boost(query, scored)
     _edition_rank.apply_edition_conflict_demotion(query, scored, name_by_id)
-    _apply_rate_only_boost(query, scored)
-    _apply_priced_boq_boost(query, scored)
-    _apply_part_summary_boost(query, scored)
+    if subject_passes:
+        _apply_rate_only_boost(query, scored)
+        _apply_priced_boq_boost(query, scored)
+        _apply_part_summary_boost(query, scored)
 
     # Stage 3 (layered RAG): authority-precedence re-rank. Add a small term so a
     # higher-authority / higher-layer chunk (e.g. an L2B contractual clause)
@@ -10314,6 +10354,7 @@ def retrieve_with_filter(
     scope = _ContractScope(
         query,
         ranked_docs=((name_by_id.get(c.doc_id, ""), c.text or "") for _, c in scored),
+        subject_passes=subject_passes,
     )
     for _, c in scored:
         name = name_by_id.get(c.doc_id, "")
@@ -10368,29 +10409,30 @@ def retrieve_with_filter(
         lambda c: not _is_noise_filename(name_by_id.get(c.doc_id, ""))
         and scope.allow(name_by_id.get(c.doc_id, ""), c.text or "")
     )
-    reserve_matching_particulars_row(
-        query, kept, [c for _, c in scored], allow=_allow_final,
-    )
-    reserve_monetary_base_row(
-        query, kept, [c for _, c in scored], allow=_allow_final,
-    )
-    reserve_daily_damages_operands(
-        query, kept, [c for _, c in scored], allow=_allow_final,
-    )
-    ensure_kept_can_compose_daily_damages(
-        query, kept, [c for _, c in scored], allow=_allow_final,
-    )
-    ensure_kept_has_including_vat(
-        query, kept, [c for _, c in scored], allow=_allow_final,
-    )
-    # Synonym boost survival: a synonym-named Contract Data figure ("contract
-    # sum" -> Accepted Contract Amount) that the score-based cut dropped below
-    # top-k gets one reserved slot, so the answer layer sees the figure it
-    # would otherwise decline on. Runs last, on the final k, like the reserves
-    # above; no-op unless the query uses such a synonym.
-    reserve_contract_synonym_row(
-        query, kept, [c for _, c in scored], allow=_allow_final,
-    )
+    if subject_passes:
+        reserve_matching_particulars_row(
+            query, kept, [c for _, c in scored], allow=_allow_final,
+        )
+        reserve_monetary_base_row(
+            query, kept, [c for _, c in scored], allow=_allow_final,
+        )
+        reserve_daily_damages_operands(
+            query, kept, [c for _, c in scored], allow=_allow_final,
+        )
+        ensure_kept_can_compose_daily_damages(
+            query, kept, [c for _, c in scored], allow=_allow_final,
+        )
+        ensure_kept_has_including_vat(
+            query, kept, [c for _, c in scored], allow=_allow_final,
+        )
+        # Synonym boost survival: a synonym-named Contract Data figure ("contract
+        # sum" -> Accepted Contract Amount) that the score-based cut dropped below
+        # top-k gets one reserved slot, so the answer layer sees the figure it
+        # would otherwise decline on. Runs last, on the final k, like the reserves
+        # above; no-op unless the query uses such a synonym.
+        reserve_contract_synonym_row(
+            query, kept, [c for _, c in scored], allow=_allow_final,
+        )
 
     # Tag each returned chunk with its retrieval layer: "own" is the active
     # project; a chunk of the company's Master Corpus is "master_corpus";

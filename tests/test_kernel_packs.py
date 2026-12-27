@@ -1044,8 +1044,9 @@ def test_a_cross_kind_neighbour_reaches_the_model_as_a_same_kind_one_does(
     from app.agents.driver import sheets
     layout = dict(sheets.load(), sheets=[])
     monkeypatch.setattr(sheets, "load", lambda *a, **k: layout)
-    # the turn's own text (teaching_block), not line_text alone: stamped,
-    # approved, then rendered under the kernel id in the same row form
+    # the kernel's own teaching as a lookup of it returns it (kernel_teaching;
+    # a formula line opens on lookup and is in no turn's message), not
+    # line_text alone: stamped, approved, then rendered in the same row form
     rendered = {}
     for neighbour in (same, other):
         pack = copy.deepcopy(shipped[kernel])
@@ -1053,7 +1054,7 @@ def test_a_cross_kind_neighbour_reaches_the_model_as_a_same_kind_one_does(
             {"id": neighbour, "difference": f"apart from {neighbour}."}]
         kp.stamp(pack, entries)
         _line(pack, line_id)["approved"] = True
-        block = kp.teaching_block({kernel: pack}, entries).splitlines()
+        block = "\n".join(kp.kernel_teaching(pack, entries)).splitlines()
         # the rows of this line only: from its own row to the next item's
         start = block.index(next(r for r in block if r.startswith(f"- {line_id}: ")))
         end = next((i for i in range(start + 1, len(block)) if not block[i].startswith(" ")), len(block))
