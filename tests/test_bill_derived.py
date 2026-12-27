@@ -420,7 +420,7 @@ def test_middleware_reraises_and_still_clears_the_marker(exc):
 
 
 @pytest.mark.parametrize("where", ["local", "drive"])
-def test_bytes_come_from_local_file_or_drive_pointer(tmp_path, monkeypatch, where):
+def test_bytes_come_from_local_file_or_drive_pointer(tmp_path, monkeypatch, where, source_reads_on):
     payload = b"%PDF-1.4 drawn " + where.encode()
     src = {"id": "src1", "original_name": "scan.pdf", "size": len(payload), "metadata": {}}
     if where == "local":

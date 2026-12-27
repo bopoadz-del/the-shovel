@@ -951,6 +951,15 @@ REASON_CODES = (NO_DERIVED_SHEET, NO_READABLE_BYTES, UNREADABLE_SHEET,
                 document_ref.NO_DOCUMENT)
 
 
+#: Said with ``NO_READABLE_BYTES``: where the rows still are. A reply that
+#: only says the file could not be read is a dead end the model retries;
+#: the rows of a bill row copy are in the index whether or not its file is
+#: on this disk, and the document reader reads them from there.
+NOT_ON_THIS_DISK = ("The file of this bill row copy is not on this platform's disk, so its rows "
+                    "cannot be read here by id. The rows are in the index: read them with "
+                    "fetch_document and this document_id, or with a search.")
+
+
 def _unreadable_sheet_errors() -> tuple[type[BaseException], ...]:
     """What reading a stored sheet raises when its bytes are not a workbook
     this key can open: not a zip (or a cut one), not an xlsx inside, or
@@ -1061,7 +1070,8 @@ def _load_bill(doc: dict[str, Any]) -> tuple[dict[str, Any], list[SheetRow] | No
     head = {"document_id": doc.get("id"), "filename": doc.get("original_name"),
             "derived_from": meta.get("derived_from")}
     if not path:
-        return {**head, "status": "error", "reason": NO_READABLE_BYTES}, None, None
+        return {**head, "status": "error", "reason": NO_READABLE_BYTES,
+                "message": NOT_ON_THIS_DISK}, None, None
     try:
         rows = read_sheet_rows(path)
     except _unreadable_sheet_errors() as exc:

@@ -17,6 +17,11 @@ import uuid
 import pytest
 
 
+#: These tests are of the fetch from a document's source: the owner's switch
+#: for it is on in them (it is off unless set).
+pytestmark = pytest.mark.usefixtures("source_reads_on")
+
+
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
     from app.core import projects

@@ -27,6 +27,11 @@ READ_TOOL = "table_rows_read"
 
 NOT_A_TABLE = "document_is_not_a_workbook"
 NO_READABLE_BYTES = "document_has_no_readable_bytes"
+#: Said with ``NO_READABLE_BYTES``: where the document's content still is.
+#: Its text is in the index whether or not its file is on this disk.
+NOT_ON_THIS_DISK = ("The file of this document is not on this platform's disk, so its sheets "
+                    "cannot be read here as a table. Its text is in the index: read it with "
+                    "fetch_document and this document_id, or with a search.")
 UNREADABLE = "workbook_is_not_readable"
 NO_SUCH_SHEET = "no_such_sheet"
 NOT_A_COLUMN = "not_a_column_letter"
@@ -243,7 +248,8 @@ def _project_sheets(project_id: str, document_id: str) -> tuple[dict[str, Any], 
         return {**head, "status": "error", "reason": NOT_A_TABLE}, None
     path = projects.materialize_document_path(doc)
     if not path:
-        return {**head, "status": "error", "reason": NO_READABLE_BYTES}, None
+        return {**head, "status": "error", "reason": NO_READABLE_BYTES,
+                "message": NOT_ON_THIS_DISK}, None
     import xlrd
 
     try:
