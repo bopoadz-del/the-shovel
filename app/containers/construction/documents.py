@@ -11,7 +11,9 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 from app.lib.formula_registry import written_in_full
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
+from .helpers import (
+    _parse_money_str, _safe_float, _safe_iso_date, as_number, as_paths, as_rows, as_table, as_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -699,10 +701,10 @@ class ConstructionDocumentsMixin:
         p = params or {}
     
         audit_type = p.get("audit_type", "general")
-        photos = data.get("photos", p.get("photos", []))
+        photos = as_paths(data.get("photos", p.get("photos", [])), "photos")
     
         if not photos and data.get("file_path"):
-            photos = [data.get("file_path")]
+            photos = as_paths(data.get("file_path"), "file_path")
     
         if not photos:
             return {
@@ -832,7 +834,7 @@ class ConstructionDocumentsMixin:
         # so a given tolerance actually reaches the comparison. 10 mm is the
         # fallback only when none is given.
         _tol = _first_given(data, p, "tolerance_mm")
-        tolerance_mm = float(_tol) if _tol is not None else 10.0
+        tolerance_mm = as_number(_tol, "tolerance_mm") if _tol is not None else 10.0
         # Name which tolerance judged the comparison: the given value, or the
         # assumed 10 mm default when none was given (never silent).
         tolerance_basis = (
@@ -2548,7 +2550,7 @@ class ConstructionDocumentsMixin:
         """Quality control inspection from photos or drawings"""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        file_path = data.get("file_path") or p.get("file_path")
+        file_path = as_text(data.get("file_path") or p.get("file_path"), "file_path")
         inspection_type = p.get("type", "general")
     
         if not file_path:

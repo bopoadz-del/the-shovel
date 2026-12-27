@@ -15,6 +15,11 @@ name: service-env-flag
 #   1. `key` must be on the script's ALLOWLIST and `value` must fit its kind,
 #      or the job fails before any AWS read. A key on its OFF_ONLY list takes
 #      `false` (turn off) or `read` (tell on or off), never an "on" value.
+#      A key on its READ_TEXT list (DRIVER_MODEL, DEEPSEEK_MODEL: the model
+#      ids live runs on) takes `read` and nothing else: it prints the id when
+#      the text is a model id, "is set (value withheld)" otherwise, or "is not
+#      set on live", and writes nothing. Any other value is refused before
+#      any AWS read.
 #   2. Plan (execute=false, default) prints only `KEY=<current value>` and
 #      how the key is mapped in the live task definition. No other field of
 #      the secret is ever printed.

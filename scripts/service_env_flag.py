@@ -25,6 +25,11 @@ An OFF_ONLY switch may be written `false` and nothing else, so this script can
 turn it off and never on. The value `read` reports it as on or off and writes
 nothing.
 
+A READ_TEXT key (the model ids live runs on) can only be read: the value
+`read` prints its text when the text is a model id, says it is set and
+withholds it otherwise, and writes nothing. Any other value is refused before
+anything is read.
+
 Map mode (P-H1c, `--map true`) is for an allowlisted key that the live task
 definition does not map at all.
   - It copies the LIVE task definition: the revision the service runs, not
@@ -81,6 +86,19 @@ OFF_ONLY = frozenset({"ALLOW_OPEN_REGISTRATION"})
 READ = "read"
 # What the app takes as on (_registration_allowed); anything else is off.
 _ON_VALUES = {"1", "true", "yes"}
+
+#: Keys whose text this script may tell and never write.
+READ_TEXT = frozenset({"DRIVER_MODEL", "DEEPSEEK_MODEL"})
+#: What a model id looks like. Anything else is not printed.
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}")
+
+
+def tellable(text: str) -> bool:
+    """True for text that is a model id and nothing a credential looks like.
+    An address (``scheme://``) fits the id characters and is not an id."""
+    t = text.strip()
+    return bool(_MODEL_ID.fullmatch(t)) and not t.lower().startswith("sk-") \
+        and not re.search(r"[A-Za-z0-9]{24,}", t) and "//" not in t
 
 
 class Refused(Exception):
@@ -329,20 +347,45 @@ def _find_proof(clients: Clients, group: str, streams: list[str], pattern: str,
     return ""
 
 
-def read_switch(key: str, clients: Clients, cluster: str, service: str, out=print) -> int:
-    """Say whether an :data:`OFF_ONLY` switch is on in the live task: on or
-    off, never the stored text. Nothing is written."""
+def _live_text(key: str, clients: Clients, cluster: str, service: str) -> tuple[Mapping, str]:
+    """How ``key`` is mapped in the live task definition and the text it
+    holds there: the one JSON key of the secret, or the plain environment
+    value. ``""`` when it is not there. Nothing is written."""
     td = _live_task_definition(clients, cluster, service)
     mapping = find_mapping(td, key)
     held = ""
     if mapping.where == "secret":
         held = read_value(_secret_string(clients, mapping.secret_id), mapping.json_key)
+        held = "" if held == "<absent>" else held
     elif mapping.where == "environment":
         held = next(env.get("value") or "" for c in td["containerDefinitions"]
                     if c.get("name", "") == mapping.container
                     for env in c.get("environment") or [] if env.get("name") == key)
+    return mapping, held
+
+
+def read_switch(key: str, clients: Clients, cluster: str, service: str, out=print) -> int:
+    """Say whether an :data:`OFF_ONLY` switch is on in the live task: on or
+    off, never the stored text. Nothing is written."""
+    mapping, held = _live_text(key, clients, cluster, service)
     out(f"mapped_in_task_definition={mapping.where}")
     out(f"{key} is {'on' if held.strip().lower() in _ON_VALUES else 'off'} on live; nothing written")
+    return 0
+
+
+def read_text(key: str, clients: Clients, cluster: str, service: str, out=print) -> int:
+    """Tell the text a :data:`READ_TEXT` key holds in the live task when it
+    is a model id (:func:`tellable`); otherwise only that it is set. Nothing
+    is written."""
+    mapping, held = _live_text(key, clients, cluster, service)
+    out(f"mapped_in_task_definition={mapping.where}")
+    if not held.strip():
+        out(f"{key} is not set on live")
+    elif tellable(held):
+        out(f"{key}={held.strip()}")
+    else:
+        out(f"{key} is set (value withheld)")
+    out("nothing written")
     return 0
 
 
@@ -350,6 +393,11 @@ def run(key: str, value: str, execute: bool, clients_factory: Callable[[], Clien
         cluster: str, service: str, out=print, sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.time, log_attempts: int = 20,
         map_key: bool = False) -> int:
+    if key in READ_TEXT:
+        if value != READ:
+            out(f"REFUSED: {key} can only be read here")
+            return 2
+        return read_text(key, clients_factory(), cluster, service, out)
     if key in OFF_ONLY and value == READ:
         return read_switch(key, clients_factory(), cluster, service, out)
     try:

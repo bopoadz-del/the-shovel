@@ -13,6 +13,7 @@ from app.core.universal_base import UniversalContainer
 from .boq import ConstructionBoqMixin, vo_line_text
 from .chat import ConstructionChatMixin
 from .documents import ConstructionDocumentsMixin
+from .helpers import InputOfAnotherKind
 from .qto import ConstructionQtoMixin
 from .schedule import ConstructionScheduleMixin
 
@@ -2244,7 +2245,12 @@ class ConstructionContainer(
         # non-dict ``input_data`` (raw message text) is passed through unchanged.
         call_input = ({**(params or {}), **input_data}
                       if isinstance(input_data, dict) else input_data)
-        result = await handler(call_input, params)
+        try:
+            result = await handler(call_input, params)
+        except InputOfAnotherKind as exc:
+            # An input given in another kind than the workflow reads it in is
+            # the workflow's own refusal, naming the input: never a raw error.
+            return {"status": "error", "action": action, "error": str(exc), "input": exc.name}
 
         # WRITE side of the construction learning loop (W6). Every container
         # action passes through here, so this is the one place that sees a

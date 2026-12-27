@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .given import NOT_GIVEN, as_list, first_given, printed, the_rest
-from .helpers import _safe_float, _safe_iso_date, as_rows
+from .helpers import _safe_float, _safe_iso_date, as_number, as_paths, as_rows, as_table, as_text
 from app.lib.pm_computations import duration_badge, duration_days_from_rate
 
 logger = logging.getLogger(__name__)
@@ -1219,8 +1219,8 @@ class ConstructionScheduleMixin:
         voice notes as written down, and what the photo reader saw."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        voice_notes = as_list(first_given(("voice_files",), p, data))
-        photos = as_list(first_given(("photos",), p, data))
+        voice_notes = as_paths(first_given(("voice_files",), p, data), "voice_files")
+        photos = as_paths(first_given(("photos",), p, data), "photos")
         # Read from BOTH input_data and params: the generic predefined dispatcher
         # merges resolved params into the envelope and passes it as input_data.
         site_location = first_given(("location",), p, data)
@@ -1391,8 +1391,8 @@ class ConstructionScheduleMixin:
 
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        schedule_file = data.get("schedule_file") or p.get("schedule_file")
-        period_unit = (p.get("period_unit") or "week").lower()
+        schedule_file = as_text(data.get("schedule_file") or p.get("schedule_file"), "schedule_file") or None
+        period_unit = (as_text(p.get("period_unit"), "period_unit") or "week").lower()
         # Periods are the project's own weeks or months: its declared working
         # week (call arguments, else the project profile), never an assumed one.
         periods_on, refusal = _histogram_calendar(data, p)
@@ -1911,7 +1911,7 @@ class ConstructionScheduleMixin:
     async def claims_builder(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        delay_events = data.get("delay_events") or p.get("delay_events", [])
+        delay_events = as_rows(data.get("delay_events") or p.get("delay_events", []))
         schedule_file = data.get("schedule_file") or p.get("schedule_file")
         contract_file = data.get("contract_file") or p.get("contract_file")
         baseline_file = data.get("baseline_file") or p.get("baseline_file")
@@ -2448,10 +2448,11 @@ class ConstructionScheduleMixin:
         # brief stays empty and, with no structured scope, is refused as
         # no-scope below (422 over HTTP) rather than silently scheduling a
         # canned project.
-        brief: str = (
+        brief: str = as_text(
             data.get("brief")
             or p.get("brief")
-            or ""
+            or "",
+            "brief",
         )
         user_message = (
             p.get("user_message")

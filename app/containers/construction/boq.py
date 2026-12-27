@@ -9,7 +9,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
-from .helpers import _parse_money_str, _safe_float, _safe_iso_date, as_rows
+from .helpers import (
+    _parse_money_str, _safe_float, _safe_iso_date, as_number, as_paths, as_rows, as_table, as_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -879,16 +881,16 @@ class ConstructionBoqMixin:
         if fig.get("contract_value"):
             contract_value = float(fig["contract_value"])
         else:
-            contract_value = float(
-                p.get("contract_value") or data.get("contract_value", 0) or 0
-            )
-        work_done_pct = float(p.get("work_done_percent") or data.get("work_done_percent", 0)
-                              or fig.get("work_done_percent", 0)) / 100.0
+            contract_value = as_number(
+                p.get("contract_value") or data.get("contract_value", 0) or 0, "contract_value"
+            ) or 0.0
+        work_done_pct = (as_number(p.get("work_done_percent") or data.get("work_done_percent", 0)
+                                   or fig.get("work_done_percent", 0), "work_done_percent") or 0.0) / 100.0
         # Stated when the ask writes it or a caller passes a figure for it. A
         # zero a caller fills in on its own is not the operator's statement.
         percent_stated = "work_done_percent" in fig or work_done_pct > 0
-        previous_certified = float(p.get("previous_certified") or data.get("previous_certified", 0)
-                                   or fig.get("previous_certified", 0))
+        previous_certified = as_number(p.get("previous_certified") or data.get("previous_certified", 0)
+                                       or fig.get("previous_certified", 0), "previous_certified") or 0.0
         # The amount certified before is stated when the ask writes it (a
         # nil included) or a caller passes a figure for it. A zero a caller
         # fills in on its own is not the operator's statement.
@@ -903,16 +905,18 @@ class ConstructionBoqMixin:
              if isinstance(src, dict) and src.get(key) is not None and src.get(key) != ""),
             None,
         )
-        retention_pct = float(stated_retention if stated_retention is not None
-                              else fig.get("retention_percent", 10)) / 100.0
-        advance_payment = float(p.get("advance_payment") or data.get("advance_paid", 0)
-                                or data.get("advance_payment", 0) or fig.get("advance_payment", 0))
-        advance_pct = float(
+        retention_pct = (as_number(stated_retention if stated_retention is not None
+                                   else fig.get("retention_percent", 10), "retention_percent") or 0.0) / 100.0
+        advance_payment = as_number(p.get("advance_payment") or data.get("advance_paid", 0)
+                                    or data.get("advance_payment", 0) or fig.get("advance_payment", 0),
+                                    "advance_payment") or 0.0
+        advance_pct = as_number(
             p.get("advance_percent")
             or data.get("advance_percent")
             or fig.get("advance_percent")
-            or 0
-        )
+            or 0,
+            "advance_percent",
+        ) or 0.0
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
         stated_recovery = next(
@@ -920,7 +924,8 @@ class ConstructionBoqMixin:
              if isinstance(src, dict) and src.get("advance_recovery_percent") not in (None, "")),
             None,
         )
-        advance_recovery_pct = float(20 if stated_recovery is None else stated_recovery) / 100.0
+        advance_recovery_pct = (as_number(20 if stated_recovery is None else stated_recovery,
+                                          "advance_recovery_percent") or 0.0) / 100.0
         # A rate the certificate took from its own default, not from the ask
         # or the args, is named -- never silent. Recovery counts only when an
         # advance is being recovered; with none it moves no figure.
@@ -933,18 +938,20 @@ class ConstructionBoqMixin:
         contractor = (p.get("contractor_name") or p.get("contractor")
                       or data.get("contractor_name") or data.get("contractor") or None)
 
-        measured_works = float(
+        measured_works = as_number(
             p.get("measured_works") or data.get("measured_works")
-            or fig.get("measured_works") or 0
-        )
-        materials_on_site = float(
+            or fig.get("measured_works") or 0,
+            "measured_works",
+        ) or 0.0
+        materials_on_site = as_number(
             p.get("materials_on_site") or data.get("materials_on_site")
-            or fig.get("materials_on_site") or 0
-        )
+            or fig.get("materials_on_site") or 0,
+            "materials_on_site",
+        ) or 0.0
         # Accept gross_valuation directly if contract_value not provided.
         # QS ask2: measured works + MOS is the gross when no labelled gross.
-        direct_gross = float(p.get("gross_valuation") or data.get("gross_valuation", 0)
-                             or fig.get("gross_valuation", 0))
+        direct_gross = as_number(p.get("gross_valuation") or data.get("gross_valuation", 0)
+                                 or fig.get("gross_valuation", 0), "gross_valuation") or 0.0
         if measured_works > 0:
             parts = measured_works + materials_on_site
             if direct_gross <= 0 or abs(direct_gross - measured_works) < 0.01:
@@ -1091,7 +1098,7 @@ class ConstructionBoqMixin:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
 
-        quantities = p.get("quantities") or data.get("quantities") or {}
+        quantities = as_table(p.get("quantities") or data.get("quantities"), "quantities")
         # The card declares both ``line_items`` and ``boq``; read either, from
         # whichever channel carried it, and read a plain-string row as that
         # row's description rather than crashing on it.
@@ -1199,7 +1206,7 @@ class ConstructionBoqMixin:
     async def generate_carbon_report(self, input_data: Any, params: Dict) -> Dict:
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        quantities = p.get("quantities", data.get("quantities", {}))
+        quantities = as_table(p.get("quantities", data.get("quantities", {})), "quantities")
         # Predefined dispatch sends empty params — pull material quantities
         # from the chat message so "12,000 m3 concrete and 900t rebar" isn't
         # computed as zero carbon. Explicit quantities always win.
@@ -1594,7 +1601,7 @@ class ConstructionBoqMixin:
     def _calculate_co_cost_impact(self, direct_cost: float, given: Optional[Dict] = None) -> Dict:
         """The direct cost with the percentages given for it, zero included. One
         nobody gave is not added, and is named."""
-        direct = float(direct_cost) if direct_cost else 0
+        direct = (as_number(direct_cost, "direct_cost") or 0) if direct_cost else 0
         given = given or {}
         rates, missing, amounts = {}, [], {}
         for name in ("overhead_percent", "profit_percent", "risk_percent"):
@@ -1861,7 +1868,7 @@ class ConstructionBoqMixin:
         # A bid may arrive as a bare contractor name; normalise so the dict
         # reads below cannot crash on a string.
         bids = as_rows(data.get("bids") or p.get("bids") or [], text_key="contractor_name")
-        weights = {str(k): n for k, v in (p.get("weights") or data.get("weights") or {}).items()
+        weights = {str(k): n for k, v in as_table(p.get("weights") or data.get("weights"), "weights").items()
                    if (n := _stated_number(v)) is not None and n > 0}
 
         if not bids or len(bids) < 2:
@@ -2008,7 +2015,8 @@ class ConstructionBoqMixin:
         }
         existing_vos = as_rows(data.get("existing_vos") or p.get("existing_vos") or [])
         contract_file = data.get("contract_file") or p.get("contract_file")
-        contract_value = data.get("contract_value") or p.get("contract_value") or 0
+        contract_value = as_number(data.get("contract_value") or p.get("contract_value") or 0,
+                                   "contract_value") or 0
         ask_text = " ".join(
             str(x)
             for x in (
@@ -2498,7 +2506,7 @@ class ConstructionBoqMixin:
         not. It scores and certifies nothing: a rating needs its own method."""
         data = input_data if isinstance(input_data, dict) else {}
         p = params or {}
-        project = first_given(("project_data",), data, p) or {}
+        project = as_table(first_given(("project_data",), data, p), "project_data")
         boq = as_rows(data.get("boq") or p.get("boq") or [])
         people = first_given(("manpower",), data, p) or {}
         safety = first_given(("safety_records",), data, p) or []
