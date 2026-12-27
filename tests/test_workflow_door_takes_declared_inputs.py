@@ -41,15 +41,16 @@ def _same_named_pairs():
 
 def test_every_same_named_pair_lists_every_declared_input_on_its_card():
     from app.agents.core import tool_registry
-    from app.agents.driver import routes
+    from app.agents.driver import catalogue, routes
 
     pairs = _same_named_pairs()
     assert len(pairs) >= 2
-    text = routes.schema(routes.catalogue())["function"]["description"]
     for w in pairs:
-        line = next(ln for ln in text.splitlines() if ln.startswith(f"- {w}:"))
+        # The card the model reads is the workflow's entry, as the lookup opens it.
+        entry = catalogue.lookup([f"{catalogue.WORKFLOW}:{w}"])["entries"][0]
+        told = [i["name"] for i in entry["inputs"]]
         for key in tool_registry.get(w).params:
-            assert f"({key})" in line, (w, key)
+            assert key in told, (w, key)
             assert key in routes.card_inputs(w)
 
 

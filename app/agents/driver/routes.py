@@ -148,34 +148,34 @@ def _summary(name: str) -> str:
 
 
 def schema(workflows: List[str]) -> Optional[Dict[str, Any]]:
-    """The route catalogue as one tool, every workflow described by what it
-    produces -- so the model can tell a deliverable from a calculation."""
+    """The route catalogue as one tool: how a workflow is run and the name
+    of every workflow that can be. The workflows themselves are not listed
+    here: each is in the table of contents once, and what it produces,
+    when to use it, what it needs and its inputs are its catalogue entry.
+    This tool is sent on every round of a turn."""
     if not workflows:
         return None
-    lines = [_entry(w) for w in workflows]
-    return {
-        "type": "function",
-        "function": {
-            "name": RUN_WORKFLOW,
-            "description": "Run one of the platform's predefined workflows. Use one only when the user "
-                           "asks for the deliverable it produces. A figure, duration or programme that a "
-                           "calculator computes from the user's own inputs goes to that calculator, "
-                           "not to a workflow. Pass the inputs it needs in params, under the keys "
-                           "listed; look for them in the project's documents first. It returns the "
-                           "workflow's answer and any export offers, or what is still missing.\n"
-                           + "\n".join(lines),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "workflow": {"type": "string", "enum": workflows},
-                    "deliverable": {"type": "boolean",
-                                    "description": "True when the user asked for the artifact itself."},
-                    "params": {"type": "object", "description": "Inputs the workflow takes, if known."},
-                },
-                "required": ["workflow"],
-            },
-        },
-    }
+    from app.agents.driver import catalogue
+
+    return {"type": "function", "function": {
+        "name": RUN_WORKFLOW,
+        "description": (
+            "Run one of the platform's predefined workflows. Use one only when the user "
+            "asks for the deliverable it produces. A figure, duration or programme that a "
+            "calculator computes from the user's own inputs goes to that calculator, "
+            "not to a workflow. Pass the inputs it needs in params, under the keys its "
+            "entry lists; look for them in the project's documents first. It returns the "
+            "workflow's answer and any export offers, or what is still missing. "
+            "Every workflow is in the table of contents once, by subject, as "
+            f"{catalogue.WORKFLOW}:<name> with its name and what it produces. When to use "
+            "it, what it needs and its inputs are its entry, read with "
+            f"{catalogue.LOOKUP} and that id."),
+        "parameters": {"type": "object", "properties": {
+            "workflow": {"type": "string", "enum": workflows},
+            "deliverable": {"type": "boolean",
+                            "description": "True when the user asked for the artifact itself."},
+            "params": {"type": "object", "description": "Inputs the workflow takes, if known."}},
+            "required": ["workflow"]}}}
 
 
 async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str],
