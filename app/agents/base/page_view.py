@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.base.project_files import _DOCUMENT, _error, _page_number, _zone
+from app.agents.base.project_files import _DOCUMENT, _error, _file_of, _page_number, _zone
 from app.agents.core.tool_registry import ToolCall, tool
 from app.lib.formula_registry import Param
 
@@ -100,10 +100,11 @@ async def handle_look_at_page(call: ToolCall) -> dict:
         return {"name": LOOK, "ok": False, "result": await off_loop(
             document_ref.no_such_document, call.project_id, wanted, searched)}
     filename = str(doc.get("original_name") or "")
-    path = str(doc.get("file_path") or "")
+    path = await off_loop(_file_of, doc)
     if not path:
         return _error(LOOK, f"the file of {filename} is not held on this platform, only its "
-                            "indexed text; it cannot be shown as an image")
+                            "indexed text; it cannot be shown as an image. It can be once the "
+                            "file is uploaded")
     try:
         pages = await off_loop(bill_derived._page_count, path)
         if page > pages:
