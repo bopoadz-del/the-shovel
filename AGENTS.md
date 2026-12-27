@@ -98,6 +98,23 @@ detail see `README.md`, `.env.example`, and `.claude/skills/run-the-fork/SKILL.m
   is no dev proxy; it calls the backend directly at `VITE_API_BASE`
   (default `http://localhost:8000`), so keep uvicorn running alongside it.
 
+### Before a push (one command)
+
+Run `python scripts/before_push.py` before the first push of a branch and
+before every later one. It runs, in order: the two-input test lint, the scans
+a pull request is blocked on, the pack and catalogue checks, the tests that
+name what changed in BOTH profiles (a changed test file, a test that names a
+changed module or function, and the tests a catalogue, pack or driver change
+has always tripped), then the mutation gate on the changed functions under a
+time limit. It ends `READY TO PUSH` or `NOT READY`. Of the 21 check runs that
+failed on the last 32 pull requests (27 Dec), 17 failed on a check this runs.
+
+- A step that was stopped is `NOT FINISHED`, never a pass. Do not push on it.
+- A mutation gate that is stopped leaves the file it was rewriting on disk.
+  The command says which; `git checkout -- <path>` before any commit. Never
+  `git add -A` after a gate run without reading `git status` first.
+- Push once and let CI finish. A second push cancels the run of the first.
+
 ### Lint / test
 - Backend fast gate: `.venv/bin/python -m pytest tests/e2e/ -q` (seconds). Full
   suite (`pytest tests/`) is ~35-40 min. Before pushing run
