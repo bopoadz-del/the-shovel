@@ -673,7 +673,8 @@ class ConstructionBoqMixin:
         profit = subtotal * percentages["profit"]["percent"] / 100
         contingency = subtotal * percentages["contingency"]["percent"] / 100
         total = subtotal + overhead + profit + contingency
-        said = "; ".join(f"{part} {v['percent']:g}% ({'given' if v['given'] else 'assumed: not given'})"
+        from app.lib.formula_registry import written_in_full
+        said = "; ".join(f"{part} {written_in_full(v['percent'])}% ({'given' if v['given'] else 'assumed: not given'})"
                          for part, v in percentages.items())
 
         # Honesty: the benchmark rates carry different bases (material-only vs

@@ -50,6 +50,12 @@ def test_with_none_given_the_assumed_percentages_are_added_and_said(estimate, sc
     assert out["note"].count("assumed: not given") == 3
 
 
+@pytest.mark.parametrize("percent, written", [(12.3456789, "12.3456789"), ("0.00001%", "0.00001")])
+def test_a_percentage_is_said_with_every_digit_given(estimate, percent, written):
+    out = estimate(boq=BOQ, overhead_percent=percent)
+    assert f"overhead {written}% (given)" in out["note"]
+
+
 @pytest.mark.parametrize("bad", ["about ten", ["x", 1]])
 def test_a_percentage_that_is_no_number_is_refused_by_its_name(estimate, bad):
     out = estimate(boq=BOQ, profit_percent=bad)
