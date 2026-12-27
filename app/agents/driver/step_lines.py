@@ -273,9 +273,10 @@ def _step_found(_name: str, result: Dict[str, Any]) -> str:
     step = result.get("step") or {}
     if step.get("needs"):
         return _after("Still needs", ", ".join(map(str, step["needs"])))
-    # A step keeps one figure or several (``result`` or ``results``): each is
-    # told by its own name, the first few, and how many more there are.
-    kept = [held for held in sheet._kept(step) if isinstance(held, dict)]
+    # A step keeps one figure or several (``result`` or ``results``), and
+    # the run's other figures beside them (``also``): each is told by its own
+    # name, the first few, and how many more there are.
+    kept = [held for held in sheet._held_values(step) if isinstance(held, dict)]
     told = [_states(render._label_without_unit(str(held.get("name") or ""), str(held.get("unit") or "").strip()),
                     held.get("value"), "" if held.get("kind") else str(held.get("unit") or ""))
             for held in kept[:NAMES_SHOWN]]

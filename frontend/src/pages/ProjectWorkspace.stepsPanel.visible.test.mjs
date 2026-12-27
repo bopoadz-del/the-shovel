@@ -425,7 +425,7 @@ const READ_ON_SCREEN = {
     rows: [
       `Round 1 doneProject document search: slab thickness PRJ-000000${TWO_PASSAGES}`,
       `Round 1 done${SLAB}`,
-      'Round 2 doneConcrete volume: length 18 m, width 9 m, thickness 0.3 mVolume is 48.6 m³',
+      'Round 2 doneConcrete volume: length 18 m, width 9 m, thickness 0.3 mVolume is 48.6 m³; Quantity is 1; Net volume is 48.6 m³ and 1 more',
       'Round 2 doneConcrete volume: length 18 m, width 9 mVolume is 48.6 m³',
       'Round 2 needs an inputTolerance check: measured value 1Still needs: specified value, plus tolerance',
       `Round 3 did not work${WASTAGE}`,
@@ -438,7 +438,7 @@ const READ_ON_SCREEN = {
   'stopped while it wrote': {
     rows: [
       'Round 1 doneWorking sheet: slab length 20 m, slab width 15 m, slab thickness 0.3 m, wastage factor 1.1; to work out: Concrete volume, Arithmetic step',
-      'Round 2 doneConcrete volume: length 20 m, width 15 m, thickness 0.3 mVolume is 90 m³',
+      'Round 2 doneConcrete volume: length 20 m, width 15 m, thickness 0.3 mVolume is 90 m³; Quantity is 1; Net volume is 90 m³ and 1 more',
     ],
     answer: /The slab takes 90 m3 of concrete, measured on the sheet from your three sizes\.\s*You stopped this answer\./,
     sheet: /Result: 90 m³.*not run.*stopped by you/s,

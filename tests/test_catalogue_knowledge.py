@@ -587,8 +587,8 @@ def test_files_asked_together_all_come_each_with_its_share_of_the_text(ids):
     assert got["entries"][-1]["parts_returned"]
 
 
-@pytest.mark.parametrize("room, parts", [(60, 0), (2000, 2)])
-def test_a_file_whose_share_holds_no_part_comes_without_text_and_says_how_many(room, parts):
+@pytest.mark.parametrize("room, parts", [(60, 1), (2000, 2)])
+def test_a_file_whose_share_holds_no_part_still_comes_with_one_and_says_how_many(room, parts):
     entry = {"id": "knowledge:zz", "kind": "knowledge", "source": {"file": "docs/knowledge/zz.md"},
              "states": [{"section": "a", "text": "x" * 500}, {"section": "b", "text": "y" * 500}]}
     later = [{"id": "formula:zz", "kind": "formula", "teaching": "z" * 100}]
@@ -596,6 +596,7 @@ def test_a_file_whose_share_holds_no_part_comes_without_text_and_says_how_many(r
     free = catalogue._bare_size(entry) + catalogue._bare_size(later[0]) + room
     part, at = catalogue._document_part(entry, later, 0, free)
     assert (len(part["states"]), part["parts_returned"], part["parts_total"], at) == (parts, parts, 2, parts)
+    assert part["states"] == entry["states"][:parts]                             # whole parts, never none
 
 
 @pytest.mark.parametrize("entry_id, figure, name", [
