@@ -181,6 +181,15 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     # a name joined on to another word is that other name
     ("Beam 450 mm (site-plan_level_2.pdf, p. 3).", "450 mm", None),
     ("Planks 38 mm (old-deck-sched.pdf, p. 2).", "38 mm", None),
+    # a bracket after a figure is its citation, with a page or without
+    ("The beam is 450 mm deep (spec.pdf, clause 4), and plan_level_2.pdf p. 3 shows the layout.", "450 mm", None),
+    ("Per plan_level_2.pdf p. 3, the slab is 450 mm thick (spec.pdf).", "450 mm", None),
+    ("The beam is 450 mm deep (spec.pdf). (plan_level_2.pdf, p. 3)", "450 mm", None),
+    ("The beam is 450 mm deep [plan_level_2.pdf, p. 3] and 600 mm wide.", "450 mm", "c1"),
+    # a number written against a unit after the page is a figure
+    ("The slab is 450 mm (plan_level_2.pdf p. 2, 3m clear height).", "450 mm", None),
+    ("The slab is 450 mm (plan_level_2.pdf p. 2, 3.5 m high).", "450 mm", None),
+    ("The planks are 38 mm (deck-sched.pdf pp. 1, 2).", "38 mm", "c4"),
 ])
 def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text, figure, call_id):
     at = text.index(figure)
@@ -192,7 +201,8 @@ def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text,
     ("see page 3 and p. 4-6", [{3}, {4, 5, 6}]), ("page 7, 4 piles", [{7}]),
     ("pages 7, 4 and page 2", [{7, 4}, {2}]), ("pages 7, 4 of plan.pdf", [{7, 4}]),
     ("p. 7, 2 beams", [{7}]), ("page 2 - 3 m", [{2}]), ("page 5 and 3 slabs", [{5}]),
-    ("pages 2-4 of it", [{2, 3, 4}]), ("no page here", []),
+    ("pages 2-4 of it", [{2, 3, 4}]), ("p. 2, 3m", [{2}]), ("p. 2, 3.5 m", [{2}]), ("page 2, 3%", [{2}]),
+    ("(p. 2, 3)", [{2, 3}]), ("pages 2 and 3.", [{2, 3}]), ("pages 2 and 3\nnext", [{2, 3}]), ("no page here", []),
 ])
 def test_a_count_written_after_a_page_is_no_page(text, pages):
     assert [t[2] for t in fs._page_tokens(text)] == pages

@@ -744,6 +744,8 @@ _SENTENCE_ENDS = ".!?\u061f"
 #: the plan.pdf"), on one line.
 _NAME_THEN_PAGE = re.compile(r"[ \t,:\u2013\u2014*`(\[-]*")
 _PAGE_THEN_NAME = re.compile(r"[ \t]+(?:of|in)[ \t]+(?:the[ \t]+)?[*`]*")
+#: What may follow the last page of a list of pages.
+_PAGE_ENDS = re.compile(r"[ \t]*(?:$|[)\]\n]|[.,;:!?](?!\d))|[ \t]+(?:of|in|and|to|on)\b", re.IGNORECASE)
 
 
 def _bracket_pairs(text: str) -> dict[int, int]:
@@ -779,17 +781,18 @@ def _closing_bracket(text: str, at: int, pairs: dict[int, int]) -> int | None:
 
 def _page_tokens(text: str) -> list[tuple[int, int, set[int]]]:
     """Each page locator of ``text`` (the exit check's own page token) with
-    the pages it names. A last number joined on that a word follows is a
-    count or a figure, not a page ("page 7, 4 piles", "page 2 - 3 m"); a word
-    that joins it to a page or to its document does not ("pages 7, 4 of
-    plan.pdf")."""
+    the pages it names. A last number joined on is a page only when the end,
+    a bracket's close, a stop, a new line or a word that joins it to a page or
+    to its document follows it ("pages 7, 4 of plan.pdf", "(p. 2, 3)"); else
+    it is a count or a figure ("page 7, 4 piles", "page 2 - 3 m", "p. 2, 3m",
+    "p. 2, 3.5 m")."""
     from app.agents.answer_exit import _PAGE_TOKEN_RE, _numbers
 
     found = []
     for m in _PAGE_TOKEN_RE.finditer(text):
         written, stop = m.group("nums"), m.end()
         last = re.search(r"\s*(?:,|and|&|[-\u2013\u2014]|to)\s*\d+$", written)
-        if last and re.match(r"\s+(?!(?:of|in|and|to|on)\b)[^\W\d_]", text[stop:], re.IGNORECASE):
+        if last and not _PAGE_ENDS.match(text, stop):
             written, stop = written[:last.start()], m.end() - len(last.group(0))
         found.append((m.start(), stop, set(_numbers(written))))
     return found
@@ -881,22 +884,28 @@ def _cited_page(whole: str, start: int, end: int, pages: list[Holder]) -> Holder
 
     A citation is a page locator with the shown page's document named right
     beside it, inside the figure's sentence or the bracket that closes it
-    (``_cites``). Within the figure's clause (``_clause``) a figure's own
-    locators are those in a bracket after it, before the next figure; the last
-    figure's are also those written after it unbracketed, when it has none in
-    a bracket. A locator unbracketed between two figures could be either's
-    and is neither's. A figure with none of its own takes those written
-    before every figure of the clause, when no locator stands between, and
-    those of the bracket that closes the sentence."""
+    (``_cites``). Within the figure's clause (``_clause``) a bracket written
+    after a figure, before the next figure, is that figure's citation: its
+    locators are the figure's own, and only they, whatever it cites. With no
+    bracket of its own, the last figure's own are those written after it; a
+    locator unbracketed between two figures could be either's and is
+    neither's. A figure with no bracket and no locator of its own takes those
+    written before every figure of the clause, when no locator stands
+    between, and those of the bracket that closes the sentence."""
     read = _read(whole)
     left, stop, right = _figure_sentence(whole, start, end)
     first, last = _clause(whole, left, stop, start)
     figures = sorted({first + m.start() for m, _value in cp._figure_mentions(whole[first:last])} | {start})
     later = [f for f in figures if f > start]
     in_clause = [t for t in read.tokens if first <= t[0] < last]
-    after = [t for t in in_clause if start < t[0] < (later[0] if later else last)]
-    own = [t for t in after if read.bracketed[t[0]]] or ([] if later else after)
-    if not own:
+    upto = later[0] if later else last
+    after = [t for t in in_clause if start < t[0] < upto]
+    bracket = any(start < opens < upto for opens in read.pairs)
+    if bracket:
+        own = [t for t in after if read.bracketed[t[0]]]
+    else:
+        own = [] if later else after
+    if not own and not bracket:
         if not [t for t in in_clause if figures[0] < t[0] < start]:
             own += [t for t in in_clause if t[0] < figures[0]]
         own += [t for t in read.tokens if stop <= t[0] < right]
