@@ -6,25 +6,33 @@ platform's own answers, and the file is the only place a name is written.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.agents.core import tool_registry
-from app.agents.driver import reach, routes
+from app.agents.driver import catalogue, reach, routes
+from app.core.universal_base import UniversalContainer
 from tests.conftest import requires_construction_kit
 
-#: Still to decide in steps 2 to 4 of the 27 Dec order (production profile):
-#: 14 container actions and 26 blocks. Removed in the last step.
-STILL_TO_DECIDE = 40
-
-
-@pytest.mark.xfail(strict=True, reason=f"{STILL_TO_DECIDE} held, not offered and not yet decided (steps 2 to 4)")
-def test_everything_held_is_offered_or_named():
-    assert reach.out_of_reach() == {"actions": [], "blocks": []}
+#: Still to decide in steps 2 to 4 of the 27 Dec order (production profile).
+#: The mark is removed in the last step.
+STILL_TO_DECIDE = {"actions": 14, "blocks": 26}
 
 
 @requires_construction_kit
-def test_every_name_the_file_gives_is_held():
-    assert reach.unknown() == {"actions": [], "blocks": []}
+@pytest.mark.parametrize("kind", [
+    pytest.param(kind, marks=pytest.mark.xfail(
+        strict=True, reason=f"{count} {kind} held, not offered and not yet decided (steps 2 to 4)"))
+    for kind, count in STILL_TO_DECIDE.items()])
+def test_everything_held_is_offered_or_named(kind):
+    assert reach.out_of_reach()[kind] == []
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("kind", ["actions", "blocks"])
+def test_every_name_the_file_gives_is_held(kind):
+    assert reach.unknown()[kind] == []
 
 
 @requires_construction_kit
@@ -135,3 +143,101 @@ def test_the_file_reads_as_two_lists_with_a_reason_each(kind):
     loaded = reach._load()
     assert set(loaded) == {"actions", "blocks"} and loaded[kind]
     assert all((entry or {}).get("because") in reach.BECAUSE for entry in loaded[kind].values())
+
+
+# What is held and offered, on containers, blocks and tools written here.
+
+class _Mixin:
+    def mixed_in(self):
+        return "mixed"
+
+    def _helper(self):
+        return "private"
+
+
+class _Box(_Mixin, UniversalContainer):
+    __module__ = "pkg.box"
+
+    async def process(self, input_data, params=None):
+        return {}
+
+    async def route(self, action, input_data, params):
+        return {}
+
+    def own_one(self):
+        return "own"
+
+    def get_actions(self):
+        return {"shown": self.own_one, "chat": self.mixed_in}
+
+
+class _Bare(UniversalContainer):
+    __module__ = "pkg.bare"
+
+    async def process(self, input_data, params=None):
+        return {}
+
+    async def route(self, action, input_data, params):
+        return {}
+
+    def _only_private(self):
+        return None
+
+
+@pytest.mark.parametrize("cls, own", [
+    (_Box, ["get_actions", "mixed_in", "own_one"]),
+    (_Bare, []),
+])
+def test_a_containers_actions_are_the_public_methods_its_own_classes_define(cls, own):
+    assert sorted(reach._own_actions(cls())) == own
+
+
+@pytest.mark.parametrize("registry, made", [
+    ({"box": _Box, "plain": type("Plain", (), {}), "maker": len}, ["box"]),
+    ({"zeta": _Box, "alpha": _Bare}, ["alpha", "zeta"]),
+])
+def test_the_containers_are_the_loaded_blocks_that_are_containers(monkeypatch, registry, made):
+    import app.blocks
+    import app.dependencies
+
+    monkeypatch.setattr(app.blocks, "BLOCK_REGISTRY", registry)
+    monkeypatch.setattr(app.dependencies, "get_block_instance", lambda name: f"made {name}")
+    assert reach._containers() == [f"made {name}" for name in made]
+
+
+_READER = type("Reader", (), {"__module__": "pkg.reader"})
+_SPARE = type("Spare", (), {"__module__": "pkg.spare"})
+
+
+@pytest.mark.parametrize("doors, actions, blocks", [
+    ({"tools": {"read_tool"}, "workflows": {"shown"}},
+     {"get_actions": False, "mixed_in": False, "own_one": True},
+     {"box": True, "reader": True, "spare": False}),
+    ({"tools": {"mixed_in"}, "workflows": set()},
+     {"get_actions": False, "mixed_in": True, "own_one": False},
+     {"box": True, "reader": False, "spare": False}),
+    ({"tools": {"other_tool"}, "workflows": set()},
+     {"get_actions": False, "mixed_in": False, "own_one": False},
+     {"box": False, "reader": False, "spare": False}),
+])
+def test_held_says_what_is_offered_by_the_doors_open(monkeypatch, doors, actions, blocks):
+    import app.blocks
+
+    handlers = {"read_tool": "pkg.reader", "other_tool": "pkg.other", "mixed_in": "pkg.mixed"}
+    monkeypatch.setattr(reach, "_containers", lambda: [_Box()])
+    monkeypatch.setattr(reach, "offered", lambda: doors)
+    monkeypatch.setattr(app.blocks, "BLOCK_REGISTRY", {"box": _Box, "reader": _READER, "spare": _SPARE})
+    monkeypatch.setattr(tool_registry, "get", lambda name: SimpleNamespace(
+        handler=SimpleNamespace(__module__=handlers[name])) if name in handlers else None)
+    assert reach.held() == {"actions": actions, "blocks": blocks}
+
+
+@pytest.mark.parametrize("off, tools, workflows", [
+    (set(), {"t1", "t2"}, {"w1", "w2", "both"}),
+    ({"workflow:w2", "tool:t2", "workflow:both"}, {"t1", "both"}, {"w1"}),
+])
+def test_offered_is_the_tools_and_workflows_less_what_is_switched_off(monkeypatch, off, tools, workflows):
+    monkeypatch.setattr(catalogue, "switched_off", lambda: off)
+    monkeypatch.setattr(routes, "catalogue", lambda: ["w1", "w2", "both"])
+    monkeypatch.setattr(tool_registry, "driver_tools", lambda: ["t1", "t2", "both"])
+    assert reach.offered() == {"tools": tools, "workflows": workflows}
