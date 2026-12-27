@@ -36,7 +36,7 @@ def pages_shown(msgs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     messages; the tool's reply that names the page is the record of it."""
     by_call = {c.get("id"): (c.get("function") or {}).get("name")
                for m in msgs if m.get("role") == "assistant"
-               for c in m.get("tool_calls") or [] if isinstance(c, dict)}
+               for c in m.get("tool_calls") or [] if isinstance(c, dict) and isinstance(c.get("function") or {}, dict)}
     out: List[Dict[str, Any]] = []
     for m in msgs:
         if m.get("role") != "tool" or by_call.get(m.get("tool_call_id")) not in page_view_tools():

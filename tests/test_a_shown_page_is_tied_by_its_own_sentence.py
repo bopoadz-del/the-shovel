@@ -47,6 +47,10 @@ TURN = ([{"role": "system", "content": "s"}, {"role": "user", "content": "What d
             {"document_id": "d-deck", "filename": "deck-sched.pdf", "page": 2, "call_id": "c4"}]),
     (TURN[:2] + TURN[4:6], []),                                    # only the reader: no page shown
     (TURN[:4], [{"document_id": "d-plan", "filename": "plan_level_2.pdf", "page": 3, "call_id": "c1"}]),
+    # a tool call that is no mapping, or whose function is none, and a reply that is no text, are skipped
+    ([{"role": "assistant", "tool_calls": ["c0", {"id": "c5", "function": "look_at_page"}]},
+      {"role": "tool", "tool_call_id": "c5", "content": None}] + TURN[2:4],
+     [{"document_id": "d-plan", "filename": "plan_level_2.pdf", "page": 3, "call_id": "c1"}]),
 ])
 def test_the_pages_shown_are_read_from_the_page_tools_replies(msgs, want):
     assert sources.page_view_tools() == frozenset({"look_at_page"})
@@ -138,8 +142,8 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     # a citation before every figure of the sentence, or closing it, is each figure's
     ("Per plan_level_2.pdf p. 3, the beam is 600 mm deep and the joists 450 mm apart.", "450 mm", "c1"),
     ("The beam is 600 mm deep and the planks 38 mm thick. (deck-sched.pdf, page 2)", "38 mm", "c4"),
-    # one citation after two figures is both figures'
-    ("The beam is 600 mm deep and 450 mm wide (plan_level_2.pdf, p. 3).", "600 mm", "c1"),
+    # one citation in a bracket after two figures is the last one's
+    ("The beam is 600 mm deep and 450 mm wide (plan_level_2.pdf, p. 3).", "600 mm", None),
     ("The beam is 600 mm deep and 450 mm wide (plan_level_2.pdf, p. 3).", "450 mm", "c1"),
     # a citation before its figure, in its own clause, is that figure's only
     ("Per plan_level_2.pdf, page 3, the beam is 450 mm; per deck-sched.pdf, page 9, the slab is 38 mm.",
@@ -158,6 +162,25 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     ("Per plan_level_2.pdf p. 3, the beam is 450 mm (deck-sched.pdf p. 9).", "450 mm", None),
     ("The beam is 450 mm (deck-sched.pdf p. 9). (plan_level_2.pdf, page 3)", "450 mm", None),
     ("Per deck-sched.pdf p. 9, the beam is 450 mm (plan_level_2.pdf p. 3).", "450 mm", "c1"),
+    # a citation unbracketed between two figures could be either's and is neither's
+    ("The slab is 38 mm and, per plan_level_2.pdf p. 3, the beam is 450 mm.", "38 mm", None),
+    ("The beam is 450 mm per spec.pdf, while plan_level_2.pdf p. 3 shows a slab of 38 mm.", "450 mm", None),
+    ("From plan_level_2.pdf p. 3: beam 450 mm, and from deck-sched.pdf p. 2: slab 38 mm.", "450 mm", "c1"),
+    ("From plan_level_2.pdf p. 3: beam 450 mm, and from deck-sched.pdf p. 2: slab 38 mm.", "38 mm", None),
+    # a figure cited to another document takes no later figure's citation
+    ("Beam 450 mm (spec.pdf) and slab 38 mm (deck-sched.pdf, p. 2).", "450 mm", None),
+    ("Beam 450 mm from spec.pdf, slab 38 mm from deck-sched.pdf p. 2.", "450 mm", None),
+    ("1) Beam 450 mm (spec.pdf p. 3), 2) plan_level_2.pdf p. 3", "450 mm", None),
+    # a page written of another document is that document's
+    ("Beam 450 mm (plan_level_2.pdf; page 3 of spec.pdf).", "450 mm", None),
+    ("Beam 450 mm (plan_level_2.pdf, page 3 of spec.pdf).", "450 mm", None),
+    ("Slab 38 mm is per plan_level_2.pdf; p. 3 of spec.pdf gives a beam of 450 mm.", "450 mm", None),
+    # a number joined on to the page that a word follows is no page
+    ("Beam 450 mm (plan_level_2.pdf page 2 - 3 m).", "450 mm", None),
+    ("Beam 450 mm (plan_level_2.pdf, page 5 and 3 slabs).", "450 mm", None),
+    # a name joined on to another word is that other name
+    ("Beam 450 mm (site-plan_level_2.pdf, p. 3).", "450 mm", None),
+    ("Planks 38 mm (old-deck-sched.pdf, p. 2).", "38 mm", None),
 ])
 def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text, figure, call_id):
     at = text.index(figure)
@@ -168,7 +191,8 @@ def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text,
 @pytest.mark.parametrize("text, pages", [
     ("see page 3 and p. 4-6", [{3}, {4, 5, 6}]), ("page 7, 4 piles", [{7}]),
     ("pages 7, 4 and page 2", [{7, 4}, {2}]), ("pages 7, 4 of plan.pdf", [{7, 4}]),
-    ("p. 7, 2 beams", [{7}]), ("no page here", []),
+    ("p. 7, 2 beams", [{7}]), ("page 2 - 3 m", [{2}]), ("page 5 and 3 slabs", [{5}]),
+    ("pages 2-4 of it", [{2, 3, 4}]), ("no page here", []),
 ])
 def test_a_count_written_after_a_page_is_no_page(text, pages):
     assert [t[2] for t in fs._page_tokens(text)] == pages
@@ -262,4 +286,5 @@ def test_a_text_is_read_once_for_every_figure_of_it(text, tokens, shut):
     read = fs._read(text)
     assert read.tokens == tokens and read.low == text.lower()
     assert [i for i, b in enumerate(read.shut) if b] == list(range(*shut))
+    assert [i for i, b in enumerate(read.bracketed) if b] == [i for i in range(*shut) if "(" in text[:i + 1]]
     assert fs._read(text) is read and fs._read.cache_info().hits == 1
