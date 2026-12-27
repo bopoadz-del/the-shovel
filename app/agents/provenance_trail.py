@@ -28,6 +28,10 @@ OWN_LABEL = "own working"
 #: with its document.
 SOURCE_USER_NOTE = "user_note"
 USER_NOTE_LABEL = "Told by the user, from the project notes"
+#: A figure the model read off a page it was shown as an image this turn, the
+#: answer citing that document and that page. Code showed the page and never
+#: read it: the figure is not checked against the page's text.
+SOURCE_PAGE_IMAGE = "page_image"
 
 #: What is written beside a figure of an answer, for display only. A mark never
 #: changes, hides or holds back the figure; the reader decides. A figure with
@@ -41,6 +45,8 @@ FLAG_IN_WORDS = "from your message, not written there in these digits"
 #: The source the working names was not read, or does not hold the figure.
 FLAG_NOT_THERE = "the working says: {}; not found there"
 FLAG_NONE = "no source found"
+#: Read from a page shown as an image (``SOURCE_PAGE_IMAGE``).
+FLAG_PAGE_IMAGE = "read from the page as an image; not checked against its text"
 
 #: Provenance of the answer just finished in this task (read by the message
 #: store so the record is saved with the assistant message).

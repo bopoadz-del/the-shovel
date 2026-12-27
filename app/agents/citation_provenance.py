@@ -1834,7 +1834,8 @@ def _turn_figures(rag_sys_msg: dict[str, Any] | None, messages: list[dict[str, A
     return figure_sources.Turn(
         held_by, figure_sources.rows_of(sheet, held_by, _rested(ev, sheet, own)),
         "\n".join(str(g.get("source") or "") for g in (sheet or {}).get("givens") or [] if isinstance(g, dict)),
-        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev))
+        handed=rag_sys_msg is not None, said=figure_sources.said_before(ev),
+        pages=figure_sources.shown_pages(messages))
 
 
 def _rested(ev: Any, sheet: dict[str, Any] | None, own: Any) -> Callable[[str], str]:

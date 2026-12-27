@@ -17,7 +17,10 @@ One rule for every place that shows a source, in this order (``mark``):
    table cell whose unit is in the heading);
 6. the user's number or a tool's, written bare, at two or more digits;
 7. what the model worked out itself, or a figure that rests on its assumption;
-8. nothing. The line says that no source was found.
+8. a page the model was shown as an image this turn, when the figure's own
+   sentence, or the bracket that closes it, names that document and that
+   page: read from the page, never checked against it (``shown_pages``);
+9. nothing. The line says that no source was found.
 
 ``Holder`` is one thing that can own a figure; ``holders`` lists them for a
 turn; ``origin_of`` settles a given; ``mark`` settles a figure of the answer.
@@ -51,7 +54,7 @@ SAME_UNIT, SAME_HEAD, BARE, NUMBER_ONLY = 4, 3, 2, 1
 #: The marks sheet.mark_given writes, by who holds the given.
 CHECKED = {"user": "user", "note": "user", "passage": "passage", "entry": "tool",
            "run": "calculator", "tool": "tool", "step": "calculator",
-           "own": pt.SOURCE_OWN}
+           "own": pt.SOURCE_OWN, "page_image": pt.SOURCE_PAGE_IMAGE}
 
 
 class Figure(NamedTuple):
@@ -617,6 +620,7 @@ class Turn(NamedTuple):
     claims: str  # the sources written on the givens
     handed: bool  # the passages were put in front of the model, not searched by it
     said: list[Holder] = []  # what was read of the user's earlier chats (``said_before``)
+    pages: list[Holder] = []  # the pages shown to the model as images (``shown_pages``)
 
 
 def rows_of(sheet: dict[str, Any] | None, held_by: list[Holder], rested: Callable[[str], str]) -> list[Row]:
@@ -710,6 +714,87 @@ def _sentence(holder: Holder | None, figure: Figure) -> str | None:
     return stated[0].text if len(stated) == 1 else None
 
 
+def shown_pages(messages: list[dict[str, Any]] | None) -> list[Holder]:
+    """The pages a tool showed the model this turn as images, each a holder of
+    kind ``page_image`` named as its document is named. It holds no number:
+    code never read the page. A figure is tied to it only by the answer's own
+    citation (``_cited_page``)."""
+    from app.agents.driver.sources import pages_shown
+
+    return [Holder("page_image", {"source": pt.SOURCE_PAGE_IMAGE,
+                                  "doc_id": str(p["document_id"]) if p.get("document_id") else None,
+                                  "doc_name": p["filename"], "page": p["page"], "traces_to": p["call_id"]},
+                   _document_names(p.get("document_id"), p["filename"]), returned=())
+            for p in pages_shown([m for m in messages or [] if isinstance(m, dict)])]
+
+
+#: Brackets a citation is written in.
+_OPENS, _CLOSES = "([", ")]"
+
+
+def _ends_sentence(text: str, i: int) -> bool:
+    """``text[i]`` ends a sentence: a full stop, ! or ? with a space or the
+    end after it, and no word after it that goes on (a digit or a small
+    letter: "p. 3", "e.g. a")."""
+    if text[i] not in ".!?" or text[i + 1:i + 2].strip():
+        return False
+    after = text[i + 1:].lstrip(" \t")
+    return not after or after[0] == "\n" or not (after[0].isdigit() or "a" <= after[0] <= "z")
+
+
+def _figure_sentence(text: str, start: int, end: int) -> str:
+    """The sentence of ``text`` that holds ``text[start:end]``, with the
+    bracket that closes it. A sentence ends outside a bracket
+    (``_ends_sentence``) or at the end of a line."""
+    left = depth = 0
+    for i in range(start - 1, -1, -1):
+        if text[i] == "\n":
+            left = i + 1
+            break
+        if text[i] in _CLOSES:
+            depth += 1
+        elif text[i] in _OPENS:
+            depth = max(0, depth - 1)
+        elif not depth and _ends_sentence(text, i):
+            left = i + 1
+            break
+    right, depth = len(text), 0
+    for j in range(end, len(text)):
+        if text[j] == "\n":
+            right = j
+            break
+        if text[j] in _OPENS:
+            depth += 1
+        elif text[j] in _CLOSES:
+            depth = max(0, depth - 1)
+        elif not depth and _ends_sentence(text, j):
+            right = j + 1
+            break
+    k = right
+    while k < len(text) and text[k] in " \t":
+        k += 1
+    if k < len(text) and text[k] in _OPENS:
+        depth = 0
+        for j in range(k, len(text)):
+            if text[j] == "\n":
+                break
+            depth += (text[j] in _OPENS) - (text[j] in _CLOSES)
+            if not depth:
+                right = j + 1
+                break
+    return text[left:right].strip()
+
+
+def _cited_page(sentence: str, pages: list[Holder]) -> Holder | None:
+    """The page shown this turn that ``sentence`` cites: it names the page's
+    document (``_named``) and its page number, read by the exit check's own
+    page token."""
+    from app.agents.answer_exit import _PAGE_TOKEN_RE, _numbers
+
+    cited = {n for m in _PAGE_TOKEN_RE.finditer(sentence) for n in _numbers(m.group("nums"))}
+    return next((h for h in pages if h.entry["page"] in cited and _named(sentence, h)), None)
+
+
 def used_by(whole: str, turn: Turn) -> list[Holder]:
     """The passages and entries the answer used: those it names, those a given
     names, and those that were put in front of the model."""
@@ -727,6 +812,10 @@ def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[
         entry: dict[str, Any] = {"figure": m.group(0).strip(), "source": None}
         rows = _on_sheet(figure, turn.rows)
         holder = None if rows else _off_sheet(figure, line, text, turn, used)
+        # Only when nothing of the turn holds it: a page shown as an image
+        # that the figure's own sentence cites.
+        page = (_cited_page(_figure_sentence(text, m.start(), m.end()), turn.pages)
+                if not rows and holder is None else None)
         if rows:
             entry.update(_from_rows(figure, rows, line, turn))
             if entry.pop("by_words", False):
@@ -736,6 +825,8 @@ def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[
             entry.update(holder.entry)
             if holder.kind == "note":
                 entry["sentence"] = cp._told_words(value, [json.loads(holder.record.text)])
+        elif page is not None:
+            entry.update(page.entry)
         sentence = _sentence(holder, figure) if quote else None
         if sentence:
             entry["sentence"] = sentence
@@ -813,7 +904,9 @@ def _worded(entry: dict[str, Any]) -> dict[str, Any]:
     if not traces_to and entry.get("source") in (pt.SOURCE_OWN, ASSUMPTION):
         traces_to = entry.get("formula") or (pt.OWN_LABEL if entry["source"] == pt.SOURCE_OWN else ASSUMPTION)
     held, stated, in_words = entry.pop("held", ""), entry.pop("stated", ""), entry.pop("in_words", False)
-    if held:
+    if entry.get("source") == pt.SOURCE_PAGE_IMAGE:
+        flag = pt.FLAG_PAGE_IMAGE
+    elif held:
         flag = pt.FLAG_OTHER_SIGN.format(traces_to, held)
     elif traces_to:
         flag = pt.FLAG_TRACES.format(traces_to)

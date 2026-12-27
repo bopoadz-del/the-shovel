@@ -21,6 +21,37 @@ RETRIEVAL_TOOLS = frozenset({"search_project_documents", "search_general_knowled
                              "fetch_document", "list_project_documents", "bill_section_map",
                              "bill_rows_read", "table_rows_read", "programme_file_read",
                              "drawing_measures_read", "drawing_sheet_read", "look_at_page"})
+
+
+def page_view_tools() -> frozenset:
+    """Tools whose reply names a page the model was shown as an image."""
+    from app.agents.base import page_view  # lazy: page_view imports the registry
+
+    return frozenset({page_view.LOOK})
+
+
+def pages_shown(msgs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every page a tool showed the model this turn, in order:
+    ``{document_id, filename, page, call_id}``. The picture is never in the
+    messages; the tool's reply that names the page is the record of it."""
+    by_call = {c.get("id"): (c.get("function") or {}).get("name")
+               for m in msgs if m.get("role") == "assistant"
+               for c in m.get("tool_calls") or []}
+    out: List[Dict[str, Any]] = []
+    for m in msgs:
+        if m.get("role") != "tool" or by_call.get(m.get("tool_call_id")) not in page_view_tools():
+            continue
+        try:
+            held = json.loads(m.get("content") or "")
+        except ValueError:
+            continue
+        res = held.get("result") if isinstance(held, dict) and held.get("ok") else None
+        if isinstance(res, dict) and res.get("filename") and isinstance(res.get("page"), int):
+            out.append({"document_id": res.get("document_id"), "filename": res["filename"],
+                        "page": res["page"], "call_id": m.get("tool_call_id")})
+    return out
+
+
 #: The look-up of encoded knowledge: the entries it matched are the model's
 #: reading matter, never rows of the answer nor a calculation.
 KNOWLEDGE_LOOKUP = "construction_advisor"
