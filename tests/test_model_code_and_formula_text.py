@@ -38,11 +38,15 @@ async def _run(code, session=None, **config):
 
 
 def _children():
-    """The ids of this process's child processes, ended or not."""
+    """The ids of this process's child processes, ended or not. A thread
+    that ends between the listing and the read has no children to give."""
     found = set()
     for task in os.listdir("/proc/self/task"):
-        with open(f"/proc/self/task/{task}/children", encoding="ascii") as f:
-            found |= set(f.read().split())
+        try:
+            with open(f"/proc/self/task/{task}/children", encoding="ascii") as f:
+                found |= set(f.read().split())
+        except (FileNotFoundError, ProcessLookupError):
+            continue
     return found
 
 
