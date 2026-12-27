@@ -8,6 +8,7 @@ packs switch off). Whatever is held and not offered is named, with its
 reason, in config/not_offered.yaml; ``out_of_reach`` is what is neither."""
 from __future__ import annotations
 
+import ast
 import inspect
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set
@@ -107,34 +108,62 @@ def _a_feature_switch(switch: Any) -> bool:
     return bool(switch) and any(features.get(n).switch == switch for n in features.names())
 
 
+def _switched_on(switch: Any) -> bool:
+    """A registered feature with this switch is on now."""
+    from app.core import features
+
+    return any(features.on(n) for n in features.names() if features.get(n).switch == switch)
+
+
 def _names_the_block(at: Any, block: str) -> bool:
-    """``at`` (path:line) is a line of the repository that names ``block``."""
-    path, _, line = str(at or "").rpartition(":")
-    if not path or not line.isdigit() or not (_ROOT / path).is_file():
+    """``at`` is a place in the repository whose code names ``block``:
+    ``path:name``, a function or a module's own value, wherever it stands in
+    the file; or ``path:line``."""
+    path, _, place = str(at or "").rpartition(":")
+    if not path or not place or not (_ROOT / path).is_file():
         return False
-    lines = (_ROOT / path).read_text(encoding="utf-8").splitlines()
-    return 0 < int(line) <= len(lines) and block in lines[int(line) - 1]
+    source = (_ROOT / path).read_text(encoding="utf-8")
+    lines = source.splitlines()
+    if place.isdigit():
+        return 0 < int(place) <= len(lines) and block in lines[int(place) - 1]
+    tree = ast.parse(source)
+    spans = [n for n in ast.walk(tree) if getattr(n, "name", None) == place
+             and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    spans += [n for n in tree.body if isinstance(n, ast.Assign)
+              and any(getattr(t, "id", None) == place for t in n.targets)]
+    return any(isinstance(c, ast.Constant) and c.value == block for n in spans for c in ast.walk(n))
 
 
 def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
     """config/not_offered.yaml, checked against what is held and offered now.
     Raises ``ReachError`` for a reason not in ``BECAUSE``, a name the model
     is offered, a drop that does not say when, a read_by whose target is not
-    offered, a same_as whose target is neither offered nor named read_by, a
-    block's read_by line that does not name it, a switched_off entry whose
-    switch no registered feature has, or a model_does_it entry that does not
-    say why.
-    A name the platform does not hold here is not checked (``unknown``)."""
+    offered, a same_as whose target is neither offered nor named read_by (an
+    offered ``tool`` or ``workflow`` may be its target too), a block's
+    read_by line that does not name it, a switched_off entry whose switch no
+    registered feature has, or a model_does_it entry that does not say why.
+    A name the platform does not hold here is not checked (``unknown``); an
+    entry whose tool or workflow the platform declares but this profile does
+    not load does not hold here, and is left out of what is returned. A
+    switched_off entry that names the ``tool`` its switch turns on is held to
+    read_by's rule while the switch is on."""
     named = _load()
     now = held()
     doors = offered()
+    absent = _declared_doors()
     problems: List[str] = []
+    away: List[tuple] = []
     for kind, entries in named.items():
         for name, entry in entries.items():
             if name not in now[kind]:
                 continue
             entry = entry or {}
+            door_name = entry.get("tool") or entry.get("workflow")
+            door = "tools" if entry.get("tool") else "workflows"
             why = entry.get("because")
+            if why != "switched_off" and door_name in absent[door]:
+                away.append((kind, name))
+                continue
             where = f"{kind}.{name}"
             if why not in BECAUSE:
                 problems.append(f"{where}: reason {why!r} is not one of {', '.join(BECAUSE)}")
@@ -147,21 +176,38 @@ def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
                 problems.append(f"{where}: switch {entry.get('switch')!r} is no registered feature's")
             if why == "model_does_it" and not entry.get("said"):
                 problems.append(f"{where}: says why the model does it")
-            if why == "read_by":
+            if why == "read_by" or (why == "switched_off" and door_name and _switched_on(entry.get("switch"))):
                 target = entry.get("tool") or entry.get("workflow")
                 door = "tools" if entry.get("tool") else "workflows"
                 if target not in doors[door]:
                     problems.append(f"{where}: read by {target!r}, which is not offered")
                 if kind == "blocks" and not _names_the_block(entry.get("at"), name):
                     problems.append(f"{where}: {entry.get('at')!r} is no line that names it")
-            if why == "same_as":
+            if why == "same_as" and (entry.get("tool") or entry.get("workflow")):
+                target = entry.get("tool") or entry.get("workflow")
+                if target not in doors["tools" if entry.get("tool") else "workflows"]:
+                    problems.append(f"{where}: the same as {target!r}, which is not offered")
+            elif why == "same_as":
                 other = entry.get("action") if kind == "actions" else entry.get("block")
                 read = (entries.get(other) or {}).get("because") == "read_by"
                 if not (now[kind].get(other) or read):
                     problems.append(f"{where}: the same as {other!r}, which is not offered or read by one")
     if problems:
         raise ReachError("; ".join(problems))
+    for kind, name in away:
+        named[kind].pop(name, None)
     return named
+
+
+def _declared_doors() -> Dict[str, Set[str]]:
+    """The tools and workflows the platform declares that this profile does
+    not load: a registered tool whose block is switched off, a workflow a
+    card declares that the catalogue does not list."""
+    from app.agents.core import tool_registry
+    from app.agents.driver import routes
+
+    return {"tools": set(tool_registry.unavailable()),
+            "workflows": set(routes.cards()) - set(routes.catalogue())}
 
 
 def unknown() -> Dict[str, List[str]]:

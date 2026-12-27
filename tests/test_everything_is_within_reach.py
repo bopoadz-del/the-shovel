@@ -17,7 +17,7 @@ from tests.conftest import requires_construction_kit
 
 #: Still to decide in steps 2 to 4 of the 27 Dec order (production profile).
 #: The mark is removed in the last step.
-STILL_TO_DECIDE = {"actions": 1, "blocks": 26}
+STILL_TO_DECIDE = {"actions": 1, "blocks": 1}
 
 
 @requires_construction_kit
@@ -81,9 +81,10 @@ HELD = {"actions": {"shown": True, "hidden": False, "twin": False},
 DOORS = {"tools": {"read_tool"}, "workflows": {"shown"}}
 
 
-def _world(monkeypatch, entries):
+def _world(monkeypatch, entries, absent=None):
     monkeypatch.setattr(reach, "held", lambda: HELD)
     monkeypatch.setattr(reach, "offered", lambda: DOORS)
+    monkeypatch.setattr(reach, "_declared_doors", lambda: absent or {"tools": set(), "workflows": set()})
     monkeypatch.setattr(reach, "_load", lambda: {"actions": {}, "blocks": {}, **entries})
 
 
@@ -110,11 +111,33 @@ def _world(monkeypatch, entries):
     ({"actions": {"hidden": {"because": "switched_off"}}}, "no registered feature's"),
     ({"actions": {"hidden": {"because": "model_does_it"}}}, "says why the model does it"),
     ({"blocks": {"engine": {"because": "model_does_it", "said": ""}}}, "says why the model does it"),
+    ({"blocks": {"engine": {"because": "same_as", "tool": "no_such_tool"}}}, "which is not offered"),
+    ({"actions": {"hidden": {"because": "same_as", "workflow": "read_tool"}}}, "which is not offered"),
 ])
 def test_the_file_is_refused_when_it_says_what_is_not_so(monkeypatch, entries, says):
     _world(monkeypatch, entries)
     with pytest.raises(reach.ReachError, match=says):
         reach.not_offered()
+
+
+@pytest.mark.parametrize("tool, at, on, says", [
+    ("no_such_tool", "nowhere", False, None),
+    ("no_such_tool", "nowhere", True, "which is not offered"),
+    ("read_tool", "nowhere", True, "no line that names it"),
+])
+def test_a_switched_off_entry_answers_for_its_tool_once_the_switch_is_on(monkeypatch, tool, at, on, says):
+    from app.core import features
+
+    feature = features.Feature("reach_test_feature", "REACH_TEST_FEATURE_ENABLED")
+    monkeypatch.setitem(features._FEATURES, feature.name, feature)
+    monkeypatch.setenv(feature.switch, "true" if on else "false")
+    _world(monkeypatch, {"blocks": {"engine": {"because": "switched_off", "switch": feature.switch,
+                                               "tool": tool, "at": at}}}, absent={"tools": {tool} - {"read_tool"}, "workflows": set()})
+    if says is None:
+        assert "engine" in reach.not_offered()["blocks"]
+    else:
+        with pytest.raises(reach.ReachError, match=says):
+            reach.not_offered()
 
 
 @pytest.mark.parametrize("module, switch", [
@@ -272,3 +295,52 @@ def test_offered_is_the_tools_and_workflows_less_what_is_switched_off(monkeypatc
     monkeypatch.setattr(routes, "catalogue", lambda: ["w1", "w2", "both"])
     monkeypatch.setattr(tool_registry, "driver_tools", lambda: ["t1", "t2", "both"])
     assert reach.offered() == {"tools": tools, "workflows": workflows}
+
+
+@pytest.mark.parametrize("entries, out", [
+    ({"blocks": {"engine": {"because": "same_as", "tool": "read_tool"}}},
+     {"actions": ["hidden", "twin"], "blocks": ["spare"]}),
+    ({"actions": {"hidden": {"because": "same_as", "workflow": "shown"},
+                  "twin": {"because": "same_as", "tool": "read_tool"}}},
+     {"actions": [], "blocks": ["engine", "spare"]}),
+])
+def test_the_same_work_as_an_offered_tool_or_workflow_is_named(monkeypatch, entries, out):
+    _world(monkeypatch, entries)
+    assert reach.out_of_reach() == out
+
+
+@pytest.mark.parametrize("entries, absent", [
+    ({"blocks": {"engine": {"because": "read_by", "tool": "kit_tool", "at": "nowhere"}}},
+     {"tools": {"kit_tool"}, "workflows": set()}),
+    ({"blocks": {"engine": {"because": "same_as", "workflow": "kit_flow"}}},
+     {"tools": set(), "workflows": {"kit_flow"}}),
+])
+def test_an_entry_whose_door_this_profile_does_not_load_does_not_hold_here(monkeypatch, entries, absent):
+    _world(monkeypatch, entries, absent)
+    assert reach.not_offered()["blocks"] == {}
+    assert "engine" in reach.out_of_reach()["blocks"]
+
+
+@pytest.mark.parametrize("off, cards, listed, absent", [
+    (["kit_tool"], {"flow_a": {}, "flow_b": {}}, ["flow_a"], {"tools": {"kit_tool"}, "workflows": {"flow_b"}}),
+    ([], {"flow_a": {}}, ["flow_a"], {"tools": set(), "workflows": set()}),
+])
+def test_the_declared_doors_not_loaded_are_the_registrys_and_the_cards_own(monkeypatch, off, cards, listed, absent):
+    monkeypatch.setattr(tool_registry, "unavailable", lambda: off)
+    monkeypatch.setattr(routes, "cards", lambda: cards)
+    monkeypatch.setattr(routes, "catalogue", lambda: listed)
+    assert reach._declared_doors() == absent
+
+
+@pytest.mark.parametrize("place, block, names", [
+    ("reads_it", "engine", True), ("reads_it", "other", False), ("BLOCK", "engine", True),
+    ("says_it_only", "engine", False), ("missing", "engine", False), ("", "engine", False),
+])
+@pytest.mark.parametrize("lines_added_above", [0, 7])
+def test_a_place_named_by_its_function_holds_when_the_file_moves(
+        monkeypatch, tmp_path, place, block, names, lines_added_above):
+    (tmp_path / "part.py").write_text("\n" * lines_added_above + (
+        'BLOCK = "engine"\n\n\ndef reads_it(self):\n    return self.get("engine")\n\n\n'
+        'def says_it_only():\n    # engine\n    return None\n'), encoding="utf-8")
+    monkeypatch.setattr(reach, "_ROOT", tmp_path)
+    assert reach._names_the_block(f"part.py:{place}", block) is names

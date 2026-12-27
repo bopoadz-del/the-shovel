@@ -758,6 +758,23 @@
       "stage": 100,
       "approved": true,
       "purpose": "Produces a report on one project document as read by the document reader, with its type, disciplines, page count, the number of measurements and tables found, any cost summary the reading gave, and recommendations, run through run_workflow. For when the user asks for a report on what one drawing, specification or other project file holds. Needs the document, given by its id. Inputs (run_workflow params): Document file: the document's id, from list_project_documents (file_path), Include the full reading (include_raw)."
+    },
+    {
+      "id": "tool:web_search",
+      "fingerprint": "sha256:d385f63e9db1fcc6",
+      "stage": 100,
+      "approved": true,
+      "purpose": "Searches the web (DuckDuckGo, or Serper where it is set up) and returns the top results (10 unless asked, at most 20), each with its title, URL and snippet. The project's documents are searched first; this is for what they do not hold. A web page is not one of the project's documents nor a checked source: a figure taken from a row is cited with that row's URL.",
+      "not_to_be_confused_with": [
+        {
+          "id": "tool:search_project_documents",
+          "difference": "That one searches this project's own documents and comes first; an answer about the project cites those, not the web."
+        },
+        {
+          "id": "tool:search_general_knowledge",
+          "difference": "That one searches the platform's general-knowledge library; this one searches the open web."
+        }
+      ]
     }
   ]
 }

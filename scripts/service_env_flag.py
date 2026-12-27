@@ -71,6 +71,7 @@ _BOM = "﻿"
 ALLOWLIST: dict[str, str] = {
     "EARLIER_CHATS_ENABLED": "bool",
     "SOURCE_READS_ENABLED": "bool",
+    "WEB_SEARCH_ENABLED": "bool",
     "HYDRATION_ENABLED": "bool",
     "HYDRATION_HOUR_UTC": "hour",
     "HYDRATION_LLM_SUMMARY": "bool",
