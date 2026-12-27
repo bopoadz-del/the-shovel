@@ -108,3 +108,55 @@ def test_a_tool_whose_block_this_profile_does_not_load_is_still_a_line_id(monkey
     declared = kernel_packs.declared_ids({"tool:loaded": {}})
     assert (named in declared) is held
     assert {"tool:loaded", "workflow:some_flow"} <= declared
+
+
+@pytest.mark.parametrize("value, loaded, offered", [
+    ("true", True, True), ("true", False, False), ("false", True, False), (None, True, False),
+])
+def test_the_tool_needs_its_switch_and_its_block(monkeypatch, value, loaded, offered):
+    import app.blocks
+    from app.agents.base import web_search
+
+    _switch(monkeypatch, value)
+    monkeypatch.setattr(app.blocks, "BLOCK_REGISTRY", {"search": object} if loaded else {})
+    assert web_search._offered() is offered
+
+
+@pytest.mark.parametrize("installed, allowed", [(False, True), (True, False)])
+def test_a_search_that_may_not_run_is_refused_and_asks_nothing(monkeypatch, installed, allowed):
+    import app.blocks
+    from app.agents.base import web_search
+    from app.core import privileges
+
+    asked = []
+
+    class _Search:
+        async def process(self, given, params):
+            asked.append(given)
+            return {"status": "success", "results": []}
+
+    monkeypatch.setattr(app.blocks, "BLOCK_REGISTRY", {"search": _Search} if installed else {})
+    monkeypatch.setattr(privileges, "caller_may_use_block", lambda name: allowed)
+    out = asyncio.run(web_search.handle_web_search(
+        tool_registry.ToolCall(agent=None, name="web_search", args={"query": "x"}, project_id=None)))
+    assert out == {"name": "web_search", "ok": False, "result": {
+        "status": "error", "error": "web search is not installed here"}}
+    assert asked == []
+
+
+@pytest.mark.parametrize("given, asked", [("50", 20), ("many", 10), (0, 10), (-4, 1)])
+def test_the_number_of_results_stays_within_its_range(monkeypatch, given, asked):
+    import app.blocks
+    from app.agents.base import web_search
+
+    seen = []
+
+    class _Search:
+        async def process(self, _given, params):
+            seen.append(params["num_results"])
+            return {"status": "success", "results": []}
+
+    monkeypatch.setattr(app.blocks, "BLOCK_REGISTRY", {"search": _Search})
+    out = asyncio.run(web_search.handle_web_search(
+        tool_registry.ToolCall(agent=None, name="web_search", args={"query": "x", "num_results": given}, project_id=None)))
+    assert out["ok"] is True and seen == [asked]
