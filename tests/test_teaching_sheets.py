@@ -55,9 +55,15 @@ def _later_lines(layout, on_sheet=True):
 def _carried(kid, line):
     """Whether a turn's message carries this pack line's words, or only lists
     it in the table of contents to be opened (``kernel_packs.in_the_message``)."""
-    pack = kernel_packs.load()[kid]
-    part = next(p for p in kernel_packs.LINE_PARTS if any(x is line or x["id"] == line["id"] for x in pack.get(p) or []))
-    return kernel_packs.in_the_message(kid, part, line)
+    if not _PART_OF:   # which part a line sits in does not change with the stage: read once
+        for k, pack in kernel_packs.load().items():
+            for p in kernel_packs.LINE_PARTS:
+                for x in pack.get(p) or []:
+                    _PART_OF[(k, x["id"])] = p
+    return kernel_packs.in_the_message(kid, _PART_OF[(kid, line["id"])], line)
+
+
+_PART_OF: dict = {}
 
 
 # -- the layout -------------------------------------------------------------------
@@ -205,6 +211,7 @@ def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(
     plain = context.system_message(None, None, None)["content"]
     every_turn = kernel_packs.teaching_block()
     table = _table_ids(catalogue.master_table())
+    worn_as: dict = {}   # one message per point of view, built once
     for kid, line in later:
         text = kernel_packs.line_text(line)
         # (The same item may also reach every turn as a catalogue file's
@@ -212,7 +219,9 @@ def test_a_sheet_line_waits_on_its_sheet_and_comes_whole_with_its_point_of_view(
         assert text not in every_turn, line["id"]
         sheet = sheets.sheet_of(kid, stage50)
         for discipline in (k.split(":", 1)[1] for k in sheet["kernels"]):
-            worn = context.system_message(None, None, discipline)["content"]
+            if discipline not in worn_as:
+                worn_as[discipline] = context.system_message(None, None, discipline)["content"]
+            worn = worn_as[discipline]
             # a line the message carries comes whole with its point of view; one that
             # opens on lookup is in no message and is listed in the table by its id
             assert (text in worn) is _carried(kid, line), (line["id"], discipline)
