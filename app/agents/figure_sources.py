@@ -805,7 +805,6 @@ class _Read(NamedTuple):
     pairs: dict[int, int]                   # ``_bracket_pairs``
     tokens: list[tuple[int, int, set[int]]]  # ``_page_tokens``
     shut: bytes                             # 1 where a bracket or a page locator holds a sentence open
-    bracketed: bytes                        # 1 inside a bracket
 
 
 @functools.lru_cache(maxsize=8)
@@ -817,11 +816,10 @@ def _read(text: str) -> _Read:
     shut = bytearray(len(text))
     for opens, closes in pairs.items():
         shut[opens:closes + 1] = b"\x01" * (closes + 1 - opens)
-    bracketed = bytes(shut)
     for at, to, _pages in tokens:
         shut[at:to] = b"\x01" * (to - at)
     low = "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
-    return _Read(low, pairs, tokens, bytes(shut), bracketed)
+    return _Read(low, pairs, tokens, bytes(shut))
 
 
 def _figure_sentence(text: str, start: int, end: int) -> tuple[int, int, int]:
@@ -884,31 +882,37 @@ def _cited_page(whole: str, start: int, end: int, pages: list[Holder]) -> Holder
 
     A citation is a page locator with the shown page's document named right
     beside it, inside the figure's sentence or the bracket that closes it
-    (``_cites``). Within the figure's clause (``_clause``) a bracket written
-    after a figure, before the next figure, is that figure's citation: its
-    locators are the figure's own, and only they, whatever it cites. With no
-    bracket of its own, the last figure's own are those written after it; a
-    locator unbracketed between two figures could be either's and is
-    neither's. A figure with no bracket and no locator of its own takes those
-    written before every figure of the clause, when no locator stands
-    between, and those of the bracket that closes the sentence."""
+    (``_cites``). A figure is read within its clause (``_clause``), and a
+    figure written inside a bracket within that bracket only. The first
+    bracket written after a figure, before the next figure, is that figure's
+    citation: its locators are the figure's own, and only they, whatever it
+    cites. With no bracket of its own, the last figure's own are those written
+    after it; a locator unbracketed between two figures could be either's and
+    is neither's. A figure with no bracket and no locator of its own takes
+    those written before every figure of where it is read, when no locator
+    stands between, and, outside a bracket, those of the bracket that closes
+    the sentence."""
     read = _read(whole)
     left, stop, right = _figure_sentence(whole, start, end)
     first, last = _clause(whole, left, stop, start)
+    held_in = max(((o, c) for o, c in read.pairs.items() if o < start < c), default=None)
+    if held_in is not None:
+        first, last = max(first, held_in[0] + 1), min(last, held_in[1])
     figures = sorted({first + m.start() for m, _value in cp._figure_mentions(whole[first:last])} | {start})
     later = [f for f in figures if f > start]
     in_clause = [t for t in read.tokens if first <= t[0] < last]
     upto = later[0] if later else last
     after = [t for t in in_clause if start < t[0] < upto]
-    bracket = any(start < opens < upto for opens in read.pairs)
-    if bracket:
-        own = [t for t in after if read.bracketed[t[0]]]
+    bracket = min((o for o in read.pairs if start < o < upto), default=None)
+    if bracket is not None:
+        own = [t for t in after if bracket < t[0] < read.pairs[bracket]]
     else:
         own = [] if later else after
-    if not own and not bracket:
+    if not own and bracket is None:
         if not [t for t in in_clause if figures[0] < t[0] < start]:
             own += [t for t in in_clause if t[0] < figures[0]]
-        own += [t for t in read.tokens if stop <= t[0] < right]
+        if held_in is None:
+            own += [t for t in read.tokens if stop <= t[0] < right]
     for token in own:
         for holder in pages:
             if _cites(read, token, holder, (left, right)):

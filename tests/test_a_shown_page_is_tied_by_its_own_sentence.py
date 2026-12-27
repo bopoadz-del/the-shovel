@@ -190,6 +190,15 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     ("The slab is 450 mm (plan_level_2.pdf p. 2, 3m clear height).", "450 mm", None),
     ("The slab is 450 mm (plan_level_2.pdf p. 2, 3.5 m high).", "450 mm", None),
     ("The planks are 38 mm (deck-sched.pdf pp. 1, 2).", "38 mm", "c4"),
+    # only the first bracket after a figure is its citation
+    ("The slab is 450 mm (spec.pdf p. 2), and the grid (plan_level_2.pdf p. 3).", "450 mm", None),
+    ("The beam is 450 mm deep (spec.pdf) and the slab is as drawn (plan_level_2.pdf, p. 3).", "450 mm", None),
+    ("The slab is 450 mm (spec.pdf) and plan_level_2.pdf (p. 3) shows the grid.", "450 mm", None),
+    # a figure written inside a bracket is read within that bracket only
+    ("Note (the slab is 450 mm (spec.pdf), and plan_level_2.pdf p. 3 shows the grid).", "450 mm", None),
+    ("The beam depth (450 mm, spec.pdf) is checked against plan_level_2.pdf p. 3.", "450 mm", None),
+    ("The beam (450 mm, plan_level_2.pdf p. 3) is as drawn.", "450 mm", "c1"),
+    ("(The planks are 38 mm thick [deck-sched.pdf, p. 2].)", "38 mm", "c4"),
 ])
 def test_a_page_is_cited_where_its_documents_name_stands_beside_its_number(text, figure, call_id):
     at = text.index(figure)
@@ -296,5 +305,4 @@ def test_a_text_is_read_once_for_every_figure_of_it(text, tokens, shut):
     read = fs._read(text)
     assert read.tokens == tokens and read.low == text.lower()
     assert [i for i, b in enumerate(read.shut) if b] == list(range(*shut))
-    assert [i for i, b in enumerate(read.bracketed) if b] == [i for i in range(*shut) if "(" in text[:i + 1]]
     assert fs._read(text) is read and fs._read.cache_info().hits == 1
