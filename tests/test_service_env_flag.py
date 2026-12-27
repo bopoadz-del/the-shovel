@@ -30,6 +30,8 @@ _ARN = "arn:aws:secretsmanager:us-west-2:111122223333:secret:svc/app-AbCdEf"
     ("EARLIER_CHATS_ENABLED", " false", "false"),
     ("SOURCE_READS_ENABLED", "true", "true"),
     ("SOURCE_READS_ENABLED", "False ", "false"),
+    ("WEB_SEARCH_ENABLED", "True ", "true"),
+    ("WEB_SEARCH_ENABLED", "false", "false"),
     ("HYDRATION_HOUR_UTC", "0", "0"),
     ("HYDRATION_HOUR_UTC", "23", "23"),
     ("PDF_OCR_PAGE_CAP", "080", "80"),
@@ -49,6 +51,8 @@ def test_allowed_values_are_normalised(key, value, want):
     ("EARLIER_CHATS_ENABLED", "1"),
     ("SOURCE_READS_ENABLED", "on"),
     ("SOURCE_READS_ENABLED", "yes"),
+    ("WEB_SEARCH_ENABLED", "on"),
+    ("WEB_SEARCH_ENABLED", "1"),
     ("HYDRATION_HOUR_UTC", "24"),          # hour out of range
     ("HYDRATION_HOUR_UTC", "-1"),
     ("PDF_OCR_PAGE_CAP", "0"),             # posint must be >= 1

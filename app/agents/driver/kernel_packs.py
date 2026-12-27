@@ -349,16 +349,19 @@ def owned_ids(kernel_id: str, entries: Dict[str, Dict[str, Any]]) -> Optional[Di
 
 def declared_ids(entries: Dict[str, Dict[str, Any]]) -> set:
     """Every id a line may name: every catalogue entry this profile loads,
-    and every workflow the workflow catalogue declares
-    (``routes.cards()``, config/workflow_cards.yaml). A workflow runs on a
-    domain kit; a profile that does not load the kit does not list it among
-    its entries, yet it is still a workflow of the platform (the card test
-    holds every card to a workflow that exists). Its line is valid in every
+    every workflow the workflow catalogue declares (``routes.cards()``,
+    config/workflow_cards.yaml), and every tool the registry holds whose
+    block this profile does not load (``tool_registry.unavailable``). A
+    workflow, or a tool on a kit's block, runs on a domain kit; a profile
+    that does not load the kit does not list it among its entries, yet it is
+    still a workflow or tool of the platform. Its line is valid in every
     profile; where the kit is not loaded its facts are not there, so the
     line is stale there and does not reach."""
+    from app.agents.core import tool_registry
     from app.agents.driver import catalogue, routes
 
     declared = {catalogue._entry("workflow", name)["id"] for name in routes.cards()}
+    declared |= {catalogue._entry("tool", name)["id"] for name in tool_registry.unavailable()}
     return set(entries) | declared
 
 

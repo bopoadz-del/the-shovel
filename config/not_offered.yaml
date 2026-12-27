@@ -14,6 +14,8 @@
 #   switched_off    off until its feature's switch (``switch``) is set; the
 #                   switch is a registered feature's (app/core/features.py)
 #   model_does_it   the model does this work itself; ``said`` says why
+#                   (``block``), or as one named here read_by; or the same work
+#                   as an offered ``tool`` or ``workflow``
 #
 # A name offered to the model is never named here.
 
@@ -77,4 +79,53 @@ blocks:
 
   drawing_qto:          {because: read_by, tool: drawing_measures_read, at: "app/agents/base/project_files.py:274"}
   primavera_parser:     {because: read_by, tool: programme_file_read, at: "app/agents/base/project_files.py:200"}
+  # Step 3, 27 Dec: each was run once, with inputs from its own process().
+  # Reached by an offered workflow, at the line where its path runs it.
+  spec_analyzer:        {because: read_by, workflow: spec_analyze, at: "app/containers/construction/__init__.py:1903"}
+  historical_benchmark: {because: read_by, workflow: benchmark_lookup, at: "app/containers/construction/__init__.py:539"}
+  boq_processor:        {because: read_by, workflow: benchmark_lookup, at: "app/containers/construction/boq.py:2798"}
+  document_engine:      {because: read_by, workflow: generate_construction_report, at: "app/containers/construction/__init__.py:169"}
+  # The critical path pass is the cpm_network calculator's (run_cpm runs it),
+  # which construction_calc runs on the activities the user gives, with total
+  # and free float.
+  cpm_engine:           {because: same_as, tool: construction_calc}
+  # A shim over document_engine, by its own docstring.
+  scope_extractor:      {because: same_as, block: document_engine}
+  # A tool only while its switch is on: it sends the query outside.
+  search:               {because: switched_off, switch: WEB_SEARCH_ENABLED, tool: web_search, at: "app/agents/base/web_search.py:15"}
+  translate:            {because: model_does_it, said: "the model translates; the block sends the text to an outside service"}
+  validation_pipeline:  {because: model_does_it, said: "a stage it cannot check answers pass; the model judges a figure against its sources"}
+  # The same work as an offered workflow, on the same code: schedule_generator
+  # runs the container's generate_wbs; fasttrack_analyzer and manpower_planner
+  # run pm_computations' compress_schedule and resource_histogram after
+  # run_cpm, as those workflows' plan steps do.
+  schedule_generator:   {because: same_as, workflow: generate_wbs}
+  fasttrack_analyzer:   {because: same_as, workflow: compress_schedule}
+  manpower_planner:     {because: same_as, workflow: resource_histogram}
+  # The same work as an offered tool, not the same code: run_code runs Python
+  # (this block runs JavaScript too); a project PDF's text is read at upload
+  # and given by fetch_document; the model reads a page or a photo itself
+  # through look_at_page.
+  code:                 {because: same_as, tool: run_code}
+  pdf:                  {because: same_as, tool: fetch_document}
+  pdf_v2:               {because: same_as, tool: fetch_document}
+  ocr:                  {because: same_as, tool: look_at_page}
+  ocr_v2:               {because: same_as, tool: look_at_page}
+  # Wiring, not a capability of its own: a second model call (llm_enhancer);
+  # the recommend action's rules (recommendation_template, at
+  # app/containers/construction/__init__.py:2057); the auto_pipeline panels'
+  # dashboard (project_dashboard, app/core/cm_domain_status.py), which gives an
+  # empty view with no domain status; the schedule page's export file
+  # (schedule_excel_writer, app/routers/schedule.py:144; a tool's file does not
+  # reach the chat page); the photo route's scan of a photo attached in chat,
+  # written into the message (image, app/routers/chat_photos.py:238); the page's
+  # speech in and out (voice).
+  llm_enhancer:            {because: plumbing}
+  recommendation_template: {because: plumbing}
+  project_dashboard:       {because: plumbing}
+  schedule_excel_writer:   {because: plumbing}
+  image:                   {because: plumbing}
+  voice:                   {because: plumbing}
+  sandbox:                 {because: infrastructure}
+  project_reasoner:        {because: owner_dropped, said: "26 Dec order: one route now; the old engine (UNDERSTAND, PLAN, EXECUTE, DELIVER) is dead"}
   construction_advisor: {because: read_by, tool: construction_advisor, at: "app/agents/base/construction_advisor.py:17"}
