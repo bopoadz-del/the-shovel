@@ -15,17 +15,22 @@ were what each lane skipped. This is the one list.
 
 What it runs, in this order, each reported on one line:
 
-1. the two-input test lint;
-2. the scans a pull request is blocked on (hardwiring, silent exceptions,
+1. this machine has the packages ``requirements.txt`` pins: CI installs
+   exactly those, and a test run on other versions fails tests CI passes
+   and can pass tests CI fails
+   (27 Dec: 18 tests failed here on a newer fastapi and mcp, on a branch
+   GitHub had fully green);
+2. the two-input test lint;
+3. the scans a pull request is blocked on (hardwiring, silent exceptions,
    hollow functions, repo hygiene);
-3. the pack check and the catalogue check;
-4. in both profiles, the tests that name what changed: every changed test
+4. the pack check and the catalogue check;
+5. in both profiles, the tests that name what changed: every changed test
    file, every test that names a changed module or a changed function (so a
    test double of a function whose signature changed is run), and the tests
    that a change under a watched path has always tripped (``ALWAYS_WITH``);
-5. the mutation gate on the changed functions, under a time limit: a gate
+6. the mutation gate on the changed functions, under a time limit: a gate
    that did not finish is NOT FINISHED, never a pass;
-6. the working tree is as it was before step 5: a gate that was stopped
+7. the working tree is as it was before step 6: a gate that was stopped
    leaves the files it was rewriting on disk, and a commit after it would
    carry them.
 
@@ -63,6 +68,13 @@ ALWAYS_WITH: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
       "tests/test_nothing_is_offered_untaught.py")),
 )
 
+#: The file CI installs from, and how many of its differences a step prints.
+PINS_FILE = "requirements.txt"
+PINS_SHOWN = 10
+#: ``name==version``, with or without extras, a marker, a line continuation.
+_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)\s*(?:;\s*([^\\]+?))?\s*\\?$")
+_COMPILED_FOR = re.compile(r"pip-compile with Python (\d+\.\d+)")
+
 _DEF = re.compile(r"^\+\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(")
 _HUNK_DEF = re.compile(r"^@@.*@@\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(")
 #: Names too common to select a test by.
@@ -76,6 +88,84 @@ class Step:
     env: dict[str, str] = field(default_factory=dict)
     #: Seconds before the step is stopped and reported NOT FINISHED; 0 = no limit.
     limit: int = 0
+
+
+def _marker_applies(marker: str) -> bool:
+    from packaging.markers import Marker
+
+    return bool(Marker(marker).evaluate())
+
+
+def _canonical(name: str) -> str:
+    """A package name as an index compares it: ``Pdfminer.Six`` is ``pdfminer-six``."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def versions_by_name(found: Iterable[tuple[str | None, str]]) -> dict[str, str]:
+    """Name and version of each installed package, in the order python finds
+    them. A package installed in two places is the first: the one an import
+    gets."""
+    versions: dict[str, str] = {}
+    for name, version in found:
+        if name:
+            versions.setdefault(_canonical(name), version)
+    return versions
+
+
+def _installed_here() -> Callable[[str], str | None]:
+    """What this python has installed, asked by package name: its version, or
+    None for a package it does not have."""
+    from importlib import metadata
+
+    versions = versions_by_name((d.metadata["Name"], d.version) for d in metadata.distributions())
+    return lambda name: versions.get(_canonical(name))
+
+
+def pinned_packages(text: str, applies: Callable[[str], bool] = _marker_applies) -> dict[str, str]:
+    """Every package a requirements file pins for this machine, with its
+    version: each ``name==version`` line, but not one whose marker (``;
+    platform_system != "Windows"``) does not apply here."""
+    out: dict[str, str] = {}
+    for raw in text.splitlines():
+        m = _PIN.match(raw.strip())
+        if m and (not m.group(3) or applies(m.group(3))):
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def compiled_for(text: str) -> str | None:
+    """The python a pip-compile header says the pins were compiled for."""
+    m = _COMPILED_FOR.search(text)
+    return m.group(1) if m else None
+
+
+def off_the_pins(pins: dict[str, str], installed: Callable[[str], str | None]) -> list[str]:
+    """One line for each pinned package this machine does not have at its
+    pinned version, by name."""
+    lines = []
+    for name in sorted(pins):
+        have = installed(name)
+        if have != pins[name]:
+            lines.append(f"{name} {have or 'not installed'}, pinned {pins[name]}")
+    return lines
+
+
+def check_pins(text: str, *, python: str, installed: Callable[[str], str | None] | None = None,
+               applies: Callable[[str], bool] = _marker_applies, out: Callable[[str], None] = print) -> int:
+    """Say how this machine's packages differ from what CI installs, and
+    return 1 when they do: the packages (the first ``PINS_SHOWN``), how many
+    in all, and the one command that sets it right, on the python the pins
+    were compiled for. Another python with every package at its pin is not a
+    difference: no failure has been traced to it."""
+    lines = off_the_pins(pinned_packages(text, applies), installed or _installed_here())
+    if not lines:
+        return 0
+    wanted = compiled_for(text) or python
+    for line in lines[:PINS_SHOWN]:
+        out(line)
+    out(f"{len(lines)} package(s) differ from {PINS_FILE} (this python is {python}): a result on this "
+        f"machine is not CI's. Use a python {wanted} environment and run: python -m pip install -r {PINS_FILE}")
+    return 1
 
 
 def changed_names(diff: str) -> set[str]:
@@ -139,6 +229,7 @@ def plan(base: str, changed: Sequence[str], tests: Sequence[str], *,
     """Every step for this change, in the order they run."""
     gate = [python, "scripts/mutation_gate.py", "--base", base, "--src", "app", "--tests", "tests"]
     steps = [
+        Step("this machine has the pinned packages", [python, "scripts/before_push.py", "--pins"]),
         Step("two-input test lint", [*gate, "--lint-only"]),
         Step("no new hardwiring", [python, "scripts/scan_hardwiring.py"]),
         Step("no silent exception", [python, "scripts/scan_exception_pass.py"]),
@@ -220,7 +311,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--minutes", type=int, default=25, help="time limit of the mutation gate")
     ap.add_argument("--no-mutants", action="store_true", help="leave the mutation gate out")
+    ap.add_argument("--pins", action="store_true", help=f"only compare this machine with {PINS_FILE}")
     args = ap.parse_args(argv)
+    if args.pins:
+        return check_pins((ROOT / PINS_FILE).read_text(encoding="utf-8"),
+                          python=f"{sys.version_info.major}.{sys.version_info.minor}")
     changed = [p for p in _git("diff", "--name-only", f"{args.base}...HEAD").splitlines() if p]
     changed += [line[3:] for line in _git("status", "--porcelain").splitlines() if line[3:] not in changed]
     names = changed_names(_git("diff", f"{args.base}...HEAD") + _git("diff"))

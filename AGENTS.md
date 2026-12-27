@@ -101,7 +101,8 @@ detail see `README.md`, `.env.example`, and `.claude/skills/run-the-fork/SKILL.m
 ### Before a push (one command)
 
 Run `python scripts/before_push.py` before the first push of a branch and
-before every later one. It runs, in order: the two-input test lint, the scans
+before every later one. It runs, in order: a check that this machine has the
+packages `requirements.txt` pins, the two-input test lint, the scans
 a pull request is blocked on, the pack and catalogue checks, the tests that
 name what changed in BOTH profiles (a changed test file, a test that names a
 changed module or function, and the tests a catalogue, pack or driver change
@@ -109,6 +110,12 @@ has always tripped), then the mutation gate on the changed functions under a
 time limit. It ends `READY TO PUSH` or `NOT READY`. Of the 21 check runs that
 failed on the last 32 pull requests (27 Dec), 17 failed on a check this runs.
 
+- CI installs `requirements.txt` on python 3.11 and nothing else. A machine
+  on other versions fails tests CI passes (27 Dec: 18 tests failed on a newer
+  fastapi and mcp, on a branch GitHub had fully green) and can pass tests CI
+  fails. When the first step fails, do not chase the failing tests: build the
+  environment it names (`python -m pip install -r requirements.txt` in a
+  python 3.11 venv) and run the command again with that python.
 - A step that was stopped is `NOT FINISHED`, never a pass. Do not push on it.
 - A mutation gate that is stopped leaves the file it was rewriting on disk.
   The command says which; `git checkout -- <path>` before any commit. Never
