@@ -105,6 +105,15 @@ def test_only_a_calculator_is_given_its_defaults(entry):
     assert catalogue.with_defaults(entry) == entry
 
 
+@pytest.mark.parametrize("name", _with_an_optional_choice(3))
+@pytest.mark.parametrize("kind", ["workflow", "tool"])
+def test_an_entry_of_another_kind_named_like_a_calculator_is_left_as_it_is(kind, name):
+    registered = next(e for e in catalogue.entries() if e["id"] == f"{catalogue.FORMULA}:{name}")
+    other = dict(registered, id=f"{kind}:{name}", kind=kind)
+    assert catalogue.with_defaults(other) == other
+    assert catalogue.with_defaults(registered) != registered
+
+
 # --- the correction: in the calculator's own reply -------------------------------
 
 @pytest.mark.parametrize("name", _some(12, required=True))
