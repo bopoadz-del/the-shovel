@@ -163,6 +163,7 @@ def unheld(answer: str, messages: Iterable[Dict[str, Any]],
     cited = locators(answer)
     if not numbers and not cited:
         return []
+    messages = list(messages or [])
     records = _records(messages, rag_sys_msg)
     held = _values_of(records)
     out = [n for n in numbers if not (_values(n) & held)]

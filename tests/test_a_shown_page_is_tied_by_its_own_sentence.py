@@ -69,7 +69,7 @@ def test_a_shown_page_is_a_holder_that_holds_no_number(msgs, want):
 
 @pytest.mark.parametrize("text, i, ends", [
     ("It is 6 m. Then", 9, True), ("It is 6 m!\nThen", 9, True), ("It is 6 m?", 9, True),
-    ("see p. 3 here", 5, False), ("as e.g. a rule", 6, False), ("plan.pdf, page", 4, False),
+    ("see No. 3 here", 6, True), ("as e.g. a rule", 6, False), ("plan.pdf, page", 4, False),
     ("It is 6 m, then", 9, False),
 ])
 def test_a_sentence_ends_where_no_word_goes_on(text, i, ends):
@@ -83,8 +83,15 @@ def test_a_sentence_ends_where_no_word_goes_on(text, i, ends):
      "The joists are at 450 mm centres. [source: plan.pdf, p. 3]"),
     ("See plan.pdf p. 3: 450 mm centres. The rest.", "See plan.pdf p. 3: 450 mm centres."),
     ("From plan.pdf, page 3:\nThe joists are 450 mm apart.", "The joists are 450 mm apart."),
-    ("Spans are 4 m. (plan.pdf, p. 3) shows 450 mm. The rest.", "(plan.pdf, p. 3) shows 450 mm."),
+    ("Spans are 4 m; (plan.pdf, p. 3) shows 450 mm. The rest.", "Spans are 4 m; (plan.pdf, p. 3) shows 450 mm."),
     ("| 450 mm | (plan.pdf, page 3) |\n| 600 mm | other |", "| 450 mm | (plan.pdf, page 3) |"),
+    # a list marker's ")" is no bracket: the full stop before it still ends a sentence
+    ("Two points: 1) the slab follows plan.pdf, page 3. 2) the joists are at 450 mm centres.",
+     "2) the joists are at 450 mm centres."),
+    # a bracket never closed is no bracket either
+    ("Spacing is 450 mm (see plan.pdf. Beam on page 3.", "Spacing is 450 mm (see plan.pdf."),
+    # the bracket that closes one sentence is no part of the next
+    ("Joists are 6 m. (plan.pdf, page 3) Planks are 450 mm thick. The rest.", "Planks are 450 mm thick."),
 ])
 def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     at = text.index("450 mm")
@@ -99,6 +106,11 @@ def test_a_figures_sentence_runs_to_the_bracket_that_closes_it(text, want):
     ("The joists are 450 mm apart (deck-sched.pdf, page 3).", None),     # another document's number
     ("The joists are 450 mm apart (page 3).", None),                     # no document
     ("The joists are 450 mm apart (plan_level_2.pdf).", None),           # no page
+    # the page written beside the document's name is its own, not another number in the sentence
+    ("The joists are 450 mm apart (plan_level_2.pdf, page 4), as the notes on page 3 confirm.", None),
+    ("The joists are 450 mm apart (plan_level_2.pdf, page 2; deck-sched.pdf, page 3).", None),
+    ("The joists are 450 mm apart, as page 3 of plan_level_2.pdf shows.", "c1"),
+    ("The joists are 450 mm apart (deck-sched.pdf, page 7; plan_level_2.pdf, page 3).", "c1"),
 ])
 def test_a_page_is_cited_when_its_sentence_names_its_document_and_its_number(sentence, call_id):
     found = fs._cited_page(sentence, fs.shown_pages(TURN))
@@ -124,3 +136,41 @@ def test_the_turn_hands_its_shown_pages_to_the_figure_marks(answer, source, flag
     (entry,) = fs.mark(answer, turn, fs.used_by(answer, turn))
     assert (entry["source"], entry["flag"]) == (source, flag)
     assert entry["traces_to"] == ({"plan": "c1", "deck": "c4"}[answer.split("(")[1][:4]] if source else None)
+
+
+@pytest.mark.parametrize("text, pairs", [
+    ("(a) [b]", {0: 2, 4: 6}), ("1) a (b [c])", {5: 11, 8: 10}),
+    ("(a\nb)", {}), ("(a] b)", {0: 5}), ("no brackets", {}),
+])
+def test_only_a_bracket_closed_on_its_own_line_is_a_bracket(text, pairs):
+    assert fs._bracket_pairs(text) == pairs
+
+
+@pytest.mark.parametrize("text, at, closes", [
+    ("End. (p. 3) more", 4, 10), ("End.\t[x] more", 4, 7), ("End. more (x)", 4, None), ("End.", 4, None),
+])
+def test_a_bracket_right_after_a_sentence_is_the_one_that_closes_it(text, at, closes):
+    assert fs._closing_bracket(text, at, fs._bracket_pairs(text)) == closes
+
+
+def _row(row_id, value, unit, source):
+    return fs.Row(row_id, value, (unit,), source)
+
+
+@pytest.mark.parametrize("row, answer, want", [
+    # a given of the sheet nobody gave holds nothing: the page it cites is its source
+    (_row("g1", 450.0, "mm", {"source": None, "stated": "plan_level_2.pdf, page 3"}),
+     "The joists are at 450 mm centres (plan_level_2.pdf, page 3).", (pt.SOURCE_PAGE_IMAGE, "c1", "g1")),
+    (_row("g2", 38.0, "mm", {"source": None, "stated": "the deck schedule"}),
+     "The planks are 38 mm thick (deck-sched.pdf, page 2).", (pt.SOURCE_PAGE_IMAGE, "c4", "g2")),
+    # a given someone gave keeps its source; a step's result stays traced to its step
+    (_row("g3", 450.0, "mm", {"source": pt.SOURCE_USER, "kind": "user"}),
+     "The joists are at 450 mm centres (plan_level_2.pdf, page 3).", (pt.SOURCE_USER, None, "g3")),
+    (_row("s1", 38.0, "mm", {"source": None, "traces_to": "s1"}),
+     "The planks are 38 mm thick (deck-sched.pdf, page 2).", (None, "s1", None)),
+])
+def test_a_given_nobody_gave_does_not_keep_a_figure_from_the_page_it_cites(row, answer, want):
+    turn = fs.Turn([], [row], "", False, [], fs.shown_pages(TURN))
+    (entry,) = fs.mark(answer, turn, [])
+    assert (entry["source"], entry["traces_to"], entry.get("given")) == want
+    assert (entry["flag"] == pt.FLAG_PAGE_IMAGE) is (want[0] == pt.SOURCE_PAGE_IMAGE)

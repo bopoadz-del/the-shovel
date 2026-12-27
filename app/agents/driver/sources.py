@@ -36,14 +36,14 @@ def pages_shown(msgs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     messages; the tool's reply that names the page is the record of it."""
     by_call = {c.get("id"): (c.get("function") or {}).get("name")
                for m in msgs if m.get("role") == "assistant"
-               for c in m.get("tool_calls") or []}
+               for c in m.get("tool_calls") or [] if isinstance(c, dict)}
     out: List[Dict[str, Any]] = []
     for m in msgs:
         if m.get("role") != "tool" or by_call.get(m.get("tool_call_id")) not in page_view_tools():
             continue
         try:
             held = json.loads(m.get("content") or "")
-        except ValueError:
+        except (TypeError, ValueError):
             continue
         res = held.get("result") if isinstance(held, dict) and held.get("ok") else None
         if isinstance(res, dict) and res.get("filename") and isinstance(res.get("page"), int):

@@ -247,10 +247,16 @@ def _fit_at(size: float, decimals: int, written: str, word: str, number: float, 
 
 # -- who can own a figure ---------------------------------------------------
 
+def _name_spans(low: str, holder: Holder) -> list[tuple[int, int]]:
+    """Where ``low``, a text in lower case, names the holder by what the
+    platform itself calls it."""
+    return [m.span() for name in holder.names
+            for m in re.finditer(rf"(?<![\w.]){re.escape(name)}(?!\w)", low)]
+
+
 def _named(text: str, holder: Holder) -> bool:
     """``text`` names the holder by what the platform itself calls it."""
-    low = (text or "").lower()
-    if any(re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", low) for name in holder.names):
+    if _name_spans((text or "").lower(), holder):
         return True
     return holder.record is not None and cp._answer_cites_record(text, holder.record)
 
@@ -732,67 +738,97 @@ def shown_pages(messages: list[dict[str, Any]] | None) -> list[Holder]:
 _OPENS, _CLOSES = "([", ")]"
 
 
+def _bracket_pairs(text: str) -> dict[int, int]:
+    """Each bracket of ``text`` that is closed on its own line, by where it
+    opens. A bracket never closed, or a close with no opening ("1)", a list
+    marker), is no bracket."""
+    pairs: dict[int, int] = {}
+    stack: list[int] = []
+    for i, c in enumerate(text):
+        if c == "\n":
+            stack = []
+        elif c in _OPENS:
+            stack.append(i)
+        elif c in _CLOSES and stack and _OPENS.index(text[stack[-1]]) == _CLOSES.index(c):
+            pairs[stack.pop()] = i
+    return pairs
+
+
 def _ends_sentence(text: str, i: int) -> bool:
     """``text[i]`` ends a sentence: a full stop, ! or ? with a space or the
-    end after it, and no word after it that goes on (a digit or a small
-    letter: "p. 3", "e.g. a")."""
+    end after it, and no word after it that goes on (a small letter:
+    "e.g. a")."""
     if text[i] not in ".!?" or text[i + 1:i + 2].strip():
         return False
     after = text[i + 1:].lstrip(" \t")
-    return not after or after[0] == "\n" or not (after[0].isdigit() or "a" <= after[0] <= "z")
+    return not after or after[0] == "\n" or not "a" <= after[0] <= "z"
+
+
+def _closing_bracket(text: str, at: int, pairs: dict[int, int]) -> int | None:
+    """Where the bracket that closes a sentence ending just before ``at``
+    closes, or None when no bracket follows it on the line."""
+    k = at
+    while k < len(text) and text[k] in " \t":
+        k += 1
+    return pairs.get(k)
 
 
 def _figure_sentence(text: str, start: int, end: int) -> str:
     """The sentence of ``text`` that holds ``text[start:end]``, with the
-    bracket that closes it. A sentence ends outside a bracket
-    (``_ends_sentence``) or at the end of a line."""
-    left = depth = 0
+    bracket that closes it. A sentence ends outside a bracket and outside a
+    page locator ("p. 3", the exit check's own page token) (``_ends_sentence``),
+    or at the end of a line; a bracket right after the end of a sentence closes
+    that sentence and is no part of the next."""
+    from app.agents.answer_exit import _PAGE_TOKEN_RE
+
+    pairs = _bracket_pairs(text)
+    inside = bytearray(len(text))
+    for opens, closes in pairs.items():
+        inside[opens:closes + 1] = b"\x01" * (closes + 1 - opens)
+    for m in _PAGE_TOKEN_RE.finditer(text):
+        inside[m.start():m.end()] = b"\x01" * (m.end() - m.start())
+    left = 0
     for i in range(start - 1, -1, -1):
         if text[i] == "\n":
             left = i + 1
             break
-        if text[i] in _CLOSES:
-            depth += 1
-        elif text[i] in _OPENS:
-            depth = max(0, depth - 1)
-        elif not depth and _ends_sentence(text, i):
-            left = i + 1
+        if not inside[i] and _ends_sentence(text, i):
+            closes = _closing_bracket(text, i + 1, pairs)
+            left = closes + 1 if closes is not None and closes < start else i + 1
             break
-    right, depth = len(text), 0
+    right = len(text)
     for j in range(end, len(text)):
         if text[j] == "\n":
             right = j
             break
-        if text[j] in _OPENS:
-            depth += 1
-        elif text[j] in _CLOSES:
-            depth = max(0, depth - 1)
-        elif not depth and _ends_sentence(text, j):
+        if not inside[j] and _ends_sentence(text, j):
             right = j + 1
             break
-    k = right
-    while k < len(text) and text[k] in " \t":
-        k += 1
-    if k < len(text) and text[k] in _OPENS:
-        depth = 0
-        for j in range(k, len(text)):
-            if text[j] == "\n":
-                break
-            depth += (text[j] in _OPENS) - (text[j] in _CLOSES)
-            if not depth:
-                right = j + 1
-                break
+    closes = _closing_bracket(text, right, pairs)
+    if closes is not None:
+        right = closes + 1
     return text[left:right].strip()
 
 
 def _cited_page(sentence: str, pages: list[Holder]) -> Holder | None:
-    """The page shown this turn that ``sentence`` cites: it names the page's
-    document (``_named``) and its page number, read by the exit check's own
-    page token."""
+    """The page shown this turn that ``sentence`` cites: where the sentence
+    names the page's document (``_named``), the page number written nearest
+    that name is the page's own, read by the exit check's own page token; of
+    two as near, the one written after the name ("plan.pdf, page 3")."""
     from app.agents.answer_exit import _PAGE_TOKEN_RE, _numbers
 
-    cited = {n for m in _PAGE_TOKEN_RE.finditer(sentence) for n in _numbers(m.group("nums"))}
-    return next((h for h in pages if h.entry["page"] in cited and _named(sentence, h)), None)
+    low = sentence.lower()
+    tokens = [(m.start(), m.end(), set(_numbers(m.group("nums")))) for m in _PAGE_TOKEN_RE.finditer(low)]
+    for holder in pages:
+        spans = _name_spans(low, holder)
+        # One name inside another (the stem inside the whole file name) is one naming.
+        whole = [(a, b) for a, b in spans if not any(c <= a and b <= d and (c, d) != (a, b) for c, d in spans)]
+        for named_at, named_to in whole:
+            nearest = min(tokens, default=None,
+                          key=lambda t: (max(t[0] - named_to, named_at - t[1], 0), t[0] < named_at))
+            if nearest is not None and holder.entry["page"] in nearest[2]:
+                return holder
+    return None
 
 
 def used_by(whole: str, turn: Turn) -> list[Holder]:
@@ -812,10 +848,6 @@ def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[
         entry: dict[str, Any] = {"figure": m.group(0).strip(), "source": None}
         rows = _on_sheet(figure, turn.rows)
         holder = None if rows else _off_sheet(figure, line, text, turn, used)
-        # Only when nothing of the turn holds it: a page shown as an image
-        # that the figure's own sentence cites.
-        page = (_cited_page(_figure_sentence(text, m.start(), m.end()), turn.pages)
-                if not rows and holder is None else None)
         if rows:
             entry.update(_from_rows(figure, rows, line, turn))
             if entry.pop("by_words", False):
@@ -825,11 +857,17 @@ def mark(text: str, turn: Turn, used: list[Holder], quote: bool = True) -> list[
             entry.update(holder.entry)
             if holder.kind == "note":
                 entry["sentence"] = cp._told_words(value, [json.loads(holder.record.text)])
-        elif page is not None:
-            entry.update(page.entry)
         sentence = _sentence(holder, figure) if quote else None
         if sentence:
             entry["sentence"] = sentence
+        if turn.pages and not entry.get("source") and not entry.get("traces_to"):
+            # Only when nothing of the turn holds it (a given of the sheet that
+            # nobody gave holds nothing): a page shown as an image that the
+            # figure's own sentence cites.
+            page = _cited_page(_figure_sentence(text, m.start(), m.end()), turn.pages)
+            if page is not None:
+                given = {"given": entry["given"]} if entry.get("given") else {}
+                entry = {"figure": entry["figure"], **page.entry, **given}
         if not entry.get("source") and not entry.get("traces_to"):
             # Last, after every source of this turn was tried: an earlier chat
             # dates the figure and is no source of it.

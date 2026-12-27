@@ -199,3 +199,21 @@ def test_a_figure_a_passage_holds_keeps_that_source_when_a_page_was_also_shown(
     assert entry["source"] == pt.SOURCE_PROJECT
     assert entry["doc_id"] == doc["id"] and entry["flag"] != FLAG
     assert figure not in report["figures_unsourced"]
+
+
+@pytest.mark.parametrize("document, page, dims, figure", [
+    (JOISTS, 3, {"length_m": 10, "width_m": 5, "depth_m": 0.2}, "10 m3"),
+    (PLANKS, 2, {"length_m": 12, "width_m": 6, "depth_m": 0.25}, "18 m3"),
+])
+def test_a_figure_a_calculator_gave_keeps_that_source_when_a_page_was_also_shown(
+        monkeypatch, project, document, page, dims, figure):
+    project_id, add = project
+    name = document[0]
+    doc = add(document)
+    msgs = _handed(monkeypatch, project_id, [
+        _call("construction_calc", {"calculation": "concrete_volume", "params": dims}, "calc-1"),
+        _call("look_at_page", {"document_id": doc["id"], "page": page}, LOOK_ID)], "How much concrete?")
+    citation = f"({name}, page {page})"
+    entry, report = _checked(f"The slab takes {figure} of concrete {citation}.", msgs, figure, citation)
+    assert entry["source"] == pt.SOURCE_CALCULATOR and entry["flag"] != FLAG
+    assert figure not in report["figures_unsourced"]
