@@ -330,3 +330,17 @@ def test_the_declared_doors_not_loaded_are_the_registrys_and_the_cards_own(monke
     monkeypatch.setattr(routes, "cards", lambda: cards)
     monkeypatch.setattr(routes, "catalogue", lambda: listed)
     assert reach._declared_doors() == absent
+
+
+@pytest.mark.parametrize("place, block, names", [
+    ("reads_it", "engine", True), ("reads_it", "other", False), ("BLOCK", "engine", True),
+    ("says_it_only", "engine", False), ("missing", "engine", False), ("", "engine", False),
+])
+@pytest.mark.parametrize("lines_added_above", [0, 7])
+def test_a_place_named_by_its_function_holds_when_the_file_moves(
+        monkeypatch, tmp_path, place, block, names, lines_added_above):
+    (tmp_path / "part.py").write_text("\n" * lines_added_above + (
+        'BLOCK = "engine"\n\n\ndef reads_it(self):\n    return self.get("engine")\n\n\n'
+        'def says_it_only():\n    # engine\n    return None\n'), encoding="utf-8")
+    monkeypatch.setattr(reach, "_ROOT", tmp_path)
+    assert reach._names_the_block(f"part.py:{place}", block) is names

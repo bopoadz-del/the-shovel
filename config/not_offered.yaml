@@ -7,8 +7,8 @@
 #   plumbing        the platform's own wiring, not a capability of its own
 #   infrastructure  a service the platform runs on, not a capability
 #   read_by         an offered tool or workflow does its work (``tool`` or
-#                   ``workflow``); a block also names the line (``at``,
-#                   path:line) where that tool's path runs it
+#                   ``workflow``); a block also names the function (``at``,
+#                   path:function) where that tool's path runs it
 #   same_as         the same work as an offered action (``action``) or block
 #                   (``block``), or as one named here read_by
 #   switched_off    off until its feature's switch (``switch``) is set; the
@@ -77,14 +77,14 @@ blocks:
   onedrive:        {because: infrastructure}
   android_drive:   {because: infrastructure}
 
-  drawing_qto:          {because: read_by, tool: drawing_measures_read, at: "app/agents/base/project_files.py:274"}
-  primavera_parser:     {because: read_by, tool: programme_file_read, at: "app/agents/base/project_files.py:200"}
+  drawing_qto:          {because: read_by, tool: drawing_measures_read, at: "app/agents/base/project_files.py:handle_drawing_measures_read"}
+  primavera_parser:     {because: read_by, tool: programme_file_read, at: "app/agents/base/project_files.py:handle_programme_file_read"}
   # Step 3, 27 Dec: each was run once, with inputs from its own process().
   # Reached by an offered workflow, at the line where its path runs it.
-  spec_analyzer:        {because: read_by, workflow: spec_analyze, at: "app/containers/construction/__init__.py:1903"}
-  historical_benchmark: {because: read_by, workflow: benchmark_lookup, at: "app/containers/construction/__init__.py:539"}
-  boq_processor:        {because: read_by, workflow: benchmark_lookup, at: "app/containers/construction/boq.py:2798"}
-  document_engine:      {because: read_by, workflow: generate_construction_report, at: "app/containers/construction/__init__.py:169"}
+  spec_analyzer:        {because: read_by, workflow: spec_analyze, at: "app/containers/construction/__init__.py:spec_analyze"}
+  historical_benchmark: {because: read_by, workflow: benchmark_lookup, at: "app/containers/construction/__init__.py:_get_historical_benchmark_block"}
+  boq_processor:        {because: read_by, workflow: benchmark_lookup, at: "app/containers/construction/boq.py:_price_bill_from_rate_card"}
+  document_engine:      {because: read_by, workflow: generate_construction_report, at: "app/containers/construction/__init__.py:_process_report"}
   # The critical path pass is the cpm_network calculator's (run_cpm runs it),
   # which construction_calc runs on the activities the user gives, with total
   # and free float.
@@ -92,7 +92,7 @@ blocks:
   # A shim over document_engine, by its own docstring.
   scope_extractor:      {because: same_as, block: document_engine}
   # A tool only while its switch is on: it sends the query outside.
-  search:               {because: switched_off, switch: WEB_SEARCH_ENABLED, tool: web_search, at: "app/agents/base/web_search.py:15"}
+  search:               {because: switched_off, switch: WEB_SEARCH_ENABLED, tool: web_search, at: "app/agents/base/web_search.py:BLOCK"}
   translate:            {because: model_does_it, said: "the model translates; the block sends the text to an outside service"}
   validation_pipeline:  {because: model_does_it, said: "a stage it cannot check answers pass; the model judges a figure against its sources"}
   # The same work as an offered workflow, on the same code: schedule_generator
@@ -128,4 +128,4 @@ blocks:
   voice:                   {because: plumbing}
   sandbox:                 {because: infrastructure}
   project_reasoner:        {because: owner_dropped, said: "26 Dec order: one route now; the old engine (UNDERSTAND, PLAN, EXECUTE, DELIVER) is dead"}
-  construction_advisor: {because: read_by, tool: construction_advisor, at: "app/agents/base/construction_advisor.py:17"}
+  construction_advisor: {because: read_by, tool: construction_advisor, at: "app/agents/base/construction_advisor.py:NAME"}

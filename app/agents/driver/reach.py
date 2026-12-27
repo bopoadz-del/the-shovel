@@ -8,6 +8,7 @@ packs switch off). Whatever is held and not offered is named, with its
 reason, in config/not_offered.yaml; ``out_of_reach`` is what is neither."""
 from __future__ import annotations
 
+import ast
 import inspect
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Set
@@ -115,12 +116,22 @@ def _switched_on(switch: Any) -> bool:
 
 
 def _names_the_block(at: Any, block: str) -> bool:
-    """``at`` (path:line) is a line of the repository that names ``block``."""
-    path, _, line = str(at or "").rpartition(":")
-    if not path or not line.isdigit() or not (_ROOT / path).is_file():
+    """``at`` is a place in the repository whose code names ``block``:
+    ``path:name``, a function or a module's own value, wherever it stands in
+    the file; or ``path:line``."""
+    path, _, place = str(at or "").rpartition(":")
+    if not path or not place or not (_ROOT / path).is_file():
         return False
-    lines = (_ROOT / path).read_text(encoding="utf-8").splitlines()
-    return 0 < int(line) <= len(lines) and block in lines[int(line) - 1]
+    source = (_ROOT / path).read_text(encoding="utf-8")
+    lines = source.splitlines()
+    if place.isdigit():
+        return 0 < int(place) <= len(lines) and block in lines[int(place) - 1]
+    tree = ast.parse(source)
+    spans = [n for n in ast.walk(tree) if getattr(n, "name", None) == place
+             and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    spans += [n for n in tree.body if isinstance(n, ast.Assign)
+              and any(getattr(t, "id", None) == place for t in n.targets)]
+    return any(isinstance(c, ast.Constant) and c.value == block for n in spans for c in ast.walk(n))
 
 
 def not_offered() -> Dict[str, Dict[str, Dict[str, Any]]]:
