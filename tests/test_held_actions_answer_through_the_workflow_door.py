@@ -1,7 +1,8 @@
 """The container actions offered as workflows on 27 Dec answer through the
 door the model calls (``run_workflow``: ``routes.run``), on a project this
 test builds, with inputs keyed as their cards declare them. Two inputs each;
-the files are written here."""
+the files are written here and stored as documents of the project, and a file
+input is given as the document's id, as the model gives it."""
 from __future__ import annotations
 
 import asyncio
@@ -29,6 +30,14 @@ def _pdf(folder, name: str, text: str) -> str:
     doc.save(path)
     doc.close()
     return path
+
+
+def _document(pid: str, folder, name: str, text: str) -> str:
+    """A PDF of ``text`` stored as a document of the project: its id."""
+    from app.core import projects
+
+    path = _pdf(folder, name, text)
+    return projects.add_document(project_id=pid, original_name=name, stored_as=name, file_path=path)["id"]
 
 
 CASES = [
@@ -60,10 +69,43 @@ def test_an_offered_action_answers_through_run_workflow(tmp_path, workflow, give
     from app.core import projects
 
     pid = projects.create_project(f"reach {workflow} {tmp_path.name}")["id"]
-    params = {k: _pdf(tmp_path, *v) if isinstance(v, tuple) else v for k, v in given.items()}
+    params = {k: _document(pid, tmp_path, *v) if isinstance(v, tuple) else v for k, v in given.items()}
     assert workflow in routes.catalogue()
     out = asyncio.run(routes.run({"workflow": workflow, "params": params},
                                  f"run {workflow.replace('_', ' ')}", pid, "system", None))
     assert out["ok"] is True, out
     assert out["answer"]
     assert "not_its_inputs" not in out
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("workflow, given", [
+    ("spec_analyze", ("spec.pdf", SPEC)),
+    ("process_contract", ("contract.pdf", CONTRACT)),
+])
+def test_a_path_given_for_a_file_is_refused_at_the_door(tmp_path, workflow, given):
+    from app.core import projects
+
+    pid = projects.create_project(f"path {workflow} {tmp_path.name}")["id"]
+    path = _pdf(tmp_path, *given)
+    out = asyncio.run(routes.run({"workflow": workflow, "params": {"file_path": path}},
+                                 f"run {workflow.replace('_', ' ')}", pid, "system", None))
+    assert out == {"ok": False, "workflow": workflow, "inputs": routes.card_inputs(workflow),
+                   "missing": (f"file_path: {path!r} is not a document of this project held on this "
+                               "platform. Give the document's id from list_project_documents.")}
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("given, said", [
+    ({}, "overhead 10% (assumed: not given)"),
+    ({"overhead_percent": 12, "profit_percent": 6, "contingency_percent": 0}, "overhead 12% (given)"),
+])
+def test_the_estimate_answer_says_which_percentages_were_given(tmp_path, given, said):
+    from app.core import projects
+
+    pid = projects.create_project(f"estimate {tmp_path.name}")["id"]
+    out = asyncio.run(routes.run({"workflow": "estimate_costs", "params": {
+        "boq": [{"description": "concrete C30/37", "quantity": 120, "unit": "m3"}], **given}},
+        "estimate it", pid, "system", None))
+    assert out["ok"] is True, out
+    assert said in out["answer"]

@@ -32,6 +32,7 @@ benchmark_lookup:
   produces: Rates from the typed rate card for a named asset type, for one item or for a bill priced line by line; where the card holds no comparable rate, the historical benchmark book's rate, labelled indicative
   use_when: The user asks what rate an item or a bill would be priced at from the rate card or the benchmark book
   needs: The item, or the bill's lines, and the asset type to price from; a bill with no asset type gets the card's asset types back instead of a total, and a line with no comparable rate is left without one
+  files: [file_path]
   inputs:
     item: Item
     unit: Unit
@@ -39,7 +40,7 @@ benchmark_lookup:
     asset_type: Asset type of the rate card
     currency: Currency
     line_items: "Bill lines, a list of rows: description, quantity, unit"
-    file_path: BOQ file
+    file_path: "BOQ file: The document's id, from list_project_documents"
     location: Location
     project_type: Project type
 
@@ -163,7 +164,7 @@ esg_sustainability_report:
     manpower: Manpower records
 
 estimate_costs:
-  produces: A rough cost estimate priced from indicative benchmark rates line by line, with overhead (10%), profit (8%) and contingency (5%) added, and the items with no benchmark rate named and left out of the totals
+  produces: A rough cost estimate priced from indicative benchmark rates line by line, with overhead, profit and contingency added at the percentages given, or else assumed and said so, and the items with no benchmark rate named and left out of the totals
   use_when: The user asks for a rough cost of quantities or BOQ lines and gives no project or supplier rates
   needs: Quantities or BOQ lines, or the measurements a drawing gave; with none it refuses
   inputs:
@@ -172,6 +173,9 @@ estimate_costs:
     measurements: Measurements read from a drawing
     location: Location
     project_type: Project type
+    overhead_percent: Overhead, percent of the subtotal (10 when not given)
+    profit_percent: Profit, percent of the subtotal (8 when not given)
+    contingency_percent: Contingency, percent of the subtotal (5 when not given)
 
 
 evm_calculate:
@@ -198,8 +202,9 @@ generate_construction_report:
   produces: A report on one project document as read by the document reader, with its type, disciplines, page count, the number of measurements and tables found, any cost summary the reading gave, and recommendations
   use_when: The user asks for a report on what one drawing, specification or other project file holds
   needs: The document file
+  files: [file_path]
   inputs:
-    file_path: Document file
+    file_path: "Document file: The document's id, from list_project_documents"
     include_raw: Include the full reading
 
 
@@ -246,10 +251,11 @@ job_requisition:
 look_ahead:
   produces: A three-to-four-week look-ahead of the activities due in the window, with float and critical flags
   use_when: The user asks what work is coming up in the next weeks from the programme
-  needs: The programme's activities with their start and finish dates, read from whichever document holds the programme (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) passed as a file, not as a document id
+  needs: The programme's activities with their start and finish dates, read from whichever document holds the programme (for a .xer, programme_file_read reads it by its document id), or a Primavera programme file (.xer) given by its document id
+  files: [schedule_file]
   inputs:
     activities: "Activities, a list of rows read from the programme: name, start (YYYY-MM-DD), finish (YYYY-MM-DD), and where known total_float (days) and critical (true or false); left out, they come back as not known"
-    schedule_file: Programme file
+    schedule_file: "Primavera programme file (.xer): The document's id, from list_project_documents"
     weeks: Window (weeks)
     data_date: Data date
 
@@ -304,8 +310,9 @@ process_contract:
   produces: A contract analysis of a contract file, giving the clauses found among payment terms, delay damages, retention, insurance, termination, force majeure and dispute resolution, the key obligations, the financial terms, a risk score with its issues and warnings, and a summary
   use_when: The user asks which of the usual clauses a contract holds, what it obliges, and how risky it reads
   needs: The contract file (PDF); with none it refuses
+  files: [file_path]
   inputs:
-    file_path: Contract file (PDF)
+    file_path: "Contract file (PDF): The document's id, from list_project_documents"
     contract_type: Contract type
 
 
@@ -313,8 +320,9 @@ process_specification_full:
   produces: A specification analysis split by CSI MasterFormat division, with the grade requirements, material specifications, compliance flags, testing and QA/QC requirements, and the materials and standards referenced
   use_when: The user asks for a specification broken down division by division with its testing and inspection requirements, or for one division of it
   needs: The specification file (PDF) or its extracted text; with neither it refuses
+  files: [file_path]
   inputs:
-    file_path: Specification file (PDF)
+    file_path: "Specification file (PDF): The document's id, from list_project_documents"
     extracted_text: Specification text
     division: Division to keep
 
@@ -373,12 +381,14 @@ resource_histogram:
   produces: A manpower histogram of workers per period, from the activities given or else estimated from a norms-based WBS of a brief
   use_when: The user asks how many workers or crews are needed over time and has no resource-loaded programme
   needs: The activities with their durations and the workers on each, read from the project's programme and crew documents; or else the measured BOQ scope; and the project's working week
+  files: [schedule_file]
   inputs:
     activities: "Activities, a list of rows: id, name, duration (whole working days), predecessors (list of ids), resources ({trade: headcount})"
     boq_items: "BOQ items, the measured scope to plan when no activities are given"
     work_weekdays: "The project's working weekdays (Monday=0)"
     project_type: Project type
     start_date: Start date
+    schedule_file: "Resource-loaded Primavera programme file (.xer): The document's id, from list_project_documents"
 
 rfi_generator:
   produces: Requests for information drafted from drawing or specification issues
@@ -423,8 +433,9 @@ qa_qc_inspection:
   produces: A quality inspection of one site photo, listing the defects seen on it
   use_when: The user asks to check a site photo for defects in concrete, masonry, steel or finishes
   needs: One site photo file
+  files: [file_path]
   inputs:
-    file_path: Photo file
+    file_path: "Photo file: The document's id, from list_project_documents"
     type: "What is inspected: concrete, masonry, steel, finish or general"
 
 safety_briefing:
@@ -440,18 +451,20 @@ safety_compliance_audit:
   produces: A safety compliance audit of site photos, listing the hazards found
   use_when: The user asks to check site photos for safety hazards or compliance
   needs: Site photos, as a list or a single photo file
+  files: [photos, file_path]
   inputs:
-    photos: Site photos
-    file_path: Photo file
+    photos: "Site photos: a list of the documents' ids, from list_project_documents"
+    file_path: "Photo file: The document's id, from list_project_documents"
     audit_type: Audit type
 
 spec_analyze:
   produces: The grade requirements, material specifications, compliance flags and standards one specification states, as the specification reader finds them, without splitting it by division
   use_when: The user asks which grades, materials, standards or approvals a specification calls for
   needs: The specification text or file
+  files: [file_path]
   inputs:
     text: Specification text
-    file_path: Specification file
+    file_path: "Specification file: The document's id, from list_project_documents"
 
 submittal_log_generator:
   produces: A submittal register, one row for each document, sample or certificate the contractor must submit for approval

@@ -105,11 +105,30 @@ def _world(monkeypatch, entries):
      "not offered or read by one"),
     ({"blocks": {"engine": {"because": "same_as", "block": "spare"},
                  "spare": {"because": "same_as", "block": "reader"}}}, "not offered or read by one"),
+    ({"blocks": {"engine": {"because": "switched_off", "switch": "NO_SUCH_FEATURE_ENABLED"}}},
+     "no registered feature's"),
+    ({"actions": {"hidden": {"because": "switched_off"}}}, "no registered feature's"),
+    ({"actions": {"hidden": {"because": "model_does_it"}}}, "says why the model does it"),
+    ({"blocks": {"engine": {"because": "model_does_it", "said": ""}}}, "says why the model does it"),
 ])
 def test_the_file_is_refused_when_it_says_what_is_not_so(monkeypatch, entries, says):
     _world(monkeypatch, entries)
     with pytest.raises(reach.ReachError, match=says):
         reach.not_offered()
+
+
+@pytest.mark.parametrize("module, switch", [
+    ("app.core.projects", "SOURCE_READS_ENABLED"),
+    ("app.core.earlier_chats", "EARLIER_CHATS_ENABLED"),
+])
+def test_a_block_switched_off_by_a_registered_feature_is_named(monkeypatch, module, switch):
+    import importlib
+
+    importlib.import_module(module)
+    _world(monkeypatch, {"blocks": {"engine": {"because": "switched_off", "switch": switch},
+                                    "spare": {"because": "model_does_it", "said": "the model reads it"}}})
+    assert reach.not_offered()["blocks"]["engine"]["switch"] == switch
+    assert reach.out_of_reach() == {"actions": ["hidden", "twin"], "blocks": []}
 
 
 @pytest.mark.parametrize("entries, out", [

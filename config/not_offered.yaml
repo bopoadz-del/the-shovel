@@ -11,6 +11,9 @@
 #                   path:line) where that tool's path runs it
 #   same_as         the same work as an offered action (``action``) or block
 #                   (``block``), or as one named here read_by
+#   switched_off    off until its feature's switch (``switch``) is set; the
+#                   switch is a registered feature's (app/core/features.py)
+#   model_does_it   the model does this work itself; ``said`` says why
 #
 # A name offered to the model is never named here.
 
@@ -52,7 +55,7 @@ blocks:
   aconex:        {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Aconex"}
   bim:           {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
   bim_extractor: {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
-  google_drive:  {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: reading from Google Drive"}
+  google_drive:  {because: switched_off, switch: SOURCE_READS_ENABLED}  # owner, 27 Dec: off for now, not closed for good (#1114)
 
   chat:                {because: plumbing}
   orchestrator:        {because: plumbing}

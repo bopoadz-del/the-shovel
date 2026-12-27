@@ -10,10 +10,15 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import (
-    _parse_money_str, _safe_float, _safe_iso_date, as_number, as_paths, as_rows, as_table, as_text,
+    _parse_money_str, _safe_float, _safe_iso_date, another_kind, as_number, as_paths, as_rows, as_table, as_text,
 )
 
 logger = logging.getLogger(__name__)
+
+#: The percentages of the subtotal an estimate adds when the caller gives
+#: none (inputs overhead_percent, profit_percent, contingency_percent); the
+#: estimate says which were given and which assumed. Its card says the same.
+ESTIMATE_PERCENT_WHEN_NOT_GIVEN = {"overhead": 10.0, "profit": 8.0, "contingency": 5.0}
 
 # A money/quantity token: digits with optional thousands/decimal separators.
 _FIG_NUM = r"([0-9][0-9,.]*[0-9]|[0-9])"
@@ -657,10 +662,19 @@ class ConstructionBoqMixin:
         # line there is no figure for a currency to belong to.
         currency = currencies.pop() if len(currencies) == 1 else None
         subtotal = sum(item["total"] for item in line_items if item["total"] is not None)
-        overhead = subtotal * 0.10
-        profit = subtotal * 0.08
-        contingency = subtotal * 0.05
+        # Each addition is the caller's percentage; one not given is the
+        # assumed one (ESTIMATE_PERCENT_WHEN_NOT_GIVEN), and the result says which.
+        percentages = {}
+        for part, assumed in ESTIMATE_PERCENT_WHEN_NOT_GIVEN.items():
+            key = f"{part}_percent"
+            given = as_number(p.get(key) if p.get(key) is not None else data.get(key), key)
+            percentages[part] = {"percent": assumed if given is None else given, "given": given is not None}
+        overhead = subtotal * percentages["overhead"]["percent"] / 100
+        profit = subtotal * percentages["profit"]["percent"] / 100
+        contingency = subtotal * percentages["contingency"]["percent"] / 100
         total = subtotal + overhead + profit + contingency
+        said = "; ".join(f"{part} {v['percent']:g}% ({'given' if v['given'] else 'assumed: not given'})"
+                         for part, v in percentages.items())
 
         # Honesty: the benchmark rates carry different bases (material-only vs
         # supply-and-fix vs plant+labour). Summing a material-only line (e.g.
@@ -688,6 +702,7 @@ class ConstructionBoqMixin:
             "bases_used": sorted(priced_bases),
             "mixed_basis": mixed_basis,
             "basis_warning": basis_warning,
+            "percentages": percentages,
             "summary": {
                 "subtotal": round(subtotal, 2),
                 "overhead": round(overhead, 2),
@@ -698,7 +713,8 @@ class ConstructionBoqMixin:
             },
             "confidence": "low",
             "note": ("Priced from indicative general-knowledge benchmark rates — "
-                     "replace with your project/supplier rates for a real estimate."),
+                     "replace with your project/supplier rates for a real estimate. "
+                     f"Added on the subtotal: {said}."),
         }
     async def _lookup_unit_cost(
         self, item_name: str, unit: str,
@@ -813,9 +829,11 @@ class ConstructionBoqMixin:
         p = params or {}
 
         # Accept quantities from multiple upstream shapes
-        quantities = p.get("quantities") or data.get("quantities") or {}
+        quantities = as_table(p.get("quantities") or data.get("quantities"), "quantities")
 
         # process_document output / raw measurements → derive quantities from measurements
+        if isinstance(data.get("measurements"), str):
+            raise another_kind("measurements", "a list or a table of measurements", data["measurements"])
         if not quantities and data.get("measurements"):
             measurements = self._normalize_measurements(data["measurements"])
             raw_q = self._calculate_quantities(measurements)
@@ -826,8 +844,8 @@ class ConstructionBoqMixin:
             }
 
         # BOQ list → convert to quantities dict
-        boq = p.get("boq") or data.get("boq") or data.get("line_items", [])
-        if not quantities and isinstance(boq, list) and boq:
+        boq = as_rows(p.get("boq") or data.get("boq") or data.get("line_items"))
+        if not quantities and boq:
             quantities = {
                 item.get("description", item.get("item", f"Item {i+1}")): {
                     "quantity": item.get("quantity", 0),
@@ -850,6 +868,9 @@ class ConstructionBoqMixin:
                 "quantities": quantities,
                 "location": p.get("location") or data.get("location"),
                 "project_type": p.get("project_type", data.get("project_type", "general_building")),
+                **{f"{part}_percent": as_number(p.get(f"{part}_percent") if p.get(f"{part}_percent") is not None
+                                                else data.get(f"{part}_percent"), f"{part}_percent")
+                   for part in ESTIMATE_PERCENT_WHEN_NOT_GIVEN},
             },
         )
     async def payment_certificate(self, input_data: Any, params: Dict) -> Dict:
@@ -2676,7 +2697,7 @@ class ConstructionBoqMixin:
                 line_items, file_path, asset, currency, asset_arg, boq_pricing,
                 asked_currency=_arg("currency"),
             )
-        item = _arg("item") or ""
+        item = as_text(_arg("item"), "item")
         if item and asset and not currency and not _arg("currency"):
             return self._ask_which_currency(asset, boq_pricing)
         if item and asset and currency:
@@ -2686,7 +2707,7 @@ class ConstructionBoqMixin:
             if quantity in (None, ""):
                 quantity = 1
             priced, _summary = boq_pricing.price_line_items(
-                [{"description": item, "unit": _arg("unit") or "",
+                [{"description": item, "unit": as_text(_arg("unit"), "unit"),
                   "quantity": quantity}],
                 asset, currency,
             )
@@ -2717,10 +2738,11 @@ class ConstructionBoqMixin:
             }
         lookup_params = {
             "action": "lookup",
-            "item": p.get("item") or data.get("item", ""),
-            "unit": p.get("unit") or data.get("unit", ""),
-            "location": p.get("location") or data.get("location"),
-            "project_type": p.get("project_type") or data.get("project_type", "general_building"),
+            "item": as_text(p.get("item") or data.get("item", ""), "item"),
+            "unit": as_text(p.get("unit") or data.get("unit", ""), "unit"),
+            "location": as_text(p.get("location") or data.get("location"), "location") or None,
+            "project_type": as_text(p.get("project_type") or data.get("project_type"), "project_type")
+            or "general_building",
         }
         result = await block.process(data, lookup_params)
         if isinstance(result, dict) and result.get("status") == "success":

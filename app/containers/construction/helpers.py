@@ -158,6 +158,18 @@ def as_paths(value: Any, name: str) -> list:
     raise another_kind(name, "a file path, or a list of file paths", value)
 
 
+def texts_read(input_data: Any, params: Any, *names: str) -> Any:
+    """``input_data`` as given, once each input in ``names`` (read from it, or
+    else from ``params``) was read as text by ``as_text``: a list or a table
+    given where a block reads text raises ``InputOfAnotherKind`` naming it,
+    which the container's ``route`` turns into the workflow's own refusal."""
+    data = input_data if isinstance(input_data, dict) else {}
+    given = params if isinstance(params, dict) else {}
+    for name in names:
+        as_text(data.get(name) or given.get(name), name)
+    return input_data
+
+
 def as_rows(value: Any, text_key: str = "description") -> list:
     """A declared list input as a list of dict rows, so a handler can ``.get``
     each item without crashing on a plain string.
