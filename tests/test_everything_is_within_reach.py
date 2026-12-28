@@ -15,16 +15,9 @@ from app.agents.driver import catalogue, reach, routes
 from app.core.universal_base import UniversalContainer
 from tests.conftest import requires_construction_kit
 
-#: Still to decide in steps 2 to 4 of the 27 Dec order (production profile).
-#: The mark is removed in the last step.
-STILL_TO_DECIDE = {"actions": 1, "blocks": 1}
-
 
 @requires_construction_kit
-@pytest.mark.parametrize("kind", [
-    pytest.param(kind, marks=pytest.mark.xfail(
-        strict=True, reason=f"{count} {kind} held, not offered and not yet decided (steps 2 to 4)"))
-    for kind, count in STILL_TO_DECIDE.items()])
+@pytest.mark.parametrize("kind", ["actions", "blocks"])
 def test_everything_held_is_offered_or_named(kind):
     assert reach.out_of_reach()[kind] == []
 
@@ -344,3 +337,14 @@ def test_a_place_named_by_its_function_holds_when_the_file_moves(
         'def says_it_only():\n    # engine\n    return None\n'), encoding="utf-8")
     monkeypatch.setattr(reach, "_ROOT", tmp_path)
     assert reach._names_the_block(f"part.py:{place}", block) is names
+
+
+@requires_construction_kit
+@pytest.mark.parametrize("value, on", [(None, False), ("false", False), ("true", True)])
+def test_progress_by_photo_is_named_while_off_and_offered_while_on(monkeypatch, value, on):
+    monkeypatch.delenv("PHOTO_PROGRESS_ENABLED", raising=False)
+    if value is not None:
+        monkeypatch.setenv("PHOTO_PROGRESS_ENABLED", value)
+    assert ("track_progress" in reach.offered()["workflows"]) is on
+    assert ("track_progress" in reach.not_offered()["actions"]) is not on
+    assert reach.out_of_reach()["actions"] == []

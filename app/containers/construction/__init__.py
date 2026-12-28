@@ -2286,6 +2286,7 @@ class ConstructionContainer(
             "extract_quantities": self.extract_quantities,
             "estimate_costs": self.estimate_costs,
             "progress_tracker": self.progress_tracker,
+            "track_progress": self.track_progress,
             "evm_calculate": self.evm_calculate,
             "look_ahead": self.look_ahead,
             "bim_analysis": self.bim_analysis,

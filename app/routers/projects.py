@@ -1255,21 +1255,7 @@ async def add_document(
     from app.core import privileges
 
     if session_id is not None:
-        # W2: a session's file is pinned to that session's questions and is
-        # not silently searched from any other session, so it never enters
-        # the project's search, whoever uploads it.
-        from app.core import ingest_status as ist
-
-        store.stamp_document_index(
-            doc["id"], chunk_count=0,
-            ingest_status=ist.NOT_INDEXED_POLICY,
-            ingest_status_reason=ist.SESSION_ONLY_POLICY_REASON,
-            stamp_extractor_version=False,
-        )
-        doc = store.update_document_metadata(doc["id"], {"indexing": {
-            "status": "not_indexed",
-            "detail": SESSION_ONLY_DETAIL,
-        }}) or doc
+        doc = _mark_session_only(doc)
     elif privileges.caller_may_add_to_project_rag(auth.get("role")):
         # Index under the id the document was actually STORED under. For the
         # master-corpus alias that is the backing corpus, not the virtual id —
@@ -1310,6 +1296,50 @@ async def add_document(
         "readiness": store.compute_readiness(project_id),
     }
     return response
+
+
+def _mark_session_only(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """W2: a session's file is pinned to that session's questions and is not
+    silently searched from any other session, so it never enters the
+    project's search, whoever uploads it."""
+    from app.core import ingest_status as ist
+
+    store.stamp_document_index(
+        doc["id"], chunk_count=0,
+        ingest_status=ist.NOT_INDEXED_POLICY,
+        ingest_status_reason=ist.SESSION_ONLY_POLICY_REASON,
+        stamp_extractor_version=False,
+    )
+    return store.update_document_metadata(doc["id"], {"indexing": {
+        "status": "not_indexed",
+        "detail": SESSION_ONLY_DETAIL,
+    }}) or doc
+
+
+async def keep_chat_photo(
+    project_id: str, session_id: str, original_name: str,
+    file: UploadFile, max_size: int, user_id: str,
+) -> Dict[str, Any]:
+    """Keep a photo attached in a chat as a file of that chat session, so a
+    workflow can be given it by document id. ``session_id`` has passed
+    :func:`_session_id_for_upload`. Never indexed (photos are not corpus)."""
+    file.file.seek(0)
+    try:
+        stored_as, filepath, size = _persist_upload(original_name, file, max_size)
+    except byte_store.StoreUnavailable as exc:
+        logger.error("document store refused a chat photo: %s", exc)
+        raise HTTPException(503, "Document storage is unavailable") from exc
+    doc = store.add_document(
+        project_id, original_name, stored_as, filepath, size,
+        metadata={"provenance": "user_upload", "uploader_id": user_id,
+                  "session_id": session_id, "origin": "uploaded"},
+    )
+    await audit.arecord("document.added", project_id=project_id,
+                 document_id=doc["id"], name=original_name, size=size, user_id=user_id,
+                 chat_file=True)
+    doc = _mark_session_only(doc)
+    store.attach_panel_status(doc)
+    return doc
 
 
 def _persist_upload(original_name: str, file: UploadFile, max_size: int) -> Tuple[str, str, int]:

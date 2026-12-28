@@ -21,7 +21,7 @@ POST,/chat,chat.py,require_user,no,project_id in body: drop if get_project_acces
 POST,/chat/stream,chat.py,require_user,no,NONE — request.project_id unused; no memory/doc inject,—,UNPROVEN,Streaming chat block; project_id accepted but ignored; no tenant leak path via this handler
 POST,/v1/chat,chat.py,require_user,no,same as /chat,—,OTHER_TENANCY,Alias of /chat
 POST,/v1/chat/stream,chat.py,require_user,privileged pin refused,conversation_id: _enforce_conversation_access; project_id: get_project_accessible drop,—,OTHER_TENANCY,Pinning self-coding/external-mcp/document-ingestion emits an error event (Agent F). Conv check authoritative for ws-*
-POST,/v1/chat/analyze-photo,chat_photos.py,require_user,no,none (ephemeral temp file; no project),—,UNPROVEN,Any signed-in user; no tenant id
+POST,/v1/chat/analyze-photo,chat_photos.py,require_user,no,session of a project the caller can open (_session_id_for_upload) when one is named; else nothing kept,—,UNPROVEN,Any signed-in user; tests/test_a_chat_photo_reaches_the_photo_workflows.py
 POST,/upload,upload.py,require_api_key,no,optional Form project_id: get_project(user_id) or skip index; file stored regardless,id_no_owner,UNPROVEN,File lands in DATA_DIR even when project_id missing/unowned. API key→SYSTEM_USER_ID. No child-id.
 POST,/v1/upload,upload.py,require_api_key,no,same as /upload,id_no_owner,UNPROVEN,Alias
 POST,/ingest,upload.py,require_api_key,no,none (temp files; no project),—,UNPROVEN,Document engine pipeline; any API-key principal

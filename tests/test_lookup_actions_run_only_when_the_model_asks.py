@@ -96,3 +96,18 @@ def test_two_names_for_one_method_are_one_workflow(monkeypatch, own, second):
     assert {own, second} <= pr.container_action_names(for_model=True)
     names = routes.catalogue()
     assert own in names and second not in names
+
+
+@pytest.mark.parametrize("value, on", [(None, False), ("false", False), ("true", True)])
+def test_progress_by_photo_runs_only_while_its_switch_is_on(container, monkeypatch, value, on):
+    """Owner, 27 Dec: keep it, turned off. Off, it is refused even when named."""
+    monkeypatch.delenv("PHOTO_PROGRESS_ENABLED", raising=False)
+    if value is not None:
+        monkeypatch.setenv("PHOTO_PROGRESS_ENABLED", value)
+    monkeypatch.setattr(container, "get_actions", lambda self: {"track_progress": object()})
+    assert pr.model_asked_only() == pr.MODEL_ASKED_ONLY | ({"track_progress"} if on else set())
+    assert ("track_progress" in pr.container_action_names(for_model=True)) is on
+    assert pr.container_action_names() == set()      # the chat route's own dispatch never holds it
+    out = asyncio.run(pr.run_workflow("track_progress", {"message": "x", "read_by_model": True},
+                                      ProjectSession.new("t", "system")))
+    assert out["handled"] is on and container.ran == (["track_progress"] if on else [])

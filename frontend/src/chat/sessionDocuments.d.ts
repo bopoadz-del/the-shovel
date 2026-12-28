@@ -5,6 +5,11 @@ export interface SessionDocumentRow {
 }
 
 export function withSessionId(form: FormData, sessionId: string | null | undefined): FormData
+export function withPhotoChat(
+  form: FormData,
+  projectId: string | null | undefined,
+  sessionId: string | null | undefined,
+): FormData
 export function uploadSessionFor(
   target: 'project' | 'session',
   sessionId: string | null | undefined,

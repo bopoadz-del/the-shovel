@@ -27,7 +27,8 @@ The knowledge base is text-only by design. From
 
 Photos are not corpus material either
 ([`PHOTO_RAG_STATUS.md`](PHOTO_RAG_STATUS.md)): a photo attached in chat is
-question context (`POST /v1/chat/analyze-photo`), never a document.
+question context (`POST /v1/chat/analyze-photo`). It is kept as a file of that
+chat session, so a photo workflow can be given it, and is never indexed.
 
 ## The single declaration
 

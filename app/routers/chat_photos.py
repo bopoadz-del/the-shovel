@@ -12,6 +12,10 @@ Routing them through ``/v1/projects/<pid>/documents`` forced
 ownership checks that 404'd whenever a user opened a shared admin-
 approved project. This endpoint:
   * accepts any signed-in user (no project ownership required)
+  * given the open chat (``project_id`` and ``session_id``), keeps the photo
+    as a file of that chat session, never indexed, and returns its record:
+    the photo workflows take a photo by document id. Without them nothing
+    is kept
   * writes the photo to an ephemeral temp file
   * runs YOLO-Worldv2 ONNX inference via the image block
   * returns observations + tiered vest/hat verdicts
@@ -213,8 +217,18 @@ def _attachment_marker(name: str, observations: List[str], text: str, truncated:
 async def analyze_chat_photo(
     file: UploadFile = File(...),
     display_name: Optional[str] = Form(None),
+    project_id: Optional[str] = Form(None),
+    session_id: Optional[str] = Form(None),
     auth: dict = Depends(require_user),
 ) -> Dict[str, Any]:
+    from app.routers import projects as projects_router
+
+    keep = bool(project_id and session_id)
+    if keep:
+        # Checked before any byte is stored: the caller can open the project
+        # and the session is one of that project's that the caller may use.
+        session_id = projects_router._session_id_for_upload(
+            project_id, session_id, auth["user_id"])
     original_name = upload_limits.upload_display_name(display_name, file.filename) or "photo.jpg"
     original_name = upload_limits.typed_upload_name(original_name, file.file)
     _, ext = os.path.splitext(original_name.lower())
@@ -282,8 +296,12 @@ async def analyze_chat_photo(
             summary = {"count": len(detections), "top": top}
 
         image_text, image_text_truncated = _image_text(body)
+        kept = await projects_router.keep_chat_photo(
+            project_id, session_id, original_name, file, _MAX_PHOTO_BYTES,
+            auth["user_id"]) if keep else None
 
         return {
+            **({"document": kept} if kept else {}),
             "filename": original_name,
             "size_bytes": len(data),
             "person_count": person_count,

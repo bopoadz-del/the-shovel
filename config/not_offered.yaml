@@ -24,6 +24,9 @@ actions:
   bim_clash_detection: {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
   bim_extract:         {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
   digital_twin_sync:   {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: BIM"}
+  # Owner, 27 Dec: "track_progress by photo Keep it . Just turn it off". It
+  # compares site photos with a BIM model, and refuses without one.
+  track_progress:      {because: switched_off, switch: PHOTO_PROGRESS_ENABLED, workflow: track_progress}
   jetson_dispatch:     {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Jetson"}
   cde_poll_events:     {because: owner_dropped, said: "27 Dec order: the owner's drops stay dropped: Aconex"}
 
@@ -70,6 +73,9 @@ blocks:
   file_hasher:     {because: infrastructure}
   async_processor: {because: infrastructure}
   webhook:         {because: infrastructure}
+  # Fetches any address from inside the network: held to privileged callers
+  # (app/core/privileges.py), as webhook, mcp_consumer and sandbox are.
+  web:             {because: infrastructure}
   mcp_adapter:     {because: infrastructure}
   mcp_consumer:    {because: infrastructure}
   ml_loop:         {because: infrastructure}

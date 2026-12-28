@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { getToken } from '../lib/token'
 import { asciiUploadName, isImageUpload, unreadableFileMessage } from './uploadName'
-import { withSessionId } from './sessionDocuments'
+import { withPhotoChat, withSessionId } from './sessionDocuments'
 import './ChatComposer.css'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8000'
@@ -301,7 +301,10 @@ export default function ChatComposer({
       const endpoint = isImage
         ? `${API_BASE}/v1/chat/analyze-photo`
         : `${API_BASE}/v1/projects/${projectId}/documents`
-      if (!isImage) {
+      if (isImage) {
+        // The open chat keeps the photo, so a photo workflow can be given it.
+        withPhotoChat(fd, projectId, sessionId)
+      } else {
         fd.append('role', role)
         withSessionId(fd, sessionId)
       }

@@ -17,6 +17,7 @@ import {
   sessionDocumentsView,
   uploadNotice,
   uploadSessionFor,
+  withPhotoChat,
   withSessionId,
 } from './sessionDocuments.js'
 
@@ -30,6 +31,14 @@ test('an upload in a session carries its id; without one it carries none', () =>
   assert.deepEqual(inSession.fields, [['session_id', 'ws-p1-abc']])
   for (const none of [null, undefined, '', '   ']) {
     assert.deepEqual(withSessionId(new FakeForm(), none).fields, [])
+  }
+})
+
+test('a photo names the open chat only when both its project and session are known', () => {
+  assert.deepEqual(withPhotoChat(new FakeForm(), 'p1', 'ws-p1-a').fields, [['project_id', 'p1'], ['session_id', 'ws-p1-a']])
+  assert.deepEqual(withPhotoChat(new FakeForm(), 'p2', 'ws-p2-b').fields, [['project_id', 'p2'], ['session_id', 'ws-p2-b']])
+  for (const [p, s] of [['p1', null], [undefined, 'ws-p1-a'], ['', ' ']]) {
+    assert.deepEqual(withPhotoChat(new FakeForm(), p, s).fields, [])
   }
 })
 
