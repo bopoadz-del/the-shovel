@@ -139,7 +139,7 @@
     },
     {
       "id": "formula:tolerance_check",
-      "fingerprint": "sha256:d5f044a12d4e3b5a",
+      "fingerprint": "sha256:e2663e99ef581785",
       "approved": true,
       "purpose": "Whether a measured value lies within a specified value plus or minus its tolerances, with the deviation, the two limits and the margin left (negative when outside); the minus tolerance is the plus one when not given, and the specified value and tolerance are asked for, never assumed.",
       "not_to_be_confused_with": [

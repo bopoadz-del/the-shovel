@@ -1309,6 +1309,21 @@ def convert_written_units(name: str, values: Dict[str, Any],
         if failed:
             continue
         out[key] = converted if p.kind == "series" and isinstance(value, (list, tuple)) else converted[0]
+    # Inputs that share one unit, named by a sibling input: when that unit is
+    # not given, a unit written on one of them says nothing about a bare
+    # figure on another. The bare one's unit is asked for, never taken from
+    # its neighbour.
+    for sibling in sorted({p.unit_from for p in params.values() if p.unit_from}):
+        if str(values.get(sibling) or "").strip() not in ("", "-"):
+            continue
+        group = [k for k, p in params.items() if p.unit_from == sibling and values.get(k) is not None
+                 and p.kind != "series"]
+        with_unit = [k for k in group
+                     if str((value_and_unit(values[k]) or (0, ""))[1]).strip() not in ("", "-")]
+        if with_unit:
+            for key in (k for k in group if k not in with_unit):
+                rejected.append(_unit_rejection(params[key], values[key],
+                                                "needs_conversion_input", needs=[sibling]))
     # Currency flows from the data: a money (or money-per-time) value carries
     # its currency in its unit ("SAR/day", "AED"). When the formula takes a
     # currency label and none was supplied, adopt the currency of the first
