@@ -32,6 +32,11 @@ _LOG = logging.getLogger(__name__)
 
 OPERATORS = ("add", "subtract", "multiply", "divide")
 
+#: The other ways an operator is written, each as the operator it is.
+_WRITTEN = {"+": "add", "plus": "add", "-": "subtract", "\u2212": "subtract", "minus": "subtract",
+            "*": "multiply", "x": "multiply", "\u00d7": "multiply", "times": "multiply",
+            "/": "divide", "\u00f7": "divide", "over": "divide", "divided by": "divide"}
+
 #: A value's declared unit: a bare number. Its real unit is given beside it
 #: (``a_unit`` / ``b_unit``); a value written with a unit is refused and asked
 #: for by its label, so the unit goes where the arithmetic reads it.
@@ -148,6 +153,7 @@ def arithmetic_step(operator: str, a: float, b: float, a_unit: str = "-", b_unit
     by a scale (another kind, two currencies, a temperature), or a division
     by zero is refused with the reason -- never a guessed result."""
     op = str(operator or "").strip().lower()
+    op = _WRITTEN.get(op, op)
     if op not in OPERATORS:
         return {"error": f"operator must be one of {', '.join(OPERATORS)}"}
     x, y = finite_number(a), finite_number(b)

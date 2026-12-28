@@ -87,6 +87,19 @@ def _number(value: Any) -> Optional[float]:
     return finite_number(value)
 
 
+def _given_word(value: Any) -> Any:
+    """The word or the yes/no a given holds, as it is held; None for
+    anything else, and for a figure written with its unit ("10 h"): that
+    is a number whose unit belongs in ``unit``."""
+    from app.lib.formula_registry import value_and_unit
+
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip() and value_and_unit(value) is None:
+        return value.strip()
+    return None
+
+
 def _given_problems(given: Any) -> List[str]:
     if not isinstance(given, dict):
         return ["a given must be an object"]
@@ -101,7 +114,16 @@ def _given_problems(given: Any) -> List[str]:
         # A date is text under its tag, never a number: 20410310 is a number.
         problems.append(f"given {gid or '?'} is a date: write its value as text, YYYY-MM-DD")
     elif _number(given.get("value")) is None:
-        problems.append(f"given {gid or '?'} has no numeric value (a date is written as text, YYYY-MM-DD)")
+        if _given_word(given.get("value")) is None:
+            problems.append(f"given {gid or '?'} holds a number, a date (text, YYYY-MM-DD), a word or "
+                            "a yes/no; a figure written with its unit goes in as the number, with "
+                            "the unit in unit")
+        elif unit not in ("", "-"):
+            # A unit says the value is a figure: a figure written in words
+            # ("twenty", nr) is written as the number.
+            problems.append(f"given {gid or '?'} is a word or a yes/no, which has no unit: write its "
+                            "unit as '-', or write a figure as the number, with the unit in unit")
+        return problems  # a word or a yes/no carries no unit: it is held as it is
     if not unit:
         problems.append(f"given {gid or '?'} has no unit (write '-' for a pure number)")
     return problems
@@ -253,6 +275,9 @@ def apply_update(sheet: Dict[str, Any], update: Any) -> Tuple[Dict[str, Any], Li
         day = _date(given["value"])
         if day is not None:
             entry.update(kind="date", value=day, unit=DATE_UNIT)
+        elif entry["value"] is None:
+            word = _given_word(given["value"])
+            entry.update(kind="flag" if isinstance(word, bool) else "text", value=word, unit="-")
         if _changed(out["givens"], entry, ("value", "unit", "kind")):
             replaced.add(entry["id"])
         else:

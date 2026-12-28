@@ -333,15 +333,16 @@ def sheet_schemas() -> List[Dict[str, Any]]:
     given = {"type": "object", "properties": {
         "id": {"type": "string", "description": "g1, g2, ..."},
         "what": {"type": "string"},
-        "value": {"type": ["number", "string"],
+        "value": {"type": ["number", "string", "boolean"],
                   "description": "the figure alone, as a number, its unit apart in unit (50 and mm, never "
-                                 "\"50 mm\"); a date is written as text, YYYY-MM-DD, never as a number. A "
-                                 "grade, a code, a name, a wording or a list is not a given: write it in "
-                                 "the step's inputs"},
+                                 "\"50 mm\"); a date is written as text, YYYY-MM-DD, never as a number; "
+                                 "a word (a status, a weekday, a wording) or a yes/no is held as it is "
+                                 "written. A list is not a given: write it in the step's inputs"},
         "unit": {"type": "string", "description": "the value's unit, written the way the formula's "
                                                   "input takes it in the calculator list (a percentage "
                                                   "is %, whatever period the document says it runs "
-                                                  "over); '-' for a pure number; 'date' for a date"},
+                                                  "over); '-' for a pure number, a word or a yes/no; "
+                                                  "'date' for a date"},
         "source": {"type": "string", "description": (
             "user; or the id or file name of what it was read from, as the platform printed it, "
             "then the page or clause; own_working for a run_code result; "
