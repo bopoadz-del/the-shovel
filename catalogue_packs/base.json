@@ -492,7 +492,7 @@
     },
     {
       "id": "tool:fetch_document",
-      "fingerprint": "sha256:4062e45618db1e0e",
+      "fingerprint": "sha256:45843e019dc7279e",
       "stage": 100,
       "approved": true,
       "purpose": "Reads one document's text by id or exact stored name, a fixed length at a time (partial_read: part of a scan). A long one comes in parts: read_to of its length (of) ends this part; next gives the call for the next part (start); or search inside it by document_id. Of several sharing a name the project's own is read first; the others are reached by id; a value naming none lists names holding it.",
@@ -522,7 +522,7 @@
     },
     {
       "id": "tool:list_project_documents",
-      "fingerprint": "sha256:679c117a25f51d98",
+      "fingerprint": "sha256:ae57dc5d8f8ca5b6",
       "stage": 100,
       "approved": true,
       "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries with the same file name are told apart by id. With filename (words of the name) or doc_type it lists only the documents that match, and matching counts them; when none matches, types says which types the project holds.",
@@ -556,7 +556,7 @@
     },
     {
       "id": "tool:search_general_knowledge",
-      "fingerprint": "sha256:86d1a6f39080f98d",
+      "fingerprint": "sha256:6cb6923dbb2bf2d3",
       "stage": 100,
       "approved": true,
       "purpose": "Searches the platform's general-knowledge library (standards, codes, guidance and training material), not this project's documents: one call searches every configured library and returns the best top_k passages by score (default 5, at most 20), each cited as general knowledge. With no library configured it returns an error that says so, not an empty search.",
@@ -573,10 +573,10 @@
     },
     {
       "id": "tool:search_project_documents",
-      "fingerprint": "sha256:a1f9247e9f504883",
+      "fingerprint": "sha256:b8825cc7fd394c8b",
       "stage": 100,
       "approved": true,
-      "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5). Without document_id: one result per document, its best-matching pages. With document_id: only that document's passages, up to top_k, each with its page: the way to a later part of one long document. A ranked sample, never every row: no complete count or total.",
+      "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5). Without document_id: one result per document, its best-matching pages. With doc_type: one result per document of that type only, its best-matching pages: the way to search every volume of one kind of document in one call. With document_id: only that document's passages, up to top_k, each with its page: the way to a later part of one long document. A ranked sample, never every row: no complete count or total.",
       "not_to_be_confused_with": [
         {
           "id": "tool:search_general_knowledge",
@@ -690,7 +690,7 @@
     },
     {
       "id": "tool:drawing_measures_read",
-      "fingerprint": "sha256:8bb5cf74ace14103",
+      "fingerprint": "sha256:9393bc58ce957afb",
       "stage": 100,
       "approved": true,
       "purpose": "Reads the geometry of a drawing file, a .dxf or a .pdf, one the project holds or one the user attached to the message, named by the document id given for it or its file name. From a .dxf: the unit the drawing declares, and each line and closed shape with its layer, length in metres and area in square metres, with the totals by layer. From a .pdf: the vector shapes on each page, sized in page points (1/72 inch), not metres, because the drawing's scale is not applied. A page at a time. A .dwg is not read: the reply gives the plain reason and says to export a .dxf or a .pdf from the CAD software. It gives lengths and areas only: a volume needs a thickness or height from the drawing's notes or the user, through a calculator, and none is assumed here.",

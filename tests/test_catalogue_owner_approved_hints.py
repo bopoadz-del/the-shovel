@@ -72,6 +72,8 @@ from app.lib import formula_registry
 #: backfill_volume was re-worded again on 12 Dec (P6, P7: a structure larger
 #: than the excavation is refused by name); its pin was recomputed with that
 #: purpose in.
+#: search_project_documents gained the sentence on a search by document type on the
+#: owner's order of 29 Dec, in the owner's words; its pin was recomputed with it in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -99,7 +101,7 @@ APPROVED_HINT_SHA256 = {
     "knowledge:thermal.monitoring_protocol": "398720e18695a2f13a330a59ebb82ad7c12406f26ed5b449aedf0edf862e0524",
     "knowledge:boq_units_of_measurement": "704e49c7194e3f2355ec12596ed4d560d4d9e35e6b0905a0b5d47f4162abfa41",
     "knowledge:cesmm4_classification_guide": "9f5a28ea038d22031f2f9990a24387f5a7f18e20914635bef1dd528928dcc0d5",
-    "tool:search_project_documents": "37504ff6024028b41fa78dc362b824fe197ed820569be105cc8c46dedc0af81b",
+    "tool:search_project_documents": "0fab1db1858e7d4733d4a0c9770d094bb57f31ea2d1584e6ff8dd715e16054b6",
     "tool:search_general_knowledge": "80e484afec4d277e2dfd0320cea461fedb5e281f559a9bd5c1cf11ecfd39a798",
     "tool:bill_rows_read": "a85ad4e918cb6a2b843f4490f1f809e1e6c9cb9fd3653d4755eee4f87c88a4bd",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",

@@ -105,6 +105,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                 "description": (
                     "Search inside this project's documents (including imported Drive files). "
                     "Without document_id: the best passage of each matching document. With "
+                    "doc_type: the same, kept to the documents of that one type. With "
                     "document_id: only that document's passages, several of them, each with its page."
                 ),
                 "parameters": {
@@ -118,6 +119,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
                         # string here works at runtime.
                         "top_k": {"type": ["integer", "string"], "description": "Max number of results (default 5)."},
                         "document_id": {"type": "string", "description": "Optional: search inside this one document only (the id from a search result or the document list)."},
+                        "doc_type": {"type": "string", "description": "Optional: one document type as the register writes it, such as specification; the search is kept to the documents of that type."},
                     },
                     "required": ["query"],
                 },

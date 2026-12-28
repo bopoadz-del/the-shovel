@@ -122,7 +122,7 @@
       "required": ["approved", "purpose", "not_to_be_confused_with"],
       "properties": {
         "approved": { "type": "boolean", "description": "The owner has approved this hint. Only an approved hint is shown to the model." },
-        "purpose": { "type": "string", "maxLength": 400, "description": "What the capability is for, in one or two plain sentences. Empty: not written yet (a gap)." },
+        "purpose": { "type": "string", "maxLength": 600, "description": "What the capability is for, in one or two plain sentences. Empty: not written yet (a gap)." },
         "not_to_be_confused_with": {
           "type": "array",
           "items": {

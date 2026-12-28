@@ -226,12 +226,15 @@ def rag_inject_job(kwargs: dict, caller_role: Optional[str]):
 
 def search_documents_job(project_id: str, query: str, top_k: int, caller_role: Optional[str],
                          exclude_chunk_ids: frozenset = frozenset(),
-                         document_id: Optional[str] = None, subject_passes: bool = True):
+                         document_id: Optional[str] = None, subject_passes: bool = True,
+                         doc_type: Optional[str] = None):
     _as_caller(caller_role)
     from app.core.doc_index import _search_project_documents_traced
 
+    # Named only when given: a search without a type is called as before.
+    kind = {"doc_type": doc_type} if doc_type else {}
     return _search_project_documents_traced(project_id, query, top_k, exclude_chunk_ids, document_id,
-                                            subject_passes)
+                                            subject_passes, **kind)
 
 
 def project_is_rag_ready_job(project_id: str) -> bool:

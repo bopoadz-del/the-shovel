@@ -95,6 +95,7 @@ async def handle_delegate_to_agent(call: ToolCall) -> dict:
     "query": Param(label="what to look for", kind="text", required=True, for_reader=True),
     "top_k": Param("nr", 1, 100, label="number of passages", kind="integer", required=False),
     "document_id": Param(label="document id", kind="text", required=False),
+    "doc_type": Param(label="document type", kind="text", required=False, for_reader=True),
 })
 async def handle_search_project_documents(call: ToolCall) -> dict:
     """The ``search_project_documents`` tool."""
@@ -138,6 +139,24 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
     # Without a document_id the call is made exactly as before -- the argument
     # is added only when one is given, so nothing changes for a project search.
     scope = {} if document_id is None else {"document_id": document_id}
+    searched = (f"the document {document_id}" if document_id else
+                "every indexed document of this project, the company's library and the platform's general knowledge")
+    # Optional: keep the search to the documents of one type, as the register
+    # writes it. A type it does not hold is answered as the document list
+    # answers it: with the types there are.
+    doc_type = (args.get("doc_type") or "").strip() or None
+    if doc_type and document_id is None:
+        from app.agents.runtime import _off_loop
+        from app.core import document_ref
+
+        placed, types = await _off_loop(document_ref.of_type, project_id, doc_type)
+        if not placed:
+            return {"name": "search_project_documents", "ok": True, "result": {
+                "results": [], "searched": f"documents of type {doc_type}",
+                "passages_found": 0, "matching_documents": 0, "types": types}}
+        scope["doc_type"] = doc_type
+        searched = (f"the {sum(len(ids) for _owner, _layer, ids in placed)} documents of type {doc_type} "
+                    "in this project and the company's library")
     results = await search_project_documents(
         project_id, query, top_k, trace_path="tool", turn=turn,
         conversation_id=getattr(call, "conversation_id", None),
@@ -150,8 +169,7 @@ async def handle_search_project_documents(call: ToolCall) -> dict:
 
     skipped = turn.last_skipped if turn is not None else 0
     extra: dict = {
-        "searched": f"the document {document_id}" if document_id else
-        "every indexed document of this project, the company's library and the platform's general knowledge",
+        "searched": searched,
         "passages_found": len(results) if turn is None else turn.last_handed,
     }
     if skipped:
