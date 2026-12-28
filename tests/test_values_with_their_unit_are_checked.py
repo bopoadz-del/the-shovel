@@ -122,11 +122,14 @@ def _sibling_formulas():
     return found
 
 
-def test_the_formulas_with_a_sibling_unit_are_these():
-    assert {n: {s: sorted(k) for s, k in g.items()} for n, g in _sibling_formulas().items()} == {
-        "pe_unit_convert": {"from_unit": ["value"]},
-        "crew_days_from_rate_row": {"quantity_unit": ["quantity"]},
-        TOL: {"unit": ["measured", "specified", "tolerance_minus", "tolerance_plus"]}}
+@pytest.mark.parametrize("name,groups", [
+    ("pe_unit_convert", {"from_unit": ["value"]}),
+    ("crew_days_from_rate_row", {"quantity_unit": ["quantity"]}),
+    (TOL, {"unit": ["measured", "specified", "tolerance_minus", "tolerance_plus"]})])
+def test_the_formulas_with_a_sibling_unit_are_these(name, groups):
+    found = _sibling_formulas()
+    assert set(found) == {"pe_unit_convert", "crew_days_from_rate_row", TOL}
+    assert {sibling: sorted(keys) for sibling, keys in found[name].items()} == groups
 
 
 @pytest.mark.parametrize("name,values", [
