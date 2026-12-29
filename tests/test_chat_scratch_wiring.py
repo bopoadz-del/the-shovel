@@ -32,7 +32,10 @@ import pytest
 
 from app.core import agent_memory, shovel_memory
 
-_MARKER = "this chat"
+#: The scratch label as a record's line prints it, and the note that explains it: a tool's
+#: own description may say "this chat" too.
+_MARKER = ", this chat"
+_LEGEND = "A record marked 'this chat'"
 
 
 @pytest.fixture(autouse=True)
@@ -97,10 +100,12 @@ def test_core_build_messages_shows_the_scratch_only_in_its_own_chat(monkeypatch,
     mine = agent._build_messages("the crews?", [], project_id="p1", user_id="u1",
                                  conversation_id=own)
     assert _MARKER in _system_text(mine)
+    assert _LEGEND in _system_text(mine)
     assert "the crews are noted in the daily report" in _system_text(mine)
     theirs = agent._build_messages("the crews?", [], project_id="p1", user_id="u1",
                                    conversation_id=other)
     assert _MARKER not in _system_text(theirs)
+    assert _LEGEND not in _system_text(theirs)
     assert "the crews are noted in the daily report" not in _system_text(theirs)
 
 
@@ -114,8 +119,10 @@ def test_driver_context_messages_shows_the_scratch_only_in_its_own_chat(monkeypa
     _patch_records(monkeypatch, [_scratch_row(own)])
     mine = context.messages("the crews?", None, "p1", "u1", None, own)
     assert _MARKER in _system_text(mine)
+    assert _LEGEND in _system_text(mine)
     theirs = context.messages("the crews?", None, "p1", "u1", None, other)
     assert _MARKER not in _system_text(theirs)
+    assert _LEGEND not in _system_text(theirs)
     assert "the crews are noted in the daily report" not in _system_text(theirs)
 
 
@@ -132,9 +139,11 @@ def test_a_core_turn_carries_the_scratch_only_in_its_own_chat(monkeypatch, own, 
                            user_id="u1", conversation_id=own))
     assert seen, "the model was never called"
     assert _MARKER in _system_text(seen[-1])
+    assert _LEGEND in _system_text(seen[-1])
     asyncio.run(agent.chat("the crews?", api_key="test-key", project_id="p1",
                            user_id="u1", conversation_id=other))
     assert _MARKER not in _system_text(seen[-1])
+    assert _LEGEND not in _system_text(seen[-1])
     assert "the crews are noted in the daily report" not in _system_text(seen[-1])
 
 
@@ -168,9 +177,11 @@ def test_a_streamed_turn_carries_the_scratch_only_in_its_own_chat(monkeypatch, o
     assert own in seen_chats
     assert seen, "the model was never called"
     assert _MARKER in _system_text(seen[-1])
+    assert _LEGEND in _system_text(seen[-1])
     asyncio.run(run(other))
     assert seen_chats[-1] == other
     assert _MARKER not in _system_text(seen[-1])
+    assert _LEGEND not in _system_text(seen[-1])
 
 
 # ── M21: the driver loop hands the turn's chat to context.messages ──────────
@@ -200,8 +211,10 @@ def test_a_driver_turn_carries_the_scratch_only_in_its_own_chat(monkeypatch, own
     asyncio.run(run(own))
     assert seen, "the model was never called"
     assert _MARKER in _system_text(seen[-1])
+    assert _LEGEND in _system_text(seen[-1])
     asyncio.run(run(other))
     assert _MARKER not in _system_text(seen[-1])
+    assert _LEGEND not in _system_text(seen[-1])
     assert "the crews are noted in the daily report" not in _system_text(seen[-1])
 
 
