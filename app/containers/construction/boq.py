@@ -10,7 +10,8 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import (
-    _parse_money_str, _safe_float, _safe_iso_date, another_kind, as_number, as_paths, as_rows, as_table, as_text,
+    InputOfAnotherKind, _parse_money_str, _safe_float, _safe_iso_date, another_kind, as_number, as_paths, as_rows,
+    as_table, as_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -314,55 +315,6 @@ def _carbon_quantities_from_message(text: str) -> Dict[str, float]:
     return out
 
 
-#: Taking the advance back, and what secures it: neither is the advance's size.
-_ADVANCE_TAKEN_BACK = r"recover|amorti[sz]|deduct|repa(?:id|y)"
-_ADVANCE_SECURED = r"guarantee|bond|security"
-
-
-def _advance_figures(t: str) -> tuple:
-    """The amounts and the percentages a message (in lower case) gives as the
-    advance's own size, in its order, a stated nil among them, and the
-    percentages it gives as the rate the advance is taken back at.
-
-    A figure belongs to the words beside it: those before it, back to the
-    figure before, in its own part of the sentence; or, for a percentage, the
-    word "advance" right after it. Words that follow a percentage as its own
-    label ("20% advance payment") do not also label the next figure. A figure
-    whose words speak of taking the advance back is not the advance's size,
-    and a nil guarantee is not a nil advance."""
-    amounts: List[float] = []
-    percents: List[float] = []
-    rates: List[float] = []
-    figures = list(re.finditer(_FIG_NUM, t))
-    start, labelled = 0, False
-    for i, hit in enumerate(figures):
-        rate = re.match(r"\s*(?:%|percent)", t[hit.end():])
-        end = hit.end() + (rate.end() if rate else 0)
-        before = t[start:hit.start()]
-        if labelled:
-            parts = re.split(r"[,;.\n]|\b(?:and|with)\b", before, maxsplit=1)
-            before = parts[1] if len(parts) > 1 else "" if rate else before
-        before = next((part for part in reversed(re.split(r"[,;.]", before)) if re.search(r"[a-z]", part)), "")
-        joined = re.split(r"\b(?:and|with)\b", before)[-1]
-        before = joined if "advance" in joined else before
-        following = t[end:figures[i + 1].start() if i + 1 < len(figures) else len(t)]
-        after = re.split(r"[,;.\n]|\b(?:and|with)\b", following, maxsplit=1)[0]
-        named = bool(re.search(rf"advance{_FIG_GAP}$", before))
-        own = named and not re.search(_ADVANCE_TAKEN_BACK, before)
-        if rate and (after != following or hit is figures[-1]) and re.match(r"\s*(?:recovery|amorti[sz]ation)\b", after):
-            own = False
-        label_after = bool(rate and re.match(r"\s+advance\b", after))
-        if label_after and not re.search(_ADVANCE_TAKEN_BACK, after):
-            own = True
-        value = _parse_money_str(hit.group(1))
-        if rate and value is not None and not own and (named or label_after):
-            rates.append(value)
-        if own and value is not None and (value or not re.search(_ADVANCE_SECURED, before + after)):
-            (percents if rate else amounts).append(value)
-        start, labelled = end, label_after
-    return amounts, percents, rates
-
-
 def _payment_figures_from_message(text: str) -> Dict[str, float]:
     """Deterministically parse IPC figures out of a chat message.
 
@@ -454,17 +406,19 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
         out["advance_recovery_percent"] = v
     # The advance amount is read whether or not a recovery rate was stated:
     # an ask giving both must not lose the advance (recovery would be 0).
-    # The figure is the advance's own, never its recovery's: _advance_figures.
-    amounts, percents, rates = _advance_figures(t)
-    if rates:
-        out.setdefault("advance_recovery_percent", rates[0])
-    # A figure further from the word is taken only when nothing nearer was read.
-    v = (next((x for x in amounts if x), 0.0) if amounts else None if percents
-         else _amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}") or None)
-    if v is not None:
+    v = _amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}")
+    if v:
         out["advance_payment"] = v
-    if percents:
-        out["advance_percent"] = next((x for x in percents if x), 0.0)
+    # The advance's own size, never its recovery rate: a "recover" word
+    # between the label and the rate (or right after the label, when the
+    # rate comes first) makes it the recovery rate, read above.
+    _not_recovery = r"(?![^0-9%]{0,30}?recover)"
+    v = (
+        _percent(rf"advance(?:\s+payment)?{_not_recovery}{_FIG_GAP}{_FIG_PCT}")
+        or _percent(rf"{_FIG_PCT}\s+advance(?!\s+(?:payment\s+)?recover)")
+    )
+    if v is not None:
+        out["advance_percent"] = v
     # The amount certified before this period is named by a word saying
     # "before" next to a form of "certify", in either order and in any of
     # its inflections: "previous certificates", "previously certified",
@@ -509,6 +463,16 @@ def _first_figure(name: str, values: Any) -> tuple:
     return 0.0, given
 
 
+def _advance_as_given(amounts: Any, percents: Any) -> tuple:
+    """The advance's amount and percentage as the inputs give them, and
+    whether they give it as nil: a 0 given, and no figure above it. An advance
+    given as nil is not looked for in the message: whoever filled the inputs
+    has read it."""
+    amount, amount_given = _first_figure("advance_payment", amounts)
+    percent, percent_given = _first_figure("advance_percent", percents)
+    return amount, percent, amount == 0 and percent == 0 and (amount_given or percent_given)
+
+
 def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, Any]:
     """Fill an IPC tool-args dict from the operator ask.
 
@@ -520,6 +484,12 @@ def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, A
     """
     out: Dict[str, Any] = dict(existing or {})
     fig = _payment_figures_from_message(text)
+    try:
+        nil = _advance_as_given((out.get("advance_payment"),), (out.get("advance_percent"),))[2]
+    except InputOfAnotherKind:
+        nil = False  # the certificate names the input it cannot read
+    if nil:
+        fig = {key: val for key, val in fig.items() if key not in ("advance_payment", "advance_percent")}
     for key, val in fig.items():
         if out.get(key) in _IPC_EMPTY:
             out[key] = val
@@ -992,13 +962,12 @@ class ConstructionBoqMixin:
         )
         retention_pct = (as_number(stated_retention if stated_retention is not None
                                    else fig.get("retention_percent", 10), "retention_percent") or 0.0) / 100.0
-        advance_payment, amount_given = _first_figure("advance_payment", (
-            p.get("advance_payment"), data.get("advance_paid"), data.get("advance_payment"),
-            fig.get("advance_payment")))
-        advance_pct, percent_given = _first_figure("advance_percent", (
-            p.get("advance_percent"), data.get("advance_percent"), fig.get("advance_percent")))
-        # Given, and nil wherever it was given.
-        advance_nil = advance_payment == 0 and advance_pct == 0 and (amount_given or percent_given)
+        advance_payment, advance_pct, advance_nil = _advance_as_given(
+            (p.get("advance_payment"), data.get("advance_paid"), data.get("advance_payment")),
+            (p.get("advance_percent"), data.get("advance_percent")))
+        if not advance_nil:
+            advance_payment = advance_payment or fig.get("advance_payment", 0.0)
+            advance_pct = advance_pct or fig.get("advance_percent", 0.0)
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
         stated_recovery = next(

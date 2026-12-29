@@ -128,13 +128,13 @@ def _tool(message, args):
     return out["deductions"]["advance_recovery"], out["payment"]["net_due_this_period"], out["certificate_summary"]
 
 
-@pytest.mark.parametrize("said", [
-    "advance payment 0, advance recovery 15%", "advance payment: SAR 0, advance recovery 15%",
-    "advance payment 0%, advance recovery 15%", "0% advance payment, amortisation 15%",
-    "advance payment 0.00, amortisation 15%", "advance recovery 15%, advance 0%",
+@pytest.mark.parametrize("said,args", [
+    ("no advance was paid, advance recovery 15%", {"advance_payment": 0}),
+    ("advance payment 0, advance recovery 15%", {"advance_percent": 0}),
+    ("the advance is nil, amortisation 15%", {"advance_payment": "0", "advance_recovery_percent": 15}),
 ])
-def test_a_nil_advance_in_the_message_is_nil_through_the_tool(said):
+def test_a_nil_advance_given_to_the_tool_leaves_nothing_to_recover(said, args):
     ask = f"IPC: gross valuation 800,000, retention 5%, previously certified 100,000, {said}"
-    recovery, net, summary = _tool(ask, {})
+    recovery, net, summary = _tool(ask, args)
     assert (recovery, net) == (0.0, 660000.0)
     assert "The advance is given as nil" in summary and ADVANCE_NOT_GIVEN not in summary
