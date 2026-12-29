@@ -44,6 +44,13 @@ def test_an_advance_given_as_nil_leaves_nothing_to_recover(place, nil, message):
     ("advance payment 60,000", {"advance_payment": "", "advance_percent": None}, 60000.0, False),
     ("advance payment 90,000", {"advance_payment": 30000}, 30000.0, False),
     ("the advance is nil, amortisation 15%", {"advance_payment": 0}, 0.0, True),
+    ("advance payment 60,000", {"advance_payment": 0}, 0.0, True),           # a nil in the inputs is final
+    ("advance payment 60,000", {"advance_percent": "0"}, 0.0, True),
+    ("0% advance, advance recovery 15%", {}, 0.0, True),                     # the one nil the message reader reads
+    ("0% advance, advance payment 60,000", {}, 60000.0, False),
+    ("contract value 1,000,000, 4% advance as agreed when the works began", {}, 40000.0, False),
+    ("contract value 1,000,000, advance payment 60,000", {"advance_payment": "0", "advance_percent": 4}, 40000.0, False),
+    ("contract value 1,000,000, advance payment 60,000", {"advance_payment": "0", "advance_percent": "5%"}, 50000.0, False),
     ("no advance paid, retention 5%, amortisation 15%", {"advance_percent": 0}, 0.0, True),
 ])
 def test_the_message_is_read_for_the_advance_only_when_the_inputs_do_not_give_it(said, given, recovery, nil):
@@ -62,6 +69,12 @@ def test_the_inputs_are_filled_from_the_message_only_where_they_give_no_nil_adva
     out = ipc_args_from_ask("gross valuation 800,000, advance payment 60,000", given)
     assert out["gross_valuation"] == 800000.0
     assert out.get("advance_payment") == (filled if filled else given.get("advance_payment"))
+
+
+@pytest.mark.parametrize("percent", [4, 12])
+def test_an_input_that_cannot_be_read_is_not_a_nil(percent):
+    out = ipc_args_from_ask(f"{percent}% advance", {"advance_payment": "to be agreed"})
+    assert (out["advance_payment"], out["advance_percent"]) == ("to be agreed", float(percent))
 
 
 @pytest.mark.parametrize("envelope,params,recovery", [

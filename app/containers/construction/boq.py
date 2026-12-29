@@ -962,12 +962,14 @@ class ConstructionBoqMixin:
         )
         retention_pct = (as_number(stated_retention if stated_retention is not None
                                    else fig.get("retention_percent", 10), "retention_percent") or 0.0) / 100.0
-        advance_payment, advance_pct, advance_nil = _advance_as_given(
-            (p.get("advance_payment"), data.get("advance_paid"), data.get("advance_payment")),
-            (p.get("advance_percent"), data.get("advance_percent")))
+        amounts = (p.get("advance_payment"), data.get("advance_paid"), data.get("advance_payment"))
+        percents = (p.get("advance_percent"), data.get("advance_percent"))
+        advance_payment, advance_pct, advance_nil = _advance_as_given(amounts, percents)
         if not advance_nil:
-            advance_payment = advance_payment or fig.get("advance_payment", 0.0)
-            advance_pct = advance_pct or fig.get("advance_percent", 0.0)
+            # The message fills only what no input was written for.
+            advance_payment = advance_payment if any(amounts) else fig.get("advance_payment", 0.0)
+            advance_pct = advance_pct if any(percents) else fig.get("advance_percent", 0.0)
+            advance_nil = advance_payment == 0 and advance_pct == 0 and fig.get("advance_percent") == 0
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
         stated_recovery = next(
