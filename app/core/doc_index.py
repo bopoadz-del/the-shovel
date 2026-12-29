@@ -5402,21 +5402,61 @@ def _passages_of_document(
     return []
 
 
+#: Most times one place's documents are ranked for one search by type.
+_TYPE_ROUNDS = 5
+
+
 def _passages_of_type(
-    placed: list[tuple[str, str, list[str]]], query: str, k: int,
+    placed: list[tuple[str, str, list[str]]], query: str, k: int, documents: int,
 ) -> list[Any]:
     """The passages that best match ``query`` among the documents ``placed``
     names (``document_ref.of_type``), ranked by the store among those
     documents only (``bm25_search`` with ``doc_ids``), whatever else the
-    project holds: up to ``k`` of each place, each labelled with its layer."""
+    project holds: up to ``k`` of each place, each labelled with its layer.
+
+    A long document can fill all ``k``. While a place has given fewer than
+    ``documents`` documents and may hold more, the rest of its documents are
+    ranked again without the ones already found."""
     from app.core.rag.vector_store import get_store
 
     out: list[Any] = []
     for owner, layer, ids in placed:
-        for c in get_store().bm25_search(owner, query, k, doc_ids=ids):
-            c.layer = layer
-            out.append(c)
+        seen: set[str] = set()
+        for _round in range(_TYPE_ROUNDS):
+            found = get_store().bm25_search(owner, query, k, doc_ids=[i for i in ids if i not in seen])
+            for c in found:
+                c.layer = layer
+                seen.add(str(c.doc_id))
+            out += found
+            if len(found) < k or len(seen) >= min(documents, len(ids)):
+                break
     return out
+
+
+def _with_the_library_placed(ranked: list[str], passages: list[Any]) -> list[str]:
+    """The document ids ``ranked``, each of the Master Corpus moved up to
+    where its words place it: after as many documents as match at least as
+    well, by the best of their ``passages`` in the store's own ranking. The
+    project's own keep their order, and the first of all stays first.
+
+    The store scores all projects on one scale (its word weights are the
+    whole table's), and a stronger match is further from zero on both
+    databases: SQLite's score is negative, PostgreSQL's positive. A document
+    the store's ranking did not give cannot be compared, so it counts as
+    matching at least as well."""
+    strength: dict[str, float] = {}
+    library: set[str] = set()
+    for c in passages:
+        doc_id = str(c.doc_id)
+        strength[doc_id] = max(strength.get(doc_id, 0.0), abs(float(c.score or 0.0)))
+        if c.layer != "own":
+            library.add(doc_id)
+    places = {d: (i, 1, 0.0) for i, d in enumerate(ranked)}
+    for doc_id in library & places.keys():
+        ahead = sum(1 for d in ranked
+                    if d != doc_id and strength.get(d, float("inf")) >= strength[doc_id])
+        places[doc_id] = min(places[doc_id], (max(ahead, 1), 0, -strength[doc_id]))
+    return sorted(ranked, key=lambda d: places[d])
 
 
 def _search_project_documents_traced(
@@ -5441,7 +5481,9 @@ def _search_project_documents_traced(
     kept to the documents the register types so, in the project's own
     documents and its company's Master Corpus (``document_ref.of_type``).
     What the project's ranking gave of them comes first, by score; then the
-    store's own ranking among those documents, in its order.
+    store's own ranking among those documents, in its order. A document of
+    the Master Corpus stands where its words place it among all of them
+    (:func:`_with_the_library_placed`).
 
     ``exclude_chunk_ids``: chunks already handed to the model this turn. They
     are left out of the rows (the trace names them ``already_handed``) and the
@@ -5513,9 +5555,10 @@ def _search_project_documents_traced(
     # one type can leave none of another in it.
     typed = bool(doc_type) and not document_id
     held: set[str] = set()
+    by_words: list[Any] = []
 
     def _scoped(pool: list[Any]) -> list[Any]:
-        nonlocal held
+        nonlocal held, by_words
         if not typed:
             return pool
         from app.core import document_ref
@@ -5525,8 +5568,9 @@ def _search_project_documents_traced(
         held = {str(getattr(c, "chunk_id", "")) for c in pool}
         kept = [c for c in pool if str(getattr(c, "doc_id", "")) in of_type]
         try:
-            kept += [c for c in _passages_of_type(placed, query, over_fetch)
-                     if str(c.chunk_id) not in held]
+            found = _passages_of_type(placed, query, over_fetch, top_k)
+            by_words = [c for c in found if str(c.chunk_id) not in exclude_chunk_ids]
+            kept += [c for c in found if str(c.chunk_id) not in held]
         except Exception:
             logger.warning("search by document type: the store's own ranking failed",
                            exc_info=True)
@@ -5678,7 +5722,11 @@ def _search_project_documents_traced(
 
     ranked = sorted(
         best.values(), key=lambda x: _rank(kept_by_doc[x["document_id"]][0]), reverse=True,
-    )[:top_k]
+    )
+    if by_words:
+        order = _with_the_library_placed([x["document_id"] for x in ranked], by_words)
+        ranked = [best[doc_id] for doc_id in order]
+    ranked = ranked[:top_k]
 
     # Pull the OCR-low-quality flag from the JSON index (if present). The
     # hybrid retriever's Chunk doesn't carry it; tests + UI need it for
