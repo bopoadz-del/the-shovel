@@ -3,6 +3,7 @@ never similar wording, nor a choice made by a document's kind or content."""
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import Any
 
 NO_DOCUMENT = "no_such_document_in_project"
@@ -53,6 +54,28 @@ def places(project_id: str) -> list[tuple[str, str]]:
     if corpus:
         out.append((corpus, MASTER_CORPUS))
     return out
+
+
+def of_type(
+    project_id: str, doc_type: Any,
+) -> tuple[list[tuple[str, str, list[str]]], dict[str, int]]:
+    """The visible documents typed ``doc_type`` (as the register writes it,
+    case ignored) in each of :func:`places`: ``[(owning project id, layer,
+    [document ids])]``, a place that holds none left out; and how many
+    documents of every type those places hold, the most first."""
+    from app.core import projects
+
+    wanted = str(doc_type or "").strip().lower()
+    found: list[tuple[str, str, list[str]]] = []
+    counts: Counter[str] = Counter()
+    for owner, layer in places(project_id):
+        docs = [d for d in projects.list_documents(owner) if _visible(d)]
+        counts.update(str(d.get("doc_type") or "") for d in docs)
+        ids = [str(d["id"]) for d in docs
+               if wanted and str(d.get("doc_type") or "").lower() == wanted]
+        if ids:
+            found.append((owner, layer, ids))
+    return found, {t: n for t, n in counts.most_common() if t}
 
 
 def locate(project_id: str, value: Any) -> tuple[dict[str, Any] | None, str, str]:

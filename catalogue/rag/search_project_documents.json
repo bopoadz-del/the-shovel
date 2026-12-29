@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Project document search",
-    "described_as": "Search inside this project's documents (including imported Drive files). Without document_id: the best passage of each matching document. With document_id: only that document's passages, several of them, each with its page.",
+    "described_as": "Search inside this project's documents (including imported Drive files). Without document_id: the best passage of each matching document. With doc_type: the same, kept to the documents of that one type. With document_id: only that document's passages, several of them, each with its page.",
     "inputs": [
       {
         "name": "query",
@@ -38,6 +38,16 @@
         "required": false,
         "basis": "",
         "described_as": "Optional: search inside this one document only (the id from a search result or the document list)."
+      },
+      {
+        "name": "doc_type",
+        "label": "document type",
+        "type": "text",
+        "unit": "",
+        "range": null,
+        "required": false,
+        "basis": "",
+        "described_as": "Optional: one document type as the register writes it, such as specification; the search is kept to the documents of that type."
       }
     ],
     "outputs": [
@@ -64,7 +74,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5). Without document_id: one result per document, its best-matching pages. With document_id: only that document's passages, up to top_k, each with its page: the way to a later part of one long document. A ranked sample, never every row: no complete count or total.",
+    "purpose": "Finds the passages of this project's documents that best match a query, in rank order, up to top_k (default 5). Without document_id: one result per document, its best-matching pages. With doc_type: one result per document of that type only, its best-matching pages: the way to search every volume of one kind of document in one call. With document_id: only that document's passages, up to top_k, each with its page: the way to a later part of one long document. A ranked sample, never every row: no complete count or total.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_general_knowledge",

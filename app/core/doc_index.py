@@ -5226,10 +5226,12 @@ async def search_project_documents(
     conversation_id: str | None = None,
     document_id: str | None = None,
     subject_passes: bool = True,
+    doc_type: str | None = None,
 ) -> list[dict[str, Any]]:
     """Search indexed documents for ``query``, returning up to ``top_k`` results.
 
-    ``document_id`` set: the search is kept to that one document's passages
+    ``document_id`` set: the search is kept to that one document's passages;
+    ``doc_type`` set: to the documents of that one type
     (see :func:`_search_project_documents_traced`).
 
     Retrieval is synchronous work -- query embedding, BM25 + vector over
@@ -5262,6 +5264,8 @@ async def search_project_documents(
     scope = () if document_id is None else (document_id,)
     if not subject_passes:
         scope = (document_id, False)
+    if doc_type:
+        scope = (document_id, subject_passes, doc_type)
     if retrieval_worker.enabled():
         # Retrieval's CPU work runs in the worker process (its own GIL).
         from app.core.privileges import caller_role
@@ -5398,6 +5402,23 @@ def _passages_of_document(
     return []
 
 
+def _passages_of_type(
+    placed: list[tuple[str, str, list[str]]], query: str, k: int,
+) -> list[Any]:
+    """The passages that best match ``query`` among the documents ``placed``
+    names (``document_ref.of_type``), ranked by the store among those
+    documents only (``bm25_search`` with ``doc_ids``), whatever else the
+    project holds: up to ``k`` of each place, each labelled with its layer."""
+    from app.core.rag.vector_store import get_store
+
+    out: list[Any] = []
+    for owner, layer, ids in placed:
+        for c in get_store().bm25_search(owner, query, k, doc_ids=ids):
+            c.layer = layer
+            out.append(c)
+    return out
+
+
 def _search_project_documents_traced(
     project_id: str,
     query: str,
@@ -5405,6 +5426,7 @@ def _search_project_documents_traced(
     exclude_chunk_ids: frozenset[str] | set[str] = frozenset(),
     document_id: str | None = None,
     subject_passes: bool = True,
+    doc_type: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search indexed documents for ``query``: ``(result rows, trace)``.
 
@@ -5414,6 +5436,12 @@ def _search_project_documents_traced(
     chunks the retriever already returned for this project and its merged
     corpora are considered, so a document the caller could not reach is not
     reached now. ``None``: unchanged, one row per document.
+
+    ``doc_type`` set (and no ``document_id``): one row per document as usual,
+    kept to the documents the register types so, in the project's own
+    documents and its company's Master Corpus (``document_ref.of_type``).
+    What the project's ranking gave of them comes first, by score; then the
+    store's own ranking among those documents, in its order.
 
     ``exclude_chunk_ids``: chunks already handed to the model this turn. They
     are left out of the rows (the trace names them ``already_handed``) and the
@@ -5479,7 +5507,41 @@ def _search_project_documents_traced(
             )
             return []
 
-    chunks = _query()
+    # A search by type keeps, of the project's ranking, the passages of that
+    # type's documents, then adds the store's ranking among those documents:
+    # the project's ranking orders every document together, so the many of
+    # one type can leave none of another in it.
+    typed = bool(doc_type) and not document_id
+    held: set[str] = set()
+
+    def _scoped(pool: list[Any]) -> list[Any]:
+        nonlocal held
+        if not typed:
+            return pool
+        from app.core import document_ref
+
+        placed, _types = document_ref.of_type(project_id, doc_type)
+        of_type = {d for _owner, _layer, ids in placed for d in ids}
+        held = {str(getattr(c, "chunk_id", "")) for c in pool}
+        kept = [c for c in pool if str(getattr(c, "doc_id", "")) in of_type]
+        try:
+            kept += [c for c in _passages_of_type(placed, query, over_fetch)
+                     if str(c.chunk_id) not in held]
+        except Exception:
+            logger.warning("search by document type: the store's own ranking failed",
+                           exc_info=True)
+        return kept
+
+    def _rank(c: Any) -> tuple[bool, float]:
+        # The two rankings score on different scales, so they are never
+        # sorted together: the store's own passages tie here, and a stable
+        # sort leaves them after the others, in the order the store gave.
+        if typed and str(getattr(c, "chunk_id", "")) not in held:
+            return False, 0.0
+        return True, float(getattr(c, "score", 0.0) or 0.0)
+
+    pool = _query()
+    chunks = _scoped(pool)
     if document_id:
         # The project's ranking may hold few or none of this document's
         # passages (it ranks every document together), so an empty reply said
@@ -5504,7 +5566,9 @@ def _search_project_documents_traced(
     # which populates the ``chunks`` table the hybrid retriever queries.
     # Only the project's OWN rows say it is indexed: the company's Master
     # Corpus layer answers every project, an unindexed one too.
-    own = [c for c in chunks if (getattr(c, "layer", None) or "own") == "own"]
+    # Read before the scope of a search by type: own rows of other types say
+    # the project is indexed.
+    own = [c for c in [*pool, *chunks] if (getattr(c, "layer", None) or "own") == "own"]
     if not own and _load_index(project_id) is None:
         try:
             for doc in _projects.list_documents(project_id, all_sessions=True):
@@ -5519,7 +5583,7 @@ def _search_project_documents_traced(
                 "swallowed %s in search_project_documents() — continuing",
                 "Exception", exc_info=True,
             )
-        chunks = _query()
+        chunks = _scoped(_query())
     if not chunks:
         return [], _empty_search_trace()
     legs = _search_leg_record(project_id)
@@ -5591,7 +5655,7 @@ def _search_project_documents_traced(
     best: dict[str, dict[str, Any]] = {}
     kept_by_doc: dict[str, list[Any]] = {}
     for doc_id, doc_chunks in grouped.items():
-        doc_chunks.sort(key=lambda c: float(c.score or 0.0), reverse=True)
+        doc_chunks.sort(key=_rank, reverse=True)
         kept = doc_chunks[:per_doc]
         kept_by_doc[doc_id] = kept
         best[doc_id] = {
@@ -5612,7 +5676,9 @@ def _search_project_documents_traced(
             "origin": _hit_origin(getattr(kept[0], "layer", None), searched_corpus),
         }
 
-    ranked = sorted(best.values(), key=lambda x: x["score"], reverse=True)[:top_k]
+    ranked = sorted(
+        best.values(), key=lambda x: _rank(kept_by_doc[x["document_id"]][0]), reverse=True,
+    )[:top_k]
 
     # Pull the OCR-low-quality flag from the JSON index (if present). The
     # hybrid retriever's Chunk doesn't carry it; tests + UI need it for
