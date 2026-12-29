@@ -22,6 +22,7 @@ exits with ``REFUSED_EXIT``.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -354,8 +355,21 @@ def _cut(text: str) -> tuple[str, int]:
     return (text, 0) if len(text) <= OUTPUT_CHARS else (text[:OUTPUT_CHARS], len(text) - OUTPUT_CHARS)
 
 
+def _own_reply_channel() -> Any:
+    """The reply to the parent goes out on a descriptor of its own, and
+    descriptor 1 is pointed at nothing: a library that writes there (an
+    optimiser's progress lines, a compiled routine) cannot spoil the reply.
+    Returns the stream the reply is written to."""
+    reply = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    nothing = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nothing, 1)
+    os.close(nothing)
+    return reply
+
+
 def main() -> None:
     request = json.loads(sys.stdin.read())
+    reply_to = _own_reply_channel()
     try:
         _limit_self(request["memory_mb"], request["cpu_s"])
         if sys.platform.startswith("linux"):
@@ -364,14 +378,15 @@ def main() -> None:
             no_text_as_code()
             _jail_self(request["folder"], request["app_root"])
     except Exception as exc:  # noqa: BLE001 - whatever stopped the locking, the code is not run and the reason is told
-        sys.stdout.write(json.dumps({"success": False, "error_type": "SandboxUnavailable",
+        reply_to.write(json.dumps({"success": False, "error_type": "SandboxUnavailable",
                                      "stdout": "", "result": None,
                                      "error": f"the sandbox did not run the code: {exc}"}))
-        sys.stdout.flush()
+        reply_to.flush()
         sys.exit(REFUSED_EXIT)
     from app.core.sandbox import run_sandboxed
 
     try:
+        said_by_libraries = sys.stdout = io.StringIO()
         ran = run_sandboxed(request["code"], state=request.get("values") or {})
         error = ran.error
         kind = ran.error_type
@@ -381,7 +396,7 @@ def main() -> None:
         if refused:
             error, kind = refused, "SandboxRefused"
         reply = {"success": ran.success, "error": error, "error_type": kind}
-        printed, printed_cut = _cut(ran.stdout or "")
+        printed, printed_cut = _cut((ran.stdout or "") + said_by_libraries.getvalue())
         reply["stdout"], reply["stdout_cut_chars"] = printed, printed_cut
         value = plain(ran.result) if ran.success else None
         if isinstance(value, str):
@@ -400,8 +415,9 @@ def main() -> None:
         text = json.dumps({"success": False, "error_type": type(exc).__name__, "stdout": "",
                            "error": f"the code gave no result that can be returned ({type(exc).__name__}: "
                                     f"{str(exc)[:300]}); bind a plain number, text, list or object to result"})
-    sys.stdout.write(text)
-    sys.stdout.flush()
+    reply_to.write(text)
+    reply_to.flush()
+    sys.stdout = reply_to
 
 
 if __name__ == "__main__":

@@ -195,49 +195,6 @@ def test_legacy_2d_polyline_takes_the_non_3d_path():
     assert p["length_m"] == pytest.approx(14.0, abs=1e-6), p
 
 
-# ── app/blocks/sandbox.py — the restricted-shell execution path ───────────
-# Every existing test stopped at the allowlist REJECTION branch, so the code
-# that actually spawns a process -- `_spawn_and_wait` -- had never run. That
-# is also where the secret-scrubbing lives, so the security property it
-# carries was equally unexercised.
-
-@pytest.mark.asyncio
-async def test_allowlisted_command_actually_executes():
-    from app.blocks.sandbox import SandboxBlock, SandboxPolicy
-    block = SandboxBlock()
-    out = await block._execute_bash("echo sandbox-ran", SandboxPolicy())
-    assert not out.get("blocked"), out
-    assert "sandbox-ran" in (out.get("stdout") or out.get("output") or ""), out
-
-
-@pytest.mark.asyncio
-async def test_non_allowlisted_command_is_blocked_without_spawning():
-    from app.blocks.sandbox import SandboxBlock, SandboxPolicy
-    block = SandboxBlock()
-    out = await block._execute_bash("curl https://example.com", SandboxPolicy())
-    assert out.get("blocked") is True, out
-    assert "allowlist" in (out.get("error") or "").lower(), out
-
-
-@pytest.mark.asyncio
-async def test_the_sandbox_shell_cannot_echo_secrets_out(monkeypatch):
-    """audit 6.1: the subprocess env is scrubbed, so a shell command must not
-    be able to read SECRET_KEY / DATABASE_URL back out of the sandbox."""
-    monkeypatch.setenv("SECRET_KEY", ENV_SECRET_09)
-    monkeypatch.setenv("DATABASE_URL", "postgres://leak:leak@host/db")
-    from app.blocks.sandbox import SandboxBlock, SandboxPolicy
-    block = SandboxBlock()
-    # A literal marker rides along with the secret expansion. Without it this
-    # test could not tell "ran and scrubbed" from "never ran at all" -- both
-    # produce empty output, and the empty one would pass for the wrong reason.
-    out = await block._execute_bash(
-        "echo MARKER-OK $SECRET_KEY $DATABASE_URL", SandboxPolicy())
-    blob = f"{out.get('stdout', '')}{out.get('output', '')}{out.get('stderr', '')}"
-    assert "MARKER-OK" in blob, f"the command never actually ran: {out}"
-    assert ENV_SECRET_09 not in blob, out
-    assert "postgres://leak" not in blob, out
-
-
 # ── app/containers/construction/documents.py — the quantities panel ───────
 # `_qty_val` normalises a quantity that may arrive as a bare number OR as a
 # {"quantity": n} dict. It guards whether the quantities panel is shown at

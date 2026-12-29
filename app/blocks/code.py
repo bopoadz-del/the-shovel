@@ -1,14 +1,9 @@
-"""Code Block - Sandboxed Python execution via subprocess + AST analysis"""
+"""Code Block - Python run in the sandbox process, with an AST analysis first"""
 
 import ast
-import os
-import subprocess
-import sys
-import tempfile
 import time
 from typing import Any, Dict
 
-from app.core.subprocess_env import scrubbed_env
 from app.core.universal_base import UniversalBlock
 import logging
 
@@ -65,88 +60,23 @@ def _analyze(code: str) -> Dict:
     }
 
 
-def _run_python(code: str, timeout: int) -> Dict:
-    syntax_err = _syntax_check(code)
-    if syntax_err:
-        return {"status": "error", "error": syntax_err, "output": "", "exit_code": 1}
+async def _run_python(code: str, timeout: int) -> Dict:
+    """One run of ``code`` in the sandbox process the ``run_code`` tool uses
+    (``app.core.sandbox_process``): no file, no network, no other process."""
+    from app.core.offload import off_loop_in
+    from app.core.sandbox_process import run_in_process
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
-        f.write(code)
-        tmpfile = f.name
-
-    try:
-        start = time.monotonic()
-        proc = subprocess.run(
-            [sys.executable, tmpfile],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            # Never hand app secrets to an executed code snippet (audit §6.1).
-            env=scrubbed_env({"PYTHONDONTWRITEBYTECODE": "1"}),
-        )
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-
-        stdout = proc.stdout[:_MAX_OUTPUT]
-        stderr = proc.stderr[:2000]
-
-        return {
-            "status": "success" if proc.returncode == 0 else "error",
-            "output": stdout,
-            "stderr": stderr if stderr else None,
-            "exit_code": proc.returncode,
-            "execution_time_ms": elapsed_ms,
-        }
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "error": f"Execution timed out after {timeout}s", "output": ""}
-    except Exception as e:
-        return {"status": "error", "error": str(e), "output": ""}
-    finally:
-        try:
-            os.unlink(tmpfile)
-        except OSError:
-            logger.debug(
-                "swallowed %s in _run_python() — continuing",
-                "OSError", exc_info=True,
-            )
-
-
-def _run_node(code: str, timeout: int) -> Dict:
-    node_bin = "node"
-    if subprocess.run(["which", node_bin], capture_output=True,
-                      env=scrubbed_env()).returncode != 0:
-        return {"status": "error", "error": "Node.js not available on this server"}
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".js", delete=False) as f:
-        f.write(code)
-        tmpfile = f.name
-
-    try:
-        start = time.monotonic()
-        proc = subprocess.run(
-            [node_bin, tmpfile],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=scrubbed_env(),  # audit §6.1
-        )
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-        return {
-            "status": "success" if proc.returncode == 0 else "error",
-            "output": proc.stdout[:_MAX_OUTPUT],
-            "stderr": proc.stderr[:2000] or None,
-            "exit_code": proc.returncode,
-            "execution_time_ms": elapsed_ms,
-        }
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "error": f"Execution timed out after {timeout}s", "output": ""}
-    finally:
-        try:
-            os.unlink(tmpfile)
-        except OSError:
-            logger.debug(
-                "swallowed %s in _run_node() — continuing",
-                "OSError", exc_info=True,
-            )
+    start = time.monotonic()
+    ran = await off_loop_in("sandbox", run_in_process, code, {}, float(timeout))
+    return {
+        "status": "success" if ran["success"] else "error",
+        "output": (ran.get("stdout") or "")[:_MAX_OUTPUT],
+        "result": ran.get("result"),
+        "error": ran.get("error"),
+        "error_type": ran.get("error_type"),
+        "exit_code": 0 if ran["success"] else 1,
+        "execution_time_ms": int((time.monotonic() - start) * 1000),
+    }
 
 
 class CodeBlock(UniversalBlock):
@@ -219,15 +149,12 @@ class CodeBlock(UniversalBlock):
             }
 
         # execute
-        if language in ("python", "py"):
-            result = _run_python(code, timeout)
-        elif language in ("javascript", "js", "node"):
-            result = _run_node(code, timeout)
-        else:
+        if language not in ("python", "py"):
             return {
                 "status": "error",
-                "error": f"Unsupported language: {language}. Supported: python, javascript",
+                "error": f"Unsupported language: {language}. Supported: python",
             }
+        result = await _run_python(code, timeout)
 
         return {
             **result,
