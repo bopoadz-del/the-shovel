@@ -10,7 +10,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = 10  # seconds
-_MAX_OUTPUT = 10_000
 
 _DANGEROUS_PATTERNS = [
     "os.system", "subprocess", "shutil.rmtree", "__import__",
@@ -68,24 +67,31 @@ async def _run_python(code: str, timeout: int) -> Dict:
 
     start = time.monotonic()
     ran = await off_loop_in("sandbox", run_in_process, code, {}, float(timeout))
-    return {
+    reply = {
         "status": "success" if ran["success"] else "error",
-        "output": (ran.get("stdout") or "")[:_MAX_OUTPUT],
+        "output": ran.get("stdout") or "",
         "result": ran.get("result"),
         "error": ran.get("error"),
         "error_type": ran.get("error_type"),
         "exit_code": 0 if ran["success"] else 1,
         "execution_time_ms": int((time.monotonic() - start) * 1000),
     }
+    # The sandbox cuts long printing and a long text result, and says by how
+    # much: a cut is passed on, so a cut list is never taken for a whole one.
+    if ran.get("stdout_cut_chars"):
+        reply["output_cut_chars"] = ran["stdout_cut_chars"]
+    if ran.get("result_cut_chars"):
+        reply["result_cut_chars"] = ran["result_cut_chars"]
+    return reply
 
 
 class CodeBlock(UniversalBlock):
-    """Python and JavaScript code execution with static analysis"""
+    """Python run in the sandbox process, with static analysis first"""
 
     auto_validate = False
     name = "code"
     version = "2.0"
-    description = "Execute Python or JavaScript code; analyze code for issues"
+    description = "Run Python code in the sandbox; analyze code for issues"
     layer = 3
     tags = ["domain", "code", "execution"]
     requires = []
@@ -107,7 +113,6 @@ class CodeBlock(UniversalBlock):
         },
         "quick_actions": [
             {"icon": "🐍", "label": "Python", "prompt": "Write Python code to"},
-            {"icon": "📜", "label": "JavaScript", "prompt": "Write JavaScript code to"},
         ],
     }
 

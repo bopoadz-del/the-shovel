@@ -73,3 +73,39 @@ def test_the_sandbox_block_says_which_block_it_is(name, version):
     block = SandboxBlock()
     block.name, block.version = name, version
     assert block.health() == {"name": name, "version": version}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("printed", "cut"), [(7000, 1000), (9500, 3500)])
+async def test_the_code_block_says_when_the_printing_was_cut(printed, cut):
+    from app.blocks.code import CodeBlock
+    from app.core.sandbox_child import OUTPUT_CHARS
+    ran = await CodeBlock().process(f"print('x' * {printed - 1})\nresult = 1", {"language": "python"})
+    assert (ran["status"], len(ran["output"]), ran["output_cut_chars"]) == ("success", OUTPUT_CHARS, cut), ran
+    assert "result_cut_chars" not in ran
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("length", "cut"), [(6001, 1), (8000, 2000)])
+async def test_the_code_block_says_when_the_result_was_cut(length, cut):
+    from app.blocks.code import CodeBlock
+    from app.core.sandbox_child import OUTPUT_CHARS
+    ran = await CodeBlock().process(f"result = 'y' * {length}", {"language": "python"})
+    assert (ran["status"], len(ran["result"]), ran["result_cut_chars"]) == ("success", OUTPUT_CHARS, cut), ran
+    assert "output_cut_chars" not in ran
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("length", [10, 6000])
+async def test_a_run_that_fits_carries_no_cut_notice(length):
+    from app.blocks.code import CodeBlock
+    ran = await CodeBlock().process(f"print('x' * {length - 1})\nresult = 'y' * {length}", {"language": "python"})
+    assert (ran["status"], len(ran["output"]), len(ran["result"])) == ("success", length, length), ran
+    assert "output_cut_chars" not in ran and "result_cut_chars" not in ran
+
+
+@pytest.mark.parametrize("where", ["description", "__doc__", "ui_schema"])
+def test_the_code_block_offers_python_only(where):
+    from app.blocks.code import CodeBlock
+    said = str(getattr(CodeBlock, where)).lower()
+    assert "python" in said and "javascript" not in said, said
