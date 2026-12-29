@@ -5408,6 +5408,7 @@ _TYPE_ROUNDS = 5
 
 def _passages_of_type(
     placed: list[tuple[str, str, list[str]]], query: str, k: int, documents: int,
+    handed: frozenset[str] | set[str] = frozenset(),
 ) -> list[Any]:
     """The passages that best match ``query`` among the documents ``placed``
     names (``document_ref.of_type``), ranked by the store among those
@@ -5415,29 +5416,34 @@ def _passages_of_type(
     project holds: up to ``k`` of each place, each labelled with its layer.
 
     A long document can fill all ``k``. While a place has given fewer than
-    ``documents`` documents and may hold more, the rest of its documents are
-    ranked again without the ones already found."""
+    ``documents`` documents with a passage not already ``handed``, and may
+    hold more, the rest of its documents are ranked again without the ones
+    already found."""
     from app.core.rag.vector_store import get_store
 
     out: list[Any] = []
     for owner, layer, ids in placed:
         seen: set[str] = set()
+        fresh: set[str] = set()
         for _round in range(_TYPE_ROUNDS):
             found = get_store().bm25_search(owner, query, k, doc_ids=[i for i in ids if i not in seen])
             for c in found:
                 c.layer = layer
                 seen.add(str(c.doc_id))
+                if str(c.chunk_id) not in handed:
+                    fresh.add(str(c.doc_id))
             out += found
-            if len(found) < k or len(seen) >= min(documents, len(ids)):
+            if len(found) < k or len(fresh) >= documents or len(seen) >= len(ids):
                 break
     return out
 
 
 def _with_the_library_placed(ranked: list[str], passages: list[Any]) -> list[str]:
     """The document ids ``ranked``, each of the Master Corpus moved up to
-    where its words place it: after as many documents as match at least as
-    well, by the best of their ``passages`` in the store's own ranking. The
-    project's own keep their order, and the first of all stays first.
+    where its words place it: after as many of the project's own as match at
+    least as well, by the best of their ``passages`` in the store's own
+    ranking, and among the Master Corpus's by the same measure. The project's
+    own keep their order, and the first of all stays first.
 
     The store scores all projects on one scale (its word weights are the
     whole table's), and a stronger match is further from zero on both
@@ -5451,12 +5457,21 @@ def _with_the_library_placed(ranked: list[str], passages: list[Any]) -> list[str
         strength[doc_id] = max(strength.get(doc_id, 0.0), abs(float(c.score or 0.0)))
         if c.layer != "own":
             library.add(doc_id)
-    places = {d: (i, 1, 0.0) for i, d in enumerate(ranked)}
-    for doc_id in library & places.keys():
-        ahead = sum(1 for d in ranked
-                    if d != doc_id and strength.get(d, float("inf")) >= strength[doc_id])
-        places[doc_id] = min(places[doc_id], (max(ahead, 1), 0, -strength[doc_id]))
-    return sorted(ranked, key=lambda d: places[d])
+
+    def measure(doc_id: str) -> float:
+        return strength.get(doc_id, float("inf"))
+
+    own = [d for d in ranked if d not in library]
+    # (how many of the project's own stand before it, a library one first, the stronger first)
+    places: dict[str, tuple[int, int, float]] = {}
+    for i, doc_id in enumerate(ranked[1:], start=1):
+        before = sum(1 for d in ranked[:i] if d not in library)
+        if doc_id in library:
+            ahead = sum(1 for d in own if measure(d) >= measure(doc_id))
+            places[doc_id] = (min(before, max(ahead, int(ranked[0] not in library))), 0, -measure(doc_id))
+        else:
+            places[doc_id] = (before, 1, 0.0)
+    return ranked[:1] + sorted(ranked[1:], key=lambda d: places[d])
 
 
 def _search_project_documents_traced(
@@ -5568,7 +5583,7 @@ def _search_project_documents_traced(
         held = {str(getattr(c, "chunk_id", "")) for c in pool}
         kept = [c for c in pool if str(getattr(c, "doc_id", "")) in of_type]
         try:
-            found = _passages_of_type(placed, query, over_fetch, top_k)
+            found = _passages_of_type(placed, query, over_fetch, top_k, exclude_chunk_ids)
             by_words = [c for c in found if str(c.chunk_id) not in exclude_chunk_ids]
             kept += [c for c in found if str(c.chunk_id) not in held]
         except Exception:

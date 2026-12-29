@@ -152,7 +152,14 @@ def test_a_library_document_stands_where_its_words_place_it(world, sign, library
     (["m", "a", "b", "L"], [("a", 8), ("b", 3), ("L", 5)], ["m", "a", "L", "b"]),
     (["a", "b", "L", "M"], [("a", 4), ("b", 3), ("L", 6), ("M", 9)], ["a", "M", "L", "b"]),   # two of the library
     (["L", "a", "b"], [("a", 8), ("b", 7), ("L", 1)], ["L", "a", "b"]),                       # never moved down
-    (["a", "L"], [("a", 8)], ["a", "L"]), (["L"], [("L", 2)], ["L"]),
+    (["a", "L"], [("a", 8)], ["a", "L"]), (["L"], [("L", 2)], ["L"]), ([], [("L", 2)], []),
+    # a stronger one of the library's does not push the next below a weaker one of the project's
+    (["a", "b", "c", "d", "L", "M"], [("a", 8), ("b", 6), ("c", 4), ("d", 1), ("L", 9), ("M", 5)],
+     ["a", "L", "b", "M", "c", "d"]),
+    (["a", "b", "c", "L", "M", "N"], [("a", 9), ("b", 7), ("c", 5), ("L", 8), ("M", 6), ("N", 4)],
+     ["a", "L", "b", "M", "c", "N"]),
+    (["L", "a", "b", "M"], [("L", 2), ("a", 5), ("b", 3), ("M", 9)], ["L", "M", "a", "b"]),
+    (["a", "L", "b", "M"], [("a", 9), ("L", 1), ("b", 5), ("M", 7)], ["a", "M", "L", "b"]),
 ])
 def test_only_the_librarys_documents_move_and_only_up(ranked, words, order):
     passages = [_chunk(f"{d}1", d, -float(score), "p", "own" if d.islower() else "master_corpus")
@@ -193,6 +200,35 @@ def test_one_long_document_does_not_push_the_others_out(world, monkeypatch, top_
     assert [r["document_id"] for r in rows] == [world[n] for n in names]
     every = [world[n] for n in ("spec", "spec_2", "third")]
     assert asked == [set(every[n:]) for n in range(rounds)]
+
+
+@pytest.mark.parametrize("long_ones, rounds", [(4, 5), (7, 5)])
+def test_the_documents_are_ranked_again_at_most_five_times(world, monkeypatch, long_ones, rounds):
+    names = [f"volume {i}.pdf" for i in range(10, 10 + long_ones)]
+    ids = [world["spec"], *(_add(world["own"], n, "qzspec") for n in names)]
+    held = [_chunk(f"{d}-{i}", d, -9.0, world["own"]) for d in ids for i in range(99)]
+    asked = []
+
+    def bm25_search(_self, project_id, _query, k=50, doc_ids=None):
+        asked.append(project_id)
+        return [c for c in held if project_id == world["own"] and c.doc_id in doc_ids][:k]
+
+    monkeypatch.setattr(VectorStore, "bm25_search", bm25_search)
+    rows, _ = doc_index._search_project_documents_traced(world["own"], QUERY, 20, doc_type="qzspec")
+    assert (asked.count(world["own"]), len(rows)) == (rounds, rounds)
+
+
+@pytest.mark.parametrize("handed", [1, 3])
+def test_a_document_already_handed_is_not_counted_as_found(world, monkeypatch, handed):
+    short = [_add(world["own"], f"short {i}.pdf", "qzspec") for i in range(6)]
+    held = [_chunk(f"s{i}", d, -9.0 + i / 10, world["own"]) for i, d in enumerate(short[:handed])]
+    held += [_chunk(f"long-{i}", world["spec"], -5.0, world["own"]) for i in range(99)]
+    held += [_chunk(f"t{i}", d, -2.0, world["own"]) for i, d in enumerate(short[handed:])]
+    monkeypatch.setattr(VectorStore, "bm25_search", lambda _s, pid, _q, k=50, doc_ids=None: [
+        c for c in held if pid == world["own"] and c.doc_id in doc_ids][:k])
+    rows, _ = doc_index._search_project_documents_traced(
+        world["own"], QUERY, handed + 1, frozenset(f"s{i}" for i in range(handed)), doc_type="qzspec")
+    assert [r["document_id"] for r in rows] == [world["spec"], *short[handed:]][:handed + 1]
 
 
 @pytest.mark.parametrize("fails", [False, True])
