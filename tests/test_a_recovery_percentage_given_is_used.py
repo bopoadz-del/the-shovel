@@ -40,7 +40,7 @@ def _certificate(**params):
 
     summary = re.search(r"\*\*certificate_summary:\*\* (.*)", answer).group(1)
     defaults = re.search(r"\*\*defaults_used:\*\* (.*)", answer).group(1)
-    return {"recovery": figure("advance_recovery"), "net": figure("net_due_this_period"),
+    return {"recovery": figure("advance_recovery"), "net": figure("net_due_this_period"), "summary": summary,
             "not_given": summary.partition("Not given:")[2], "defaults": defaults}
 
 
@@ -87,3 +87,34 @@ def test_both_reproductions_give_the_same_net(extra):
     assert cert["recovery"] == pytest.approx(403705)
     assert cert["net"] == pytest.approx(1146440)
     assert (ADVANCE_NOT_GIVEN in cert["not_given"]) is not bool(extra)
+
+
+@pytest.mark.parametrize("percent,gross,nil", [
+    (10, 4037050, {"advance_payment": 0}), (15, 2000000, {"advance_percent": 0}),
+    (12.5, 800000, {"advance_payment": "0", "advance_percent": "0%"}),
+])
+def test_an_advance_given_as_nil_leaves_nothing_to_recover_and_says_so(percent, gross, nil):
+    cert = _certificate(gross_valuation=gross, retention_percent=10, previous_certified=0,
+                        advance_recovery_percent=percent, **nil)
+    assert cert["recovery"] == 0.0
+    assert cert["net"] == pytest.approx(gross * 0.90)
+    assert f"The advance is given as nil, so the {percent:g}% recovery is not taken off." in cert["summary"]
+    assert ADVANCE_NOT_GIVEN not in cert["summary"]
+
+
+@pytest.mark.parametrize("gross,percent,size", [(4037050, 10, 10), (2000000, 15, 5)])
+def test_a_nil_amount_beside_an_advance_percentage_is_not_a_nil_advance(gross, percent, size):
+    """The percentage says there is an advance: with no contract value its
+    size is not known, so the stated recovery stands, uncapped and said."""
+    cert = _certificate(gross_valuation=gross, retention_percent=10, previous_certified=0,
+                        advance_recovery_percent=percent, advance_payment=0, advance_percent=size)
+    assert cert["recovery"] == pytest.approx(gross * percent / 100)
+    assert ADVANCE_NOT_GIVEN in cert["not_given"] and "given as nil" not in cert["summary"]
+
+
+@pytest.mark.parametrize("gross,extra", [(4037050, {}), (2000000, {"advance_recovery_percent": 0})])
+def test_a_nil_advance_with_no_recovery_to_take_off_adds_no_line(gross, extra):
+    cert = _certificate(gross_valuation=gross, retention_percent=10, previous_certified=0,
+                        advance_payment=0, **extra)
+    assert cert["recovery"] == 0.0 and cert["net"] == pytest.approx(gross * 0.90)
+    assert "given as nil" not in cert["summary"] and ADVANCE_NOT_GIVEN not in cert["summary"]

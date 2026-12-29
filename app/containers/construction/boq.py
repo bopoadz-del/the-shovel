@@ -1048,12 +1048,17 @@ class ConstructionBoqMixin:
         retention_held = round(gross_valuation * retention_pct, 2)
         # A stated recovery percentage is applied to this valuation; it is
         # capped by the advance only when the advance is known. With no
-        # advance known and no percentage stated, nothing is recovered.
+        # advance known and no percentage stated, nothing is recovered. An
+        # advance given as nil leaves nothing to recover, and is said.
         owed = gross_valuation * advance_recovery_pct
         advance_known = advance_payment > 0
+        advance_nil = advance_payment == 0 and advance_pct == 0 and any(
+            isinstance(src, dict) and src.get(key) not in (None, "")
+            for src in (p, data, fig) for key in ("advance_payment", "advance_paid", "advance_percent")
+        )
         advance_recovered = round(
             min(advance_payment, owed) if advance_known
-            else (owed if stated_recovery is not None else 0.0), 2
+            else (owed if stated_recovery is not None and not advance_nil else 0.0), 2
         )
         net_this_period = round(
             gross_valuation - retention_held - advance_recovered - previous_certified, 2
@@ -1072,12 +1077,15 @@ class ConstructionBoqMixin:
                 (src["previous_certified"] for src in (p, data, fig)
                  if isinstance(src, dict) and src.get("previous_certified") not in (None, "")), None)),
         ) if value is None]
-        if stated_recovery is not None and not advance_known:
+        if stated_recovery is not None and not advance_known and not advance_nil:
             not_given.append(
                 "the advance paid (advance_percent with contract_value, or advance_payment): "
                 "the recovery is the stated percentage of this valuation, not capped by what "
                 "is left of the advance")
         not_given_line = f" Not given: {'; '.join(not_given)}." if not_given else ""
+        nil_advance_line = (
+            f" The advance is given as nil, so the {advance_recovery_pct * 100:g}% recovery is not taken off."
+        ) if advance_nil and advance_recovery_pct > 0 and stated_recovery is not None else ""
         defaults_used = [
             {"parameter": key, "label": label, "value": round(rate * 100, 4), "unit": "%"}
             for key, label, rate in assumed
@@ -1121,7 +1129,7 @@ class ConstructionBoqMixin:
                 "IPC" + (f" – {payment_period}" if payment_period else "") + ": "
                 + (f"{percent_complete}% complete. " if percent_stated else "")
                 + f"Gross: {gross_valuation:,.2f}. Net due: {net_this_period:,.2f}."
-                + not_given_line + assumed_line
+                + not_given_line + nil_advance_line + assumed_line
             ),
         }
     async def procurement_list_generator(self, input_data: Any, params: Dict) -> Dict:
