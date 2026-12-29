@@ -73,9 +73,9 @@ _LOG = logging.getLogger(__name__)
 FLAG_ENV = "CITATION_PROVENANCE_GATE"
 
 UNVERIFIED_NOTE = (
-    "\n\n_Unverified attribution removed: this answer named a source that "
-    "nothing in this turn actually read. Only that attribution was taken "
-    "out._"
+    "\n\n_Unverified attribution removed: this answer named a source "
+    "in words that match no file this turn read. Only that attribution "
+    "was taken out._"
 )
 
 

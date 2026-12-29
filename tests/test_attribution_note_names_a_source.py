@@ -28,3 +28,24 @@ def test_a_removed_line_that_names_a_source_still_draws_the_note(monkeypatch):
                       [{"content": "The minimum thickness follows the code table.\n\n"
                                    "Source: ACI 318-19 Table 7.3.1.1."}])
     assert NOTE in answer_text(events)
+
+
+@pytest.mark.parametrize("cited", [
+    "Culvert General Notes, Sheet 4",        # the read document, by its title
+    "Ventilation Schedule, Sheet 2",         # a document nothing read
+])
+def test_the_note_is_true_of_a_read_document_named_by_title_and_of_one_nothing_read(cited):
+    """The line is taken out because its words match no file name the turn
+    read, whether or not the document they mean was read: the note says
+    that, and never that nothing read it."""
+    from app.agents.citation_provenance import UNVERIFIED_NOTE, build_evidence, gate
+
+    read = "demo_drawing_17.pdf"
+    rag = {"role": "system", "content": "AUTHORITATIVE REFERENCE CONTEXT\n"
+           f"[doc_id=d1 chunk=0 score=0.700 src={read}] CULVERT GENERAL NOTES. Concrete is grade C35/45."}
+    out = gate(f"The concrete is C35/45.\n\nSource: {cited}", rag, [])
+    names = [str(n).lower() for n in build_evidence(rag, []).source_names()]
+    assert names and not any(cited.lower() in n or n in cited.lower() for n in names)
+    assert cited not in out and out.endswith(UNVERIFIED_NOTE)
+    assert "in words that match no file this turn read" in UNVERIFIED_NOTE
+    assert "nothing in this turn" not in UNVERIFIED_NOTE

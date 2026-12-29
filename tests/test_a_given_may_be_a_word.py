@@ -115,3 +115,27 @@ def test_a_word_or_a_yes_no_written_with_a_unit_is_refused(value, unit):
     assert problems == ["given g1 is a word or a yes/no, which has no unit: write its unit as '-', or "
                         "write a figure as the number, with the unit in unit"]
     assert s["givens"] == []
+
+
+@pytest.mark.parametrize("value,unit", [([800000, 1400000], "SAR"), ("[800000, 1400000, 2100000]", "SAR"),
+                                        ((3, 4), "-"), (" []", "-")])
+def test_a_list_is_refused_as_a_list_and_told_where_it_goes(value, unit):
+    s, problems = _sheet([("g1", value, unit)])
+    assert problems == ["given g1 is a list, and a list is not a given: write it in the step's inputs"]
+    assert s["givens"] == []
+
+
+@pytest.mark.parametrize("value,is_list", [([1], True), ("[1, 2]", True), ("[draft] Code B", False),
+                                           ("{}", False), ("Code B", False), (True, False), (12, False),
+                                           ("2025-07-06", False), (None, False)])
+def test_only_a_list_is_taken_for_a_list(value, is_list):
+    assert ws._given_is_list(value) is is_list
+
+
+@pytest.mark.parametrize("value,unit,kind,held", [("[draft] Code B", "-", "text", "[draft] Code B"),
+                                                  ("Code B", "-", "text", "Code B"), (True, "-", "flag", True),
+                                                  (12, "m", None, 12), ("2025-07-06", "date", "date", "2025-07-06")])
+def test_everything_else_is_held_as_before(value, unit, kind, held):
+    s, problems = _sheet([("g1", value, unit)])
+    assert problems == []
+    assert (_given(s, "g1").get("kind"), _given(s, "g1")["value"]) == (kind, held)

@@ -135,7 +135,8 @@ def input_phrase(key: str, value: Any, unit: str = "") -> str:
     norm = _norm(unit)
     shown = _unit_value(value) or _fmt_value(value)
     if norm == "%":
-        shown += "%"
+        # A text may carry the sign already ("10%", "10 %"): it is said once.
+        shown = shown.rstrip().rstrip("%").rstrip() + "%"
     elif _is_fraction(unit) and isinstance(value, (int, float)) and not isinstance(value, bool):
         shown = f"{_fmt_value(_rounded(value * 100))}%"
     elif norm not in _UNITLESS and not isinstance(value, (bool, str)):

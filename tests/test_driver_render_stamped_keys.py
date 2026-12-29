@@ -222,3 +222,21 @@ def test_a_figure_value_beside_an_equal_yes_no_output_is_kept(figure, key, flag,
     line = _result_line(env, {})
     assert f"value {figure}" in line
     assert f"{key} {word}" in line
+
+
+@pytest.mark.parametrize("figure, shown", [(10, "10%"), (0.25, "0.25%"), ("10%", "10%"), ("7.5 %", "7.5%")])
+def test_a_percentage_shows_its_sign_once_and_drops_the_unit_beside_it(figure, shown):
+    """A number, and a text that carries the sign already: either is printed
+    with its unit, so the ``<key>_unit`` beside it is no result of its own."""
+    outputs = {"rate": figure, "rate_unit": "%"}
+    kept = render._without_stamps(dict(outputs), set(), {"rate": "%"})
+    assert kept == {"rate": figure}
+    assert render._phrases(kept, {}, {"rate": "%"}) == [f"rate {shown}"]
+    # With no unit of its own printed, the unit beside it stays.
+    assert render._without_stamps(dict(outputs), set(), {}) == outputs
+
+
+@pytest.mark.parametrize("figure, unit", [("10", "m"), ("about 4", "m3")])
+def test_a_text_printed_without_its_unit_keeps_the_unit_beside_it(figure, unit):
+    outputs = {"rate": figure, "rate_unit": unit}
+    assert render._without_stamps(dict(outputs), set(), {"rate": unit}) == outputs

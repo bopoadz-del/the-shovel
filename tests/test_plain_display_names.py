@@ -38,6 +38,11 @@ def test_a_formula_without_a_display_name_cannot_register():
     ("length_m", 12, "m", "length 12 m"),
     ("rate_percent", 0.1, "%", "rate 0.1%"),
     ("early_start", 10.0, "", "early start 10"),
+    # The percent sign is said once, however the value was written.
+    ("retention_pct", "10%", "%", "retention 10%"),
+    ("retention_pct", "10 %", "%", "retention 10%"),
+    ("retention_pct", 10, "%", "retention 10%"),
+    ("retention_pct", 0.1, "%", "retention 0.1%"),
 ])
 def test_inputs_read_as_words(key, value, unit, shown):
     assert input_phrase(key, value, unit) == shown
