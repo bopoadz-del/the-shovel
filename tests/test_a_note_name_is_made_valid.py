@@ -140,6 +140,8 @@ def test_a_valid_name_is_kept_as_it_is_and_every_listed_note_opens(client, monke
     assert [n["name"] for n in llm_memory.listing(pid)] == [name]
 
 
-@pytest.mark.parametrize("name,kept", [("_paths.json", "_paths"), (" notes_ ", "notes_"), ("_a b_", "a_b")])
+@pytest.mark.parametrize("name,kept", [("_paths.json", "_paths"), ("_PLAN_.JSON", "_PLAN_"), (" notes_ ", "notes"),
+                                       ("\t_paths\n", "paths"), ("_paths.json ", "paths"), (" ___ ", ""),
+                                       ("_a b_", "a_b")])
 def test_only_a_name_that_is_not_valid_is_changed(name, kept):
     assert saved_name(name) == kept

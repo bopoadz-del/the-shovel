@@ -35,11 +35,10 @@ def saved_name(name: str) -> str:
     extension (a dot, a letter, then up to four letters or digits, at the
     end), every run of characters outside letters, digits, '-' and '_' as
     one '_', at most 64 characters."""
-    given = str(name or "").strip()
-    valid = llm_memory.valid_name(given)
+    valid = llm_memory.valid_name(name)
     if valid is not None:
         return valid
-    stem = re.sub(r"\.[A-Za-z][A-Za-z0-9]{0,4}$", "", given)
+    stem = re.sub(r"\.[A-Za-z][A-Za-z0-9]{0,4}$", "", str(name or "").strip())
     return re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_")[:64]
 
 

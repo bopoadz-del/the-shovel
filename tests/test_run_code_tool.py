@@ -435,7 +435,8 @@ _WORKER_PAIRS = [
 def test_the_tool_refuses_a_call_with_a_star_in_the_same_words(plain, star):
     """The same exception class and the same message as the plain call."""
     one, other = run(plain), run(star)
-    assert one["ok"] is False and one["result"]["error_type"] != "SandboxUnavailable"
+    # Two runs that never came to the call would agree and prove nothing.
+    assert one["ok"] is False and one["result"]["error_type"] not in ("SandboxUnavailable", "TimeoutError", "Busy")
     assert other["ok"] is False and not str(other["result"].get("printed") or "").strip()
     assert (other["result"]["error_type"], other["result"]["error"]) == (
         one["result"]["error_type"], one["result"]["error"])
