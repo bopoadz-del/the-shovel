@@ -5,8 +5,8 @@ sandbox, hardware probes) inherited the full parent environment — SECRET_KEY,
 DATABASE_URL, the LLM API keys, the master key — and the bash sandbox could
 ``echo $SECRET_KEY`` straight to output. scrubbed_env() strips secret-bearing
 vars while keeping functional system env; every subprocess call site now uses
-it. The python-code-block test is end-to-end: a real subprocess proves the
-planted secret does not reach it.
+it. The python-code-block test runs the block for real: the process it starts
+is not handed the planted secret, and code that asks for it is refused.
 """
 from __future__ import annotations
 
@@ -77,20 +77,24 @@ def test_scrubbed_env_extra_overrides_win(monkeypatch):
 
 # ── end-to-end: a real subprocess cannot read the planted secret ─────────────
 
-def test_python_code_block_subprocess_cannot_read_secret(monkeypatch):
+@pytest.mark.asyncio
+async def test_python_code_block_subprocess_cannot_read_secret(monkeypatch):
     from app.blocks import code as code_mod
+    from app.core.sandbox_process import child_env
 
+    database_url = "postgresql://u:PLANTED_PW@h/db"  # pragma: allowlist secret
     monkeypatch.setenv("SECRET_KEY", ENV_SECRET_13)
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:PLANTED_PW@h/db")  # pragma: allowlist secret
-    snippet = (
-        "import os\n"
-        "print('LEAK' if os.environ.get('SECRET_KEY') "
-        "or os.environ.get('DATABASE_URL') else 'CLEAN')\n"
-        "print('HASPATH' if os.environ.get('PATH') else 'NOPATH')\n"
-    )
-    result = code_mod._run_python(snippet, timeout=15)
-    assert result["status"] == "success", result
-    out = result["output"]
-    assert "CLEAN" in out and "LEAK" not in out
-    # The functional env (PATH) must still be present so real code runs.
-    assert "HASPATH" in out
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    # The process the block starts is not handed the secrets, and still has
+    # the functional env (PATH), so real code runs.
+    handed = child_env()
+    assert "PATH" in handed
+    assert not {"SECRET_KEY", "DATABASE_URL"} & set(handed)
+    assert not {ENV_SECRET_13, database_url} & set(handed.values())
+    ran = await code_mod._run_python("result = 6 * 7", timeout=15)
+    assert (ran["status"], ran["result"]) == ("success", 42), ran
+    # Code that asks for the environment is refused before it can look.
+    refused = await code_mod._run_python(
+        "import os\nresult = [os.environ.get('SECRET_KEY'), os.environ.get('DATABASE_URL')]", timeout=15)
+    assert (refused["status"], refused["error_type"], refused["result"]) == ("error", "ImportError", None), refused
+    assert ENV_SECRET_13 not in str(refused) and "PLANTED_PW" not in str(refused)
