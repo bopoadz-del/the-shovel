@@ -405,17 +405,19 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
         out["advance_recovery_percent"] = v
     # The advance amount is read whether or not a recovery rate was stated:
     # an ask giving both must not lose the advance (recovery would be 0).
-    v = _amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}")
-    if v:
-        out["advance_payment"] = v
-    # The advance's own size, never its recovery rate: a "recover" word
+    # A stated nil ("advance payment 0") is a stated amount, not a gap, when it
+    # is the advance's own and not its recovery's.
+    # The advance's own size, never its recovery rate: a recovery word
     # between the label and the rate (or right after the label, when the
     # rate comes first) makes it the recovery rate, read above.
-    _not_recovery = r"(?![^0-9%]{0,30}?recover)"
-    v = (
-        _percent(rf"advance(?:\s+payment)?{_not_recovery}{_FIG_GAP}{_FIG_PCT}")
-        or _percent(rf"{_FIG_PCT}\s+advance(?!\s+(?:payment\s+)?recover)")
-    )
+    _not_recovery = r"(?![^0-9%]{0,30}?(?:recover|amortis|amortiz))"
+    v = (_amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}")
+         or _amount(rf"advance(?:\s+payment)?{_not_recovery}{_FIG_GAP}{_FIG_NUM}"))
+    if v is not None:
+        out["advance_payment"] = v
+    v = _percent(rf"advance(?:\s+payment)?{_not_recovery}{_FIG_GAP}{_FIG_PCT}")
+    if v is None:
+        v = _percent(rf"{_FIG_PCT}\s+advance(?!\s+(?:payment\s+)?recover)")
     if v is not None:
         out["advance_percent"] = v
     # The amount certified before this period is named by a word saying
@@ -444,6 +446,22 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
 
 
 _IPC_EMPTY = (None, "", 0, 0.0)
+
+
+def _first_figure(name: str, values: Any) -> tuple:
+    """The first figure that is not nil among the places the input ``name``
+    can be given, in their order, and whether any of them gave a figure: a
+    nil in one place does not hide a figure in the next. Yes or no is no
+    figure, and an empty place gives none."""
+    given = False
+    for value in values:
+        if value is False:
+            continue
+        figure = as_number(value or (0 if value == 0 else None), name)
+        if figure:
+            return figure, True
+        given = given or figure is not None
+    return 0.0, given
 
 
 def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, Any]:
@@ -929,16 +947,13 @@ class ConstructionBoqMixin:
         )
         retention_pct = (as_number(stated_retention if stated_retention is not None
                                    else fig.get("retention_percent", 10), "retention_percent") or 0.0) / 100.0
-        advance_payment = as_number(p.get("advance_payment") or data.get("advance_paid", 0)
-                                    or data.get("advance_payment", 0) or fig.get("advance_payment", 0),
-                                    "advance_payment") or 0.0
-        advance_pct = as_number(
-            p.get("advance_percent")
-            or data.get("advance_percent")
-            or fig.get("advance_percent")
-            or 0,
-            "advance_percent",
-        ) or 0.0
+        advance_payment, amount_given = _first_figure("advance_payment", (
+            p.get("advance_payment"), data.get("advance_paid"), data.get("advance_payment"),
+            fig.get("advance_payment")))
+        advance_pct, percent_given = _first_figure("advance_percent", (
+            p.get("advance_percent"), data.get("advance_percent"), fig.get("advance_percent")))
+        # Given, and nil wherever it was given.
+        advance_nil = advance_payment == 0 and advance_pct == 0 and (amount_given or percent_given)
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
         stated_recovery = next(
@@ -1052,10 +1067,6 @@ class ConstructionBoqMixin:
         # advance given as nil leaves nothing to recover, and is said.
         owed = gross_valuation * advance_recovery_pct
         advance_known = advance_payment > 0
-        advance_nil = advance_payment == 0 and advance_pct == 0 and any(
-            isinstance(src, dict) and src.get(key) not in (None, "")
-            for src in (p, data, fig) for key in ("advance_payment", "advance_paid", "advance_percent")
-        )
         advance_recovered = round(
             min(advance_payment, owed) if advance_known
             else (owed if stated_recovery is not None and not advance_nil else 0.0), 2
@@ -1083,8 +1094,11 @@ class ConstructionBoqMixin:
                 "the recovery is the stated percentage of this valuation, not capped by what "
                 "is left of the advance")
         not_given_line = f" Not given: {'; '.join(not_given)}." if not_given else ""
+        from app.lib.formula_registry import written_in_full
+
         nil_advance_line = (
-            f" The advance is given as nil, so the {advance_recovery_pct * 100:g}% recovery is not taken off."
+            f" The advance is given as nil, so the {written_in_full(round(advance_recovery_pct * 100, 4))}% "
+            "recovery is not taken off."
         ) if advance_nil and advance_recovery_pct > 0 and stated_recovery is not None else ""
         defaults_used = [
             {"parameter": key, "label": label, "value": round(rate * 100, 4), "unit": "%"}
