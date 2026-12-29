@@ -314,6 +314,55 @@ def _carbon_quantities_from_message(text: str) -> Dict[str, float]:
     return out
 
 
+#: Taking the advance back, and what secures it: neither is the advance's size.
+_ADVANCE_TAKEN_BACK = r"recover|amorti[sz]|deduct|repa(?:id|y)"
+_ADVANCE_SECURED = r"guarantee|bond|security"
+
+
+def _advance_figures(t: str) -> tuple:
+    """The amounts and the percentages a message (in lower case) gives as the
+    advance's own size, in its order, a stated nil among them, and the
+    percentages it gives as the rate the advance is taken back at.
+
+    A figure belongs to the words beside it: those before it, back to the
+    figure before, in its own part of the sentence; or, for a percentage, the
+    word "advance" right after it. Words that follow a percentage as its own
+    label ("20% advance payment") do not also label the next figure. A figure
+    whose words speak of taking the advance back is not the advance's size,
+    and a nil guarantee is not a nil advance."""
+    amounts: List[float] = []
+    percents: List[float] = []
+    rates: List[float] = []
+    figures = list(re.finditer(_FIG_NUM, t))
+    start, labelled = 0, False
+    for i, hit in enumerate(figures):
+        rate = re.match(r"\s*(?:%|percent)", t[hit.end():])
+        end = hit.end() + (rate.end() if rate else 0)
+        before = t[start:hit.start()]
+        if labelled:
+            parts = re.split(r"[,;.\n]|\b(?:and|with)\b", before, maxsplit=1)
+            before = parts[1] if len(parts) > 1 else "" if rate else before
+        before = next((part for part in reversed(re.split(r"[,;.]", before)) if re.search(r"[a-z]", part)), "")
+        joined = re.split(r"\b(?:and|with)\b", before)[-1]
+        before = joined if "advance" in joined else before
+        following = t[end:figures[i + 1].start() if i + 1 < len(figures) else len(t)]
+        after = re.split(r"[,;.\n]|\b(?:and|with)\b", following, maxsplit=1)[0]
+        named = bool(re.search(rf"advance{_FIG_GAP}$", before))
+        own = named and not re.search(_ADVANCE_TAKEN_BACK, before)
+        if rate and (after != following or hit is figures[-1]) and re.match(r"\s*(?:recovery|amorti[sz]ation)\b", after):
+            own = False
+        label_after = bool(rate and re.match(r"\s+advance\b", after))
+        if label_after and not re.search(_ADVANCE_TAKEN_BACK, after):
+            own = True
+        value = _parse_money_str(hit.group(1))
+        if rate and value is not None and not own and (named or label_after):
+            rates.append(value)
+        if own and value is not None and (value or not re.search(_ADVANCE_SECURED, before + after)):
+            (percents if rate else amounts).append(value)
+        start, labelled = end, label_after
+    return amounts, percents, rates
+
+
 def _payment_figures_from_message(text: str) -> Dict[str, float]:
     """Deterministically parse IPC figures out of a chat message.
 
@@ -405,21 +454,17 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
         out["advance_recovery_percent"] = v
     # The advance amount is read whether or not a recovery rate was stated:
     # an ask giving both must not lose the advance (recovery would be 0).
-    # A stated nil ("advance payment 0") is a stated amount, not a gap, when it
-    # is the advance's own and not its recovery's.
-    # The advance's own size, never its recovery rate: a recovery word
-    # between the label and the rate (or right after the label, when the
-    # rate comes first) makes it the recovery rate, read above.
-    _not_recovery = r"(?![^0-9%]{0,30}?(?:recover|amortis|amortiz))"
-    v = (_amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}")
-         or _amount(rf"advance(?:\s+payment)?{_not_recovery}{_FIG_GAP}{_FIG_NUM}"))
+    # The figure is the advance's own, never its recovery's: _advance_figures.
+    amounts, percents, rates = _advance_figures(t)
+    if rates:
+        out.setdefault("advance_recovery_percent", rates[0])
+    # A figure further from the word is taken only when nothing nearer was read.
+    v = (next((x for x in amounts if x), 0.0) if amounts else None if percents
+         else _amount(rf"advance(?:\s+payment)?(?:\s+recover\w*)?{_FIG_GAP}{_FIG_NUM}") or None)
     if v is not None:
         out["advance_payment"] = v
-    v = _percent(rf"advance(?:\s+payment)?{_not_recovery}{_FIG_GAP}{_FIG_PCT}")
-    if v is None:
-        v = _percent(rf"{_FIG_PCT}\s+advance(?!\s+(?:payment\s+)?recover)")
-    if v is not None:
-        out["advance_percent"] = v
+    if percents:
+        out["advance_percent"] = next((x for x in percents if x), 0.0)
     # The amount certified before this period is named by a word saying
     # "before" next to a form of "certify", in either order and in any of
     # its inflections: "previous certificates", "previously certified",

@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from app.containers.construction.boq import _first_figure
+from app.containers.construction.boq import _advance_figures, _first_figure
 
 ADVANCE_NOT_GIVEN = "the advance paid (advance_percent with contract_value, or advance_payment)"
 
@@ -75,3 +75,46 @@ def test_an_amortisation_rate_is_not_read_as_the_advances_own_size(size, percent
 ])
 def test_the_first_figure_that_is_not_nil_and_whether_any_was_given(values, expected):
     assert _first_figure("advance_payment", values) == expected
+
+
+@pytest.mark.parametrize("envelope,recovery", [({"advance_paid": 60000}, 60000.0), ({"advance_paid": "45,000"}, 45000.0)])
+def test_an_advance_paid_in_the_envelope_caps_the_recovery(envelope, recovery):
+    got, net, _summary = _direct(envelope, {"gross_valuation": 800000, "retention_percent": 5,
+                                            "previous_certified": 100000, "advance_recovery_percent": 15})
+    assert (got, net) == (recovery, 660000.0 - recovery)
+
+
+# -- which figure in a message is the advance's own: (amounts, percentages, recovery rates) --
+
+@pytest.mark.parametrize("said,expected", [
+    ("0% advance payment, 15% amortisation", ([], [0.0], [])),
+    ("0% advance with amortisation at 15%", ([], [0.0], [])),
+    ("20% advance payment, amortisation 5%", ([], [20.0], [])),
+    ("20% advance payment 5% recovery", ([], [20.0], [])),
+    ("advance recovery 15%, 0% advance payment, retention 5%", ([], [0.0], [15.0])),
+    ("15% advance amortisation, 10% advance", ([], [10.0], [15.0])),
+    ("recovery of the advance payment 10%", ([], [], [10.0])),
+    ("advance payment: 10% recovery", ([], [], [10.0])),
+    ("15% amortisation with advance payment sar 0", ([0.0], [], [])),
+    ("advance payment this period 0, total advance payment 300,000", ([0.0, 300000.0], [], [])),
+    ("advance payment guarantee 0, advance payment 60,000", ([60000.0], [], [])),
+    ("advance payment previously deducted 0", ([], [], [])),
+    ("advance recovery 5% of an advance payment of 9,000", ([9000.0], [], [5.0])),
+    ("5% advance payment 60,000", ([60000.0], [5.0], [])),
+    ("advance payment nil, retention 5%", ([], [], [])),
+])
+def test_a_figure_belongs_to_the_words_beside_it(said, expected):
+    assert _advance_figures(said) == expected
+
+
+@pytest.mark.parametrize("said,recovery,nil", [
+    ("0% advance payment, 15% amortisation", 0.0, True), ("0% advance, 15% advance recovery", 0.0, True),
+    ("20% advance payment, 2% advance recovery", 16000.0, False), ("15% advance amortisation", 120000.0, False),
+    ("advance payment this period 0, total advance payment 90,000, advance recovery 15%", 90000.0, False),
+    ("advance repaid to date 0, amortisation 10%", 80000.0, False),
+    ("advance payment, sar 60,000, amortisation 15%", 60000.0, False),
+])
+def test_the_certificate_takes_back_what_the_message_says(said, recovery, nil):
+    ask = f"IPC: contract value 1,000,000, gross valuation 800,000, previously certified 100,000, retention 5%, {said}"
+    got, net, summary = _direct({"message": ask}, {})
+    assert (got, net, _SAID in summary) == (recovery, 660000.0 - recovery, nil)
