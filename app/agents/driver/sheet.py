@@ -105,6 +105,8 @@ def _given_is_list(value: Any) -> bool:
     if isinstance(value, str) and value.strip().startswith("["):
         try:
             value = json.loads(value)
+        except RecursionError:
+            return True  # brackets nested past what can be read: no word is written so
         except ValueError:
             pass  # words that open with a bracket: still the text it was
     return isinstance(value, (list, tuple))

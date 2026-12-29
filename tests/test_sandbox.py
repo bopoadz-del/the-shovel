@@ -298,3 +298,15 @@ def test_a_refused_call_is_refused_in_the_same_words_with_a_star(plain, star, er
     one, other = run_sandboxed(plain), run_sandboxed(star)
     assert (one.success, one.error_type) == (False, error_type), one.error
     assert (other.success, other.error_type, other.error) == (False, one.error_type, one.error)
+
+
+@pytest.mark.parametrize("code, says", [
+    ("def f(a):\n    return a\nresult = f(a=1, **{'a': 2})", "call() got multiple values for keyword argument 'a'"),
+    ("result = dict(b=3, **{'b': 4})", "call() got multiple values for keyword argument 'b'"),
+    ("result = max(*5)", "after * must be an iterable, not int"),
+    ("result = dict(**[1])", "call() argument after ** must be a mapping, not list"),
+])
+def test_a_star_call_written_wrong_names_no_part_of_the_platform(code, says):
+    r = run_sandboxed(code)
+    assert (r.success, r.error_type) == (False, "TypeError") and r.error.endswith(says), r.error
+    assert "guarded" not in r.error and "app." not in r.error

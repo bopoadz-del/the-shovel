@@ -122,3 +122,26 @@ def test_a_name_with_nothing_valid_in_it_is_refused_in_the_words_of_the_rule(cli
         assert got["ok"] is False
         assert "use letters, digits, '-' or '_', at most 64 characters" in got["result"]["error"]
     assert llm_memory.listing(pid) == []
+
+
+@pytest.mark.parametrize("name", ["_paths", "notes_", "__plan__"])
+def test_a_valid_name_is_kept_as_it_is_and_every_listed_note_opens(client, monkeypatch, name):
+    """An underscore at either end is valid, so it is no part to strip: a note
+    already stored under such a name opens by the name the list shows."""
+    h, pid = _project(client)
+    llm_memory.write(pid, name, '{"n": "stored before"}', "t1")
+    listed, read, wrote = _calls(client, monkeypatch, h, pid, [
+        ("list_memory", {}), ("read_memory", {"name": name}),
+        ("write_memory", {"name": name, "data": '{"n": "written again"}'})])
+    assert [n["name"] for n in listed["result"]["notes"]] == [name]
+    assert read["ok"] is True and read["result"]["data"] == {"n": "stored before"}
+    assert wrote["result"]["written"] == name and wrote["result"]["replaced"] is True
+    assert "saved_as" not in wrote["result"]
+    assert [n["name"] for n in llm_memory.listing(pid)] == [name]
+
+
+@pytest.mark.parametrize("name,kept", [("_paths.json", "_paths"), ("_PLAN_.JSON", "_PLAN_"), (" notes_ ", "notes"),
+                                       ("\t_paths\n", "paths"), ("_paths.json ", "paths"), (" ___ ", ""),
+                                       ("_a b_", "a_b")])
+def test_only_a_name_that_is_not_valid_is_changed(name, kept):
+    assert saved_name(name) == kept

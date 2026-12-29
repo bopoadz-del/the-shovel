@@ -30,10 +30,14 @@ _NAME = {
 
 
 def saved_name(name: str) -> str:
-    """The name a note is kept under: the name given without a file
+    """The name a note is kept under: a name already valid as it is, so every
+    note the list shows opens by the name shown; any other name without a file
     extension (a dot, a letter, then up to four letters or digits, at the
     end), every run of characters outside letters, digits, '-' and '_' as
     one '_', at most 64 characters."""
+    valid = llm_memory.valid_name(name)
+    if valid is not None:
+        return valid
     stem = re.sub(r"\.[A-Za-z][A-Za-z0-9]{0,4}$", "", str(name or "").strip())
     return re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_")[:64]
 
