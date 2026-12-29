@@ -17,8 +17,8 @@ from typing import Any, Iterable, Optional
 from fastapi import HTTPException
 
 PRIVILEGED_BLOCKS = frozenset({
-    "code",          # runs Python / JavaScript it is handed
-    "sandbox",       # same, behind a policy
+    "code",          # runs the Python it is handed, in the sandbox process
+    "sandbox",       # reads code it is handed: the self-coding agent's pre-flight check
     "mcp_consumer",  # starts whatever command / args it is handed
     "local_drive",   # reads, lists and WRITES the data disk -- every user's uploads
     "web",           # fetches any URL from inside the network

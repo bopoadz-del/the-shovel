@@ -108,8 +108,8 @@ blocks:
   schedule_generator:   {because: same_as, workflow: generate_wbs}
   fasttrack_analyzer:   {because: same_as, workflow: compress_schedule}
   manpower_planner:     {because: same_as, workflow: resource_histogram}
-  # The same work as an offered tool, not the same code: run_code runs Python
-  # (this block runs JavaScript too); a project PDF's text is read at upload
+  # The same work as an offered tool: run_code runs Python, and so does this
+  # block, in the same sandbox process; a project PDF's text is read at upload
   # and given by fetch_document; the model reads a page or a photo itself
   # through look_at_page.
   code:                 {because: same_as, tool: run_code}

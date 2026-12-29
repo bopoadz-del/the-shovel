@@ -1,21 +1,16 @@
-"""Code Block - Sandboxed Python execution via subprocess + AST analysis"""
+"""Code Block - Python run in the sandbox process, with an AST analysis first"""
 
 import ast
-import os
-import subprocess
-import sys
-import tempfile
+import json
 import time
 from typing import Any, Dict
 
-from app.core.subprocess_env import scrubbed_env
 from app.core.universal_base import UniversalBlock
 import logging
 
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = 10  # seconds
-_MAX_OUTPUT = 10_000
 
 _DANGEROUS_PATTERNS = [
     "os.system", "subprocess", "shutil.rmtree", "__import__",
@@ -23,12 +18,10 @@ _DANGEROUS_PATTERNS = [
 ]
 
 
-def _syntax_check(code: str) -> str | None:
-    try:
-        ast.parse(code)
-        return None
-    except SyntaxError as e:
-        return f"SyntaxError at line {e.lineno}: {e.msg}"
+def _in_json(value: Any) -> Any:
+    """Infinity and not-a-number have no JSON form, and a reply that holds
+    one cannot be sent: at any depth they go out as their names."""
+    return json.loads(json.dumps(value), parse_constant=str)
 
 
 def _analyze(code: str) -> Dict:
@@ -65,97 +58,39 @@ def _analyze(code: str) -> Dict:
     }
 
 
-def _run_python(code: str, timeout: int) -> Dict:
-    syntax_err = _syntax_check(code)
-    if syntax_err:
-        return {"status": "error", "error": syntax_err, "output": "", "exit_code": 1}
+async def _run_python(code: str, timeout: int) -> Dict:
+    """One run of ``code`` in the sandbox process the ``run_code`` tool uses
+    (``app.core.sandbox_process``): no file, no network, no other process."""
+    from app.core.offload import off_loop_in
+    from app.core.sandbox_process import run_in_process
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
-        f.write(code)
-        tmpfile = f.name
-
-    try:
-        start = time.monotonic()
-        proc = subprocess.run(
-            [sys.executable, tmpfile],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            # Never hand app secrets to an executed code snippet (audit §6.1).
-            env=scrubbed_env({"PYTHONDONTWRITEBYTECODE": "1"}),
-        )
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-
-        stdout = proc.stdout[:_MAX_OUTPUT]
-        stderr = proc.stderr[:2000]
-
-        return {
-            "status": "success" if proc.returncode == 0 else "error",
-            "output": stdout,
-            "stderr": stderr if stderr else None,
-            "exit_code": proc.returncode,
-            "execution_time_ms": elapsed_ms,
-        }
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "error": f"Execution timed out after {timeout}s", "output": ""}
-    except Exception as e:
-        return {"status": "error", "error": str(e), "output": ""}
-    finally:
-        try:
-            os.unlink(tmpfile)
-        except OSError:
-            logger.debug(
-                "swallowed %s in _run_python() — continuing",
-                "OSError", exc_info=True,
-            )
-
-
-def _run_node(code: str, timeout: int) -> Dict:
-    node_bin = "node"
-    if subprocess.run(["which", node_bin], capture_output=True,
-                      env=scrubbed_env()).returncode != 0:
-        return {"status": "error", "error": "Node.js not available on this server"}
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".js", delete=False) as f:
-        f.write(code)
-        tmpfile = f.name
-
-    try:
-        start = time.monotonic()
-        proc = subprocess.run(
-            [node_bin, tmpfile],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=scrubbed_env(),  # audit §6.1
-        )
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-        return {
-            "status": "success" if proc.returncode == 0 else "error",
-            "output": proc.stdout[:_MAX_OUTPUT],
-            "stderr": proc.stderr[:2000] or None,
-            "exit_code": proc.returncode,
-            "execution_time_ms": elapsed_ms,
-        }
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "error": f"Execution timed out after {timeout}s", "output": ""}
-    finally:
-        try:
-            os.unlink(tmpfile)
-        except OSError:
-            logger.debug(
-                "swallowed %s in _run_node() — continuing",
-                "OSError", exc_info=True,
-            )
+    start = time.monotonic()
+    ran = await off_loop_in("sandbox", run_in_process, code, {}, float(timeout))
+    reply = {
+        "status": "success" if ran["success"] else "error",
+        "output": ran.get("stdout") or "",
+        "result": _in_json(ran.get("result")),
+        "error": ran.get("error"),
+        "error_type": ran.get("error_type"),
+        "exit_code": 0 if ran["success"] else 1,
+        "execution_time_ms": int((time.monotonic() - start) * 1000),
+    }
+    # The sandbox cuts long printing and a long text result, and says by how
+    # much: a cut is passed on, so a cut list is never taken for a whole one.
+    if ran.get("stdout_cut_chars"):
+        reply["output_cut_chars"] = ran["stdout_cut_chars"]
+    if ran.get("result_cut_chars"):
+        reply["result_cut_chars"] = ran["result_cut_chars"]
+    return reply
 
 
 class CodeBlock(UniversalBlock):
-    """Python and JavaScript code execution with static analysis"""
+    """Python run in the sandbox process, with static analysis first"""
 
     auto_validate = False
     name = "code"
     version = "2.0"
-    description = "Execute Python or JavaScript code; analyze code for issues"
+    description = "Run Python code in the sandbox; analyze code for issues"
     layer = 3
     tags = ["domain", "code", "execution"]
     requires = []
@@ -177,7 +112,6 @@ class CodeBlock(UniversalBlock):
         },
         "quick_actions": [
             {"icon": "🐍", "label": "Python", "prompt": "Write Python code to"},
-            {"icon": "📜", "label": "JavaScript", "prompt": "Write JavaScript code to"},
         ],
     }
 
@@ -219,15 +153,12 @@ class CodeBlock(UniversalBlock):
             }
 
         # execute
-        if language in ("python", "py"):
-            result = _run_python(code, timeout)
-        elif language in ("javascript", "js", "node"):
-            result = _run_node(code, timeout)
-        else:
+        if language not in ("python", "py"):
             return {
                 "status": "error",
-                "error": f"Unsupported language: {language}. Supported: python, javascript",
+                "error": f"Unsupported language: {language}. Supported: python",
             }
+        result = await _run_python(code, timeout)
 
         return {
             **result,
