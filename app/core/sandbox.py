@@ -320,6 +320,15 @@ def _inplace(op: str, target: Any, value: Any) -> Any:
     return _INPLACE[op](target, value)
 
 
+def _guarded_apply(func: Any, /, *args: Any, **kwargs: Any) -> Any:
+    """``f(*args, **kwargs)``: RestrictedPython rewrites a call written with
+    a star to call this by name. The callable is one the code could already
+    call plainly and the arguments are values it already holds, so this
+    reaches nothing a plain call does not. ``func`` is positional only: the
+    called function may itself take an argument of that name."""
+    return func(*args, **kwargs)
+
+
 def _build_globals(state: Dict[str, Any]) -> Dict[str, Any]:
     """Assemble the exec globals: restricted builtins, RestrictedPython
     guards, and the injected session ``state``."""
@@ -335,6 +344,8 @@ def _build_globals(state: Dict[str, Any]) -> Dict[str, Any]:
         "_write_": full_write_guard,
         # ``total += x``: RestrictedPython rewrites it to call this by name.
         "_inplacevar_": _inplace,
+        # ``f(*args)``: a call written with a star is rewritten to this one.
+        "_apply_": _guarded_apply,
     }
     # Inject session state as ordinary, mutable variables.
     glb.update(state)

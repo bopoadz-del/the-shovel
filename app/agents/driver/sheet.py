@@ -100,6 +100,16 @@ def _given_word(value: Any) -> Any:
     return None
 
 
+def _given_is_list(value: Any) -> bool:
+    """Whether a given's value is a list, or a list written as text."""
+    if isinstance(value, str) and value.strip().startswith("["):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass  # words that open with a bracket: still the text it was
+    return isinstance(value, (list, tuple))
+
+
 def _given_problems(given: Any) -> List[str]:
     if not isinstance(given, dict):
         return ["a given must be an object"]
@@ -110,6 +120,10 @@ def _given_problems(given: Any) -> List[str]:
     unit = str(given.get("unit") or "").strip()
     if _date(given.get("value")) is not None:
         return problems  # a date carries no unit of its own: it is held as a date
+    if _given_is_list(given.get("value")):
+        problems.append(f"given {gid or '?'} is a list, and a list is not a given: "
+                        "write it in the step's inputs")
+        return problems
     if unit.lower() == DATE_UNIT:
         # A date is text under its tag, never a number: 20410310 is a number.
         problems.append(f"given {gid or '?'} is a date: write its value as text, YYYY-MM-DD")

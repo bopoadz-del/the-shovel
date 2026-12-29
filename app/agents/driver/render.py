@@ -241,6 +241,9 @@ def _without_stamps(outputs: Dict[str, Any], inputs: set, units: Dict[str, str])
     def shows_unit(key: str) -> bool:
         figure = kept[key]
         unit = _shown_unit(units.get(key, ""))
+        if isinstance(figure, str):
+            # A text that carries the percent sign already shows it: asked of the text without it.
+            figure = figure.rstrip().rstrip("%").rstrip()
         return input_phrase("", figure, unit) != input_phrase("", figure, "")
 
     out = {}

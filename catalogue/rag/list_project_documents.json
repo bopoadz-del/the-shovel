@@ -4,7 +4,7 @@
   "kind": "rag",
   "facts": {
     "name": "Project document list",
-    "described_as": "List this project's document register: each document's document_id, filename, type and size -- the project's own documents first (own_documents of them), then the documents of the company's Master Corpus, each labelled layer master_corpus, which the project can open by name too. With filename or doc_type it lists only the documents that match, and matching says how many. Use this when the user asks WHAT documents/files the project has, or to find a document by its name, number, date or type. To search INSIDE document content use search_project_documents.",
+    "described_as": "List this project's document register: each document's document_id, filename, type and size -- the project's own documents first (own_documents of them), then the documents of the company's Master Corpus, each labelled layer master_corpus, which the project can open by name too. With filename or doc_type it lists only the documents that match, and matching says how many. The list is every project and Master Corpus document this chat can reach: a file name or type it does not show cannot be opened or searched here. Use this when the user asks WHAT documents/files the project has, or to find a document by its name, number, date or type. To search INSIDE document content use search_project_documents.",
     "inputs": [
       {
         "name": "limit",
@@ -77,7 +77,7 @@
   },
   "hints": {
     "approved": true,
-    "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries can carry the same file name, told apart by id. Use it to see which documents of a kind the project holds before saying a figure is not there.",
+    "purpose": "Lists the documents this project holds, newest first: the total, then a page of up to limit entries (default 100, at most 200; next_offset asks for the next), each with document id, file name, type and size. It reads no document's text; two entries can carry the same file name, told apart by id. Use it to see which documents of a kind the project holds before saying a figure is not there. The list is every project and Master Corpus document this chat can reach: a file name or type it does not show cannot be opened or searched here.",
     "not_to_be_confused_with": [
       {
         "id": "tool:search_project_documents",

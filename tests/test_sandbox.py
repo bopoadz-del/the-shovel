@@ -235,3 +235,66 @@ def test_namespace_holds_only_the_codes_own_bindings(code, state, bound):
 def test_invalid_result_var_raises_sandbox_error():
     with pytest.raises(SandboxError):
         run_sandboxed("result = 1", result_var="not an identifier")
+
+
+# --- Calls written with a star -------------------------------------------
+
+@pytest.mark.parametrize("code, expected", [
+    ("def f(a, b):\n    return a + b\nw = (1, 2)\nresult = f(*w)", 3),
+    ("def f(a, b):\n    return a - b\nresult = f(**{'b': 1, 'a': 9})", 8),
+    ("def f(a, b, c=0):\n    return a * b + c\nresult = f(*[2, 3], **{'c': 4})", 10),
+    ("result = max(*[1, 2, 3])", 3),
+    ("result = sorted(*[[2, 1]], **{'reverse': True})", [2, 1]),
+    # A function whose own argument is called func is still called by name.
+    ("def f(func, x):\n    return func(x)\nresult = f(**{'func': abs, 'x': -7})", 7),
+])
+def test_a_call_written_with_a_star_runs(code, expected):
+    r = run_sandboxed(code)
+    assert r.success is True, r.error
+    assert r.result == expected
+
+
+@pytest.mark.parametrize("func, args, kwargs", [
+    (divmod, (17, 5), {}), (dict, (), {"func": 1, "args": 2})])
+def test_guarded_apply_is_the_plain_call(func, args, kwargs):
+    from app.core.sandbox import _guarded_apply
+
+    assert _guarded_apply(func, *args, **kwargs) == func(*args, **kwargs)
+
+
+#: Every refusal above (and each denied reader of tests/test_run_code_tool.py
+#: and tests/test_run_code_holds_nothing.py) that calls something, written
+#: plainly and with a star.
+_REFUSED_CALLS = [
+    ("from os import getcwd\nresult = getcwd()", "from os import getcwd\nresult = getcwd(*[])", "ImportError"),
+    ("result = open('secret.txt')", "result = open(*['secret.txt'])", "NameError"),
+    ("result = eval('1 + 1')", "result = eval(*['1 + 1'])", "SyntaxError"),
+    ("exec('x = 1')", "exec(*['x = 1'])", "SyntaxError"),
+    ("result = __import__('os')", "result = __import__(*['os'])", "SyntaxError"),
+    ("result = compile('1', 'f', 'eval')", "result = compile(*['1', 'f', 'eval'])", "NameError"),
+    ("result = input('x')", "result = input(**{'prompt': 'x'})", "NameError"),
+    ("result = breakpoint()", "result = breakpoint(**{})", "SyntaxError"),
+    ("result = getattr(1, '__class__')", "result = getattr(*[1, '__class__'])", "NameError"),
+    ("result = '{0.__class__}'.format(1)", "result = '{0.__class__}'.format(*[1])", "NotImplementedError"),
+    ("result = (1).__class__()", "result = (1).__class__(*[])", "SyntaxError"),
+    ("result = _apply_(max, [1])", "result = _apply_(*[max, [1]])", "SyntaxError"),
+    ("import numpy\nresult = numpy.loadtxt('f')", "import numpy\nresult = numpy.loadtxt(*['f'])", "AttributeError"),
+    ("import numpy\nresult = numpy.genfromtxt('f', dtype=str)",
+     "import numpy\nresult = numpy.genfromtxt(*['f'], **{'dtype': str})", "AttributeError"),
+    ("import numpy\nnumpy.save('f', 1)", "import numpy\nnumpy.save(*['f', 1])", "AttributeError"),
+    ("import numpy\nresult = numpy.lib.npyio.DataSource(None)",
+     "import numpy\nresult = numpy.lib.npyio.DataSource(*[None])", "AttributeError"),
+    ("from numpy import genfromtxt\nresult = genfromtxt('f')",
+     "from numpy import genfromtxt\nresult = genfromtxt(*['f'])", "ImportError"),
+    ("import scipy\nresult = scipy.io.loadmat('f')", "import scipy\nresult = scipy.io.loadmat(*['f'])", "ImportError"),
+    ("raise Exception('boom')", "raise Exception(*['boom'])", "Exception"),
+]
+
+
+@pytest.mark.parametrize("plain, star, error_type", _REFUSED_CALLS, ids=[p for p, _s, _e in _REFUSED_CALLS])
+def test_a_refused_call_is_refused_in_the_same_words_with_a_star(plain, star, error_type):
+    """The star reaches nothing the plain call does not: the same exception
+    class and the same message, word for word."""
+    one, other = run_sandboxed(plain), run_sandboxed(star)
+    assert (one.success, one.error_type) == (False, error_type), one.error
+    assert (other.success, other.error_type, other.error) == (False, one.error_type, one.error)

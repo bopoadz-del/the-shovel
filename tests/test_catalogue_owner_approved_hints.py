@@ -74,6 +74,8 @@ from app.lib import formula_registry
 #: purpose in.
 #: search_project_documents gained the sentence on a search by document type on the
 #: owner's order of 29 Dec, in the owner's words; its pin was recomputed with it in.
+#: list_project_documents gained the sentence on what the list covers on the owner's
+#: order of 29 Dec, in the owner's words; its pin was recomputed with it in.
 APPROVED_HINT_SHA256 = {
     "formula:rebar_weight": "347ed3e0891157f33f72ffefd4accc57ebf476d94ebd201d66149272ecd5fffc",
     "formula:rebar_by_area": "c4ad75bf74bfddc6908d2f3a05b2a544a11696105797e5c0435214997430cbeb",
@@ -106,7 +108,7 @@ APPROVED_HINT_SHA256 = {
     "tool:bill_rows_read": "a85ad4e918cb6a2b843f4490f1f809e1e6c9cb9fd3653d4755eee4f87c88a4bd",
     "tool:bill_rows_aggregate": "50e78d0eec033ad436d14114b7c680b51d6ef6588e85cf8b7cbd13bce460b0bf",
     "tool:fetch_document": "c9b12572b6b41b9086ccf130d131b22057a96c74b06d5b780e31a8fd2edb0396",
-    "tool:list_project_documents": "458e21a2c3652a8aee3eb982af86e58495c5c741606969349b0f28cc82bda5c4",
+    "tool:list_project_documents": "d0ccef84408448847bcd5c2ed7d947e71a88e3a07f58f3c26956b59e2e0f2a5c",
     "tool:table_rows_read": "f7bfdae39b2204f4f634ef72e10558c0d0fcf96f9a5e2291c9c26d5df5b9ea11",
     # owner approved, 5 Dec, stage 1
     "formula:delay_damages_daily": "e8586a61f08d33df2550b413aa44b518ee37903a924789fcbf8b6a9cea8f2fd5",

@@ -397,6 +397,40 @@ def test_a_text_handed_to_sympy_cannot_run_as_plain_python_in_the_sandbox(code):
     assert not str(out["result"].get("printed") or "").strip()
 
 
+_TEXT = "\"__import__('os').getpid()\""
+_X = "import sympy\nx = sympy.Symbol('x')\n"
+
+
+#: sympy's own refusal is set by the Linux child, so these pairs run where it does.
+_SYMPY_PAIRS = [
+    (f"import sympy\nresult = str(sympy.sympify({_TEXT}))", f"import sympy\nresult = str(sympy.sympify(*[{_TEXT}]))"),
+    (f"import sympy\nresult = str(sympy.S({_TEXT}))", f"import sympy\nresult = str(sympy.S(*[{_TEXT}]))"),
+    (f"import sympy\nresult = str(sympy.simplify({_TEXT}))", f"import sympy\nresult = str(sympy.simplify(*[{_TEXT}]))"),
+    (_X + f"result = str(x.subs(x, {_TEXT}))", _X + f"result = str(x.subs(*[x, {_TEXT}]))"),
+    (_X + "result = float(sympy.lambdify(x, x ** 2)(3))", _X + "result = float(sympy.lambdify(*[x, x ** 2])(*[3]))"),
+    ("from sympy import lambdify, Symbol\nx = Symbol('x')\nresult = float(lambdify(x, x + 1)(1))",
+     "from sympy import lambdify, Symbol\nx = Symbol(*['x'])\nresult = float(lambdify(*[x, x + 1])(*[1]))"),
+    (f"from sympy.parsing.sympy_parser import parse_expr\nresult = str(parse_expr({_TEXT}))",
+     f"from sympy.parsing.sympy_parser import parse_expr\nresult = str(parse_expr(*[{_TEXT}]))"),
+    (_X + "f = sympy.Function(\"__import__('os').getpid\")\nresult = float(sympy.nsolve(f(x) - x, x, 1))",
+     _X + "f = sympy.Function(*[\"__import__('os').getpid\"])\nresult = float(sympy.nsolve(*[f(x) - x, x, 1]))"),
+]
+
+
+@pytest.mark.parametrize("plain, star", [
+    *(pytest.param(*pair, marks=_LINUX) for pair in _SYMPY_PAIRS),
+    ("import os\nresult = os.getcwd()", "import os\nresult = os.getcwd(*[])"),
+    ("result = open('notes.txt').read()", "result = open(*['notes.txt']).read(**{})"),
+])
+def test_the_tool_refuses_a_call_with_a_star_in_the_same_words(plain, star):
+    """The same exception class and the same message as the plain call."""
+    one, other = run(plain), run(star)
+    assert one["ok"] is False and one["result"]["error_type"] != "SandboxUnavailable"
+    assert other["ok"] is False and not str(other["result"].get("printed") or "").strip()
+    assert (other["result"]["error_type"], other["result"]["error"]) == (
+        one["result"]["error_type"], one["result"]["error"])
+
+
 @pytest.mark.parametrize("code, value", [
     ("import sympy\nx = sympy.Symbol('x')\nresult = str(sympy.expand((x + 1) ** 2))", "x**2 + 2*x + 1"),
     ("import sympy\nx = sympy.Symbol('x')\nresult = [str(r) for r in sympy.solve(x ** 2 - 4, x)]", ["-2", "2"]),
