@@ -1,6 +1,7 @@
 """Code Block - Python run in the sandbox process, with an AST analysis first"""
 
 import ast
+import json
 import time
 from typing import Any, Dict
 
@@ -17,12 +18,10 @@ _DANGEROUS_PATTERNS = [
 ]
 
 
-def _syntax_check(code: str) -> str | None:
-    try:
-        ast.parse(code)
-        return None
-    except SyntaxError as e:
-        return f"SyntaxError at line {e.lineno}: {e.msg}"
+def _in_json(value: Any) -> Any:
+    """Infinity and not-a-number have no JSON form, and a reply that holds
+    one cannot be sent: at any depth they go out as their names."""
+    return json.loads(json.dumps(value), parse_constant=str)
 
 
 def _analyze(code: str) -> Dict:
@@ -70,7 +69,7 @@ async def _run_python(code: str, timeout: int) -> Dict:
     reply = {
         "status": "success" if ran["success"] else "error",
         "output": ran.get("stdout") or "",
-        "result": ran.get("result"),
+        "result": _in_json(ran.get("result")),
         "error": ran.get("error"),
         "error_type": ran.get("error_type"),
         "exit_code": 0 if ran["success"] else 1,

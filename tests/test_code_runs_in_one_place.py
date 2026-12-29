@@ -109,3 +109,18 @@ def test_the_code_block_offers_python_only(where):
     from app.blocks.code import CodeBlock
     said = str(getattr(CodeBlock, where)).lower()
     assert "python" in said and "javascript" not in said, said
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("code", "result"), [
+    ("result = float('inf')", "Infinity"),
+    ("result = [1.5, float('-inf')]", [1.5, "-Infinity"]),
+    ("result = {'a': float('nan')}", {"a": "NaN"}),
+])
+async def test_a_result_with_no_json_form_is_still_sent(code, result):
+    import json
+
+    from app.blocks.code import CodeBlock
+    ran = await CodeBlock().process(code, {"language": "python"})
+    assert (ran["status"], ran["result"]) == ("success", result), ran
+    json.dumps(ran, allow_nan=False)

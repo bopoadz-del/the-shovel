@@ -16,7 +16,6 @@ import pytest
 
 from app.core import panels
 from app.core.learning import model_registry
-from tests._fixture_values import ENV_SECRET_09
 
 # ── app/core/panels.py ────────────────────────────────────────────────────
 

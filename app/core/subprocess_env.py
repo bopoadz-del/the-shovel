@@ -1,11 +1,10 @@
 """Scrubbed environment for subprocesses (security fix — audit §6.1).
 
 Subprocesses spawned by the app — file converters (antiword, catdoc),
-the code/bash sandbox block, hardware probes — previously inherited the FULL
+the sandbox's child process, hardware probes — once inherited the FULL
 parent environment, including ``SECRET_KEY``, ``DATABASE_URL`` (with the DB
 password), the LLM/provider API keys, ``DATA_ENCRYPTION_KEY``, cloud tokens,
-and the master key. The bash sandbox could therefore ``echo $SECRET_KEY`` and
-exfiltrate it to output.
+and the master key, so code run in such a process could print a secret out.
 
 This builds a copy of ``os.environ`` with every secret-bearing variable removed
 while keeping functional system env (PATH, HOME, LANG, LC_*, TMPDIR,

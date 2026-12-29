@@ -10,8 +10,6 @@ is not handed the planted secret, and code that asks for it is refused.
 """
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from app.core.subprocess_env import is_secret_env_name, scrubbed_env
