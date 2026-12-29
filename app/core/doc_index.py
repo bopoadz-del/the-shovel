@@ -5417,23 +5417,24 @@ def _passages_of_type(
 
     A long document can fill all ``k``. While a place has given fewer than
     ``documents`` documents with a passage not already ``handed``, and may
-    hold more, the rest of its documents are ranked again without the ones
-    already found."""
+    hold more, the others are ranked again without those documents."""
     from app.core.rag.vector_store import get_store
 
     out: list[Any] = []
     for owner, layer, ids in placed:
-        seen: set[str] = set()
+        given: set[str] = set()
         fresh: set[str] = set()
         for _round in range(_TYPE_ROUNDS):
-            found = get_store().bm25_search(owner, query, k, doc_ids=[i for i in ids if i not in seen])
+            found = get_store().bm25_search(owner, query, k, doc_ids=[i for i in ids if i not in fresh])
             for c in found:
+                if str(c.chunk_id) in given:
+                    continue
+                given.add(str(c.chunk_id))
                 c.layer = layer
-                seen.add(str(c.doc_id))
+                out.append(c)
                 if str(c.chunk_id) not in handed:
                     fresh.add(str(c.doc_id))
-            out += found
-            if len(found) < k or len(fresh) >= documents or len(seen) >= len(ids):
+            if len(found) < k or len(fresh) >= min(documents, len(ids)):
                 break
     return out
 

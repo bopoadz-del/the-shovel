@@ -231,6 +231,23 @@ def test_a_document_already_handed_is_not_counted_as_found(world, monkeypatch, h
     assert [r["document_id"] for r in rows] == [world["spec"], *short[handed:]][:handed + 1]
 
 
+@pytest.mark.parametrize("others", [2, 4])
+def test_a_document_partly_handed_still_gives_its_other_passages(world, monkeypatch, others):
+    """Its best page was handed earlier in the turn; a long document's many
+    passages stand between that page and the ones still to give."""
+    docs = [_add(world["own"], f"short {i}.pdf", "qzspec") for i in range(others)]
+    held = [_chunk(f"best-{i}", d, -9.0, world["own"]) for i, d in enumerate(docs)]
+    held += [_chunk(f"long-{i}", world["spec"], -5.0, world["own"]) for i in range(99)]
+    held += [_chunk(f"rest-{i}", d, -2.0, world["own"]) for i, d in enumerate(docs)]
+    monkeypatch.setattr(VectorStore, "bm25_search", lambda _s, pid, _q, k=50, doc_ids=None: [
+        c for c in held if pid == world["own"] and c.doc_id in doc_ids][:k])
+    handed = frozenset(f"best-{i}" for i in range(others))
+    rows, trace = doc_index._search_project_documents_traced(world["own"], QUERY, 5, handed, doc_type="qzspec")
+    assert [r["document_id"] for r in rows] == [world["spec"], *docs]
+    ids = [c["chunk_id"] for c in trace["chunks"] + trace["not_handed"]]
+    assert len(ids) == len(set(ids)) and {f"rest-{i}" for i in range(others)} <= set(ids)
+
+
 @pytest.mark.parametrize("fails", [False, True])
 def test_the_projects_own_ranking_still_answers_when_the_stores_fails(world, monkeypatch, fails):
     world["pool"] = [_chunk("p1", world["spec"], 0.5, world["own"]), _chunk("p2", world["drawing"], 0.9, world["own"])]
