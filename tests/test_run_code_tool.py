@@ -417,8 +417,18 @@ _SYMPY_PAIRS = [
 ]
 
 
+#: A run that asks for more processes, which the kernel refuses by its own call.
+_WORKER_PAIRS = [
+    ("from scipy.optimize import brute\nresult = float(brute(lambda x: (x - 1) ** 2, ((0, 2),), Ns=5, "
+     f"finish=None, workers={workers}))",
+     "from scipy.optimize import brute\nresult = float(brute(*[lambda x: (x - 1) ** 2, ((0, 2),)], "
+     f"**{{'Ns': 5, 'finish': None, 'workers': {workers}}}))")
+    for workers in (2, -1)
+]
+
+
 @pytest.mark.parametrize("plain, star", [
-    *(pytest.param(*pair, marks=_LINUX) for pair in _SYMPY_PAIRS),
+    *(pytest.param(*pair, marks=_LINUX) for pair in [*_SYMPY_PAIRS, *_WORKER_PAIRS]),
     ("import os\nresult = os.getcwd()", "import os\nresult = os.getcwd(*[])"),
     ("result = open('notes.txt').read()", "result = open(*['notes.txt']).read(**{})"),
 ])

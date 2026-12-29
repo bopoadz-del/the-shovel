@@ -329,6 +329,11 @@ def _guarded_apply(func: Any, /, *args: Any, **kwargs: Any) -> Any:
     return func(*args, **kwargs)
 
 
+# Python names the function it was calling when a star call is written wrong
+# (an argument given twice, a star before a number): "call()", not this helper.
+_guarded_apply.__module__, _guarded_apply.__qualname__ = "builtins", "call"
+
+
 def _build_globals(state: Dict[str, Any]) -> Dict[str, Any]:
     """Assemble the exec globals: restricted builtins, RestrictedPython
     guards, and the injected session ``state``."""

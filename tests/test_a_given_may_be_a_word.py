@@ -139,3 +139,10 @@ def test_everything_else_is_held_as_before(value, unit, kind, held):
     s, problems = _sheet([("g1", value, unit)])
     assert problems == []
     assert (_given(s, "g1").get("kind"), _given(s, "g1")["value"]) == (kind, held)
+
+
+@pytest.mark.parametrize("opened,closed", [(200_000, 0), (60_000, 60_000)])
+def test_brackets_nested_past_reading_are_refused_as_a_list(opened, closed):
+    s, problems = _sheet([("g1", "[" * opened + "]" * closed, "-")])
+    assert problems == ["given g1 is a list, and a list is not a given: write it in the step's inputs"]
+    assert s["givens"] == []
