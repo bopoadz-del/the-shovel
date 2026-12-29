@@ -133,7 +133,7 @@ def _tool(message, args):
     ("advance payment 0, advance recovery 15%", {"advance_percent": 0}),
     ("the advance is nil, amortisation 15%", {"advance_payment": "0", "advance_recovery_percent": 15}),
     ("advance payment 60,000, advance recovery 15%", {"advance_payment": 0}),
-    ("0% advance, advance recovery 15%", {}),
+    ("0% advance, advance recovery 15%", {"advance_percent": 0}),
 ])
 def test_a_nil_advance_given_to_the_tool_leaves_nothing_to_recover(said, args):
     ask = f"IPC: gross valuation 800,000, retention 5%, previously certified 100,000, {said}"

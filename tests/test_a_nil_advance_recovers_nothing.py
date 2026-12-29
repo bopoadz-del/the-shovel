@@ -46,7 +46,8 @@ def test_an_advance_given_as_nil_leaves_nothing_to_recover(place, nil, message):
     ("the advance is nil, amortisation 15%", {"advance_payment": 0}, 0.0, True),
     ("advance payment 60,000", {"advance_payment": 0}, 0.0, True),           # a nil in the inputs is final
     ("advance payment 60,000", {"advance_percent": "0"}, 0.0, True),
-    ("0% advance, advance recovery 15%", {}, 0.0, True),                     # the one nil the message reader reads
+    ("vat: 0%\nadvance payment: as per contract", {}, 120000.0, False),      # the 0% is the line above's
+    ("vat: 0%\nadvance payment: none was paid", {"advance_payment": 0}, 0.0, True),
     ("0% advance, advance payment 60,000", {}, 60000.0, False),
     ("contract value 1,000,000, 4% advance as agreed when the works began", {}, 40000.0, False),
     ("contract value 1,000,000, advance payment 60,000", {"advance_payment": "0", "advance_percent": 4}, 40000.0, False),
@@ -66,8 +67,9 @@ def test_the_message_is_read_for_the_advance_only_when_the_inputs_do_not_give_it
     ({"advance_payment": "to be agreed"}, None), ({"advance_payment": 0, "advance_percent": 10}, 60000.0),
 ])
 def test_the_inputs_are_filled_from_the_message_only_where_they_give_no_nil_advance(given, filled):
-    out = ipc_args_from_ask("gross valuation 800,000, advance payment 60,000", given)
-    assert out["gross_valuation"] == 800000.0
+    ask = "gross valuation 800,000, advance payment 60,000"
+    out = ipc_args_from_ask(ask, given)
+    assert (out["gross_valuation"], out["message"], out["text"]) == (800000.0, ask, ask)
     assert out.get("advance_payment") == (filled if filled else given.get("advance_payment"))
 
 

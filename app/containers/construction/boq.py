@@ -488,8 +488,10 @@ def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, A
         nil = _advance_as_given((out.get("advance_payment"),), (out.get("advance_percent"),))[2]
     except InputOfAnotherKind:
         nil = False  # the certificate names the input it cannot read
-    if nil:
-        fig = {key: val for key, val in fig.items() if key not in ("advance_payment", "advance_percent")}
+    # A 0 read from the message is not carried over as if an input gave it: it
+    # may be the rate of the line above.
+    fig = {key: val for key, val in fig.items()
+           if key not in ("advance_payment", "advance_percent") or (val and not nil)}
     for key, val in fig.items():
         if out.get(key) in _IPC_EMPTY:
             out[key] = val
@@ -969,7 +971,6 @@ class ConstructionBoqMixin:
             # The message fills only what no input was written for.
             advance_payment = advance_payment if any(amounts) else fig.get("advance_payment", 0.0)
             advance_pct = advance_pct if any(percents) else fig.get("advance_percent", 0.0)
-            advance_nil = advance_payment == 0 and advance_pct == 0 and fig.get("advance_percent") == 0
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
         stated_recovery = next(
