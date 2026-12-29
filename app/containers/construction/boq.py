@@ -10,7 +10,8 @@ from app.core.construction_types import Measurement, SpecItem, RiskItem
 
 from .given import NOT_GIVEN, first_given, printed, the_rest
 from .helpers import (
-    _parse_money_str, _safe_float, _safe_iso_date, another_kind, as_number, as_paths, as_rows, as_table, as_text,
+    InputOfAnotherKind, _parse_money_str, _safe_float, _safe_iso_date, another_kind, as_number, as_paths, as_rows,
+    as_table, as_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -446,6 +447,32 @@ def _payment_figures_from_message(text: str) -> Dict[str, float]:
 _IPC_EMPTY = (None, "", 0, 0.0)
 
 
+def _first_figure(name: str, values: Any) -> tuple:
+    """The first figure that is not nil among the places the input ``name``
+    can be given, in their order, and whether any of them gave a figure: a
+    nil in one place does not hide a figure in the next. Yes or no is no
+    figure, and an empty place gives none."""
+    given = False
+    for value in values:
+        if value is False:
+            continue
+        figure = as_number(value or (0 if value == 0 else None), name)
+        if figure:
+            return figure, True
+        given = given or figure is not None
+    return 0.0, given
+
+
+def _advance_as_given(amounts: Any, percents: Any) -> tuple:
+    """The advance's amount and percentage as the inputs give them, and
+    whether they give it as nil: a 0 given, and no figure above it. An advance
+    given as nil is not looked for in the message: whoever filled the inputs
+    has read it."""
+    amount, amount_given = _first_figure("advance_payment", amounts)
+    percent, percent_given = _first_figure("advance_percent", percents)
+    return amount, percent, amount == 0 and percent == 0 and (amount_given or percent_given)
+
+
 def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, Any]:
     """Fill an IPC tool-args dict from the operator ask.
 
@@ -457,6 +484,14 @@ def ipc_args_from_ask(text: str, existing: Optional[Dict] = None) -> Dict[str, A
     """
     out: Dict[str, Any] = dict(existing or {})
     fig = _payment_figures_from_message(text)
+    try:
+        nil = _advance_as_given((out.get("advance_payment"),), (out.get("advance_percent"),))[2]
+    except InputOfAnotherKind:
+        nil = False  # the certificate names the input it cannot read
+    # A 0 read from the message is not carried over as if an input gave it: it
+    # may be the rate of the line above.
+    fig = {key: val for key, val in fig.items()
+           if key not in ("advance_payment", "advance_percent") or (val and not nil)}
     for key, val in fig.items():
         if out.get(key) in _IPC_EMPTY:
             out[key] = val
@@ -929,16 +964,13 @@ class ConstructionBoqMixin:
         )
         retention_pct = (as_number(stated_retention if stated_retention is not None
                                    else fig.get("retention_percent", 10), "retention_percent") or 0.0) / 100.0
-        advance_payment = as_number(p.get("advance_payment") or data.get("advance_paid", 0)
-                                    or data.get("advance_payment", 0) or fig.get("advance_payment", 0),
-                                    "advance_payment") or 0.0
-        advance_pct = as_number(
-            p.get("advance_percent")
-            or data.get("advance_percent")
-            or fig.get("advance_percent")
-            or 0,
-            "advance_percent",
-        ) or 0.0
+        amounts = (p.get("advance_payment"), data.get("advance_paid"), data.get("advance_payment"))
+        percents = (p.get("advance_percent"), data.get("advance_percent"))
+        advance_payment, advance_pct, advance_nil = _advance_as_given(amounts, percents)
+        if not advance_nil:
+            # The message fills only what no input was written for.
+            advance_payment = advance_payment if any(amounts) else fig.get("advance_payment", 0.0)
+            advance_pct = advance_pct if any(percents) else fig.get("advance_percent", 0.0)
         if advance_payment <= 0 and advance_pct > 0 and contract_value > 0:
             advance_payment = round(contract_value * (advance_pct / 100.0), 2)
         stated_recovery = next(
@@ -1048,12 +1080,13 @@ class ConstructionBoqMixin:
         retention_held = round(gross_valuation * retention_pct, 2)
         # A stated recovery percentage is applied to this valuation; it is
         # capped by the advance only when the advance is known. With no
-        # advance known and no percentage stated, nothing is recovered.
+        # advance known and no percentage stated, nothing is recovered. An
+        # advance given as nil leaves nothing to recover, and is said.
         owed = gross_valuation * advance_recovery_pct
         advance_known = advance_payment > 0
         advance_recovered = round(
             min(advance_payment, owed) if advance_known
-            else (owed if stated_recovery is not None else 0.0), 2
+            else (owed if stated_recovery is not None and not advance_nil else 0.0), 2
         )
         net_this_period = round(
             gross_valuation - retention_held - advance_recovered - previous_certified, 2
@@ -1072,12 +1105,18 @@ class ConstructionBoqMixin:
                 (src["previous_certified"] for src in (p, data, fig)
                  if isinstance(src, dict) and src.get("previous_certified") not in (None, "")), None)),
         ) if value is None]
-        if stated_recovery is not None and not advance_known:
+        if stated_recovery is not None and not advance_known and not advance_nil:
             not_given.append(
                 "the advance paid (advance_percent with contract_value, or advance_payment): "
                 "the recovery is the stated percentage of this valuation, not capped by what "
                 "is left of the advance")
         not_given_line = f" Not given: {'; '.join(not_given)}." if not_given else ""
+        from app.lib.formula_registry import written_in_full
+
+        nil_advance_line = (
+            f" The advance is given as nil, so the {written_in_full(round(advance_recovery_pct * 100, 4))}% "
+            "recovery is not taken off."
+        ) if advance_nil and advance_recovery_pct > 0 and stated_recovery is not None else ""
         defaults_used = [
             {"parameter": key, "label": label, "value": round(rate * 100, 4), "unit": "%"}
             for key, label, rate in assumed
@@ -1121,7 +1160,7 @@ class ConstructionBoqMixin:
                 "IPC" + (f" – {payment_period}" if payment_period else "") + ": "
                 + (f"{percent_complete}% complete. " if percent_stated else "")
                 + f"Gross: {gross_valuation:,.2f}. Net due: {net_this_period:,.2f}."
-                + not_given_line + assumed_line
+                + not_given_line + nil_advance_line + assumed_line
             ),
         }
     async def procurement_list_generator(self, input_data: Any, params: Dict) -> Dict:
