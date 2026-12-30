@@ -1145,6 +1145,13 @@ def test_a_search_says_whether_the_documents_behind_it_are_known(complete):
 
 @pytest.mark.parametrize("failure", [RuntimeError("down"), ValueError("bad row")])
 def test_a_recent_list_that_fails_leaves_the_turn_as_it_was(monkeypatch, failure):
+    # The turn's facts carry the minute, and the two builds are
+    # compared word for word: the clock is held, so a minute that
+    # turns between them is not a difference.
+    moment = dt.datetime(2026, 1, 5, 9, 30, tzinfo=dt.timezone.utc)
+    facts_at = turn_facts.block
+    monkeypatch.setattr(turn_facts, "block",
+                        lambda now=None: facts_at(now or moment))
     owner = _user()
     project = _project(owner)
     plain = context.messages("What now?", None, project, owner, None, "ws-new")
