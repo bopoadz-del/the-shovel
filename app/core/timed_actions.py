@@ -43,7 +43,6 @@ MAX_ITEMS = 10
 MAX_RUNS_A_DAY = 10
 MAX_TITLE = 120
 MAX_QUESTION = 4000
-SHORTEST_GAP = timedelta(minutes=60)
 LOOK_AHEAD = timedelta(days=5 * 365 + 2)
 TOO_LATE = timedelta(hours=6)
 SILENT = timedelta(minutes=3)
@@ -94,14 +93,22 @@ def _now(now: Optional[datetime]) -> datetime:
 #: instead of after eight thousand years.
 _SHIFT = 7600
 _FREQS = ("HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
-_PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYSETPOS", "BYMONTH", "BYMONTHDAY", "BYYEARDAY",
-          "BYWEEKNO", "BYDAY", "BYHOUR", "BYMINUTE", "BYSECOND"}
-#: Days, weeks and months are counted from 1, or from the end with a minus.
-_FROM_ONE = {"BYSETPOS", "BYMONTH", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO"}
-_WHOLE = re.compile(r"[+-]?\d+")
 _NOT_READ = "The repeat rule cannot be read. Write one RFC 5545 rule, such as FREQ=MONTHLY;BYMONTHDAY=1."
-_UNTIL = re.compile(r"(\d{4})(\d{4})(?:T(\d{6}))?")
-
+_TOO_CLOSE = "The shortest gap between two runs is 60 minutes."
+_NOT_HERE = "That repeat rule cannot be used here."
+_COUNTED = re.compile(r"[1-9][0-9]{0,5}")
+_NUMBER = re.compile(r"([+-]?)([0-9]{1,3})")
+_DAY = re.compile(r"(?:([+-]?)([0-9]{1,2}))?(MO|TU|WE|TH|FR|SA|SU)")
+_UNTIL = re.compile(r"([0-9]{4})([0-9]{4})(?:T([0-9]{6}))?")
+#: The numbers each part may hold: the least, the most, and whether a minus
+#: counts from the end. dateutil leaves out a number that is outside and runs
+#: the rest, which is another rule than the one that was written.
+_NUMBERS = {"BYSETPOS": (1, 366, True), "BYMONTH": (1, 12, False), "BYMONTHDAY": (1, 31, True),
+            "BYYEARDAY": (1, 366, True), "BYWEEKNO": (1, 53, False), "BYHOUR": (0, 23, False),
+            "BYMINUTE": (0, 59, False), "BYSECOND": (0, 59, False)}
+_PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", *_NUMBERS}
+#: Each position is looked up in every period, so a long list is slow work.
+_MOST_POSITIONS = 12
 
 def local_time(text: Any) -> datetime:
     """``text`` as the clock time it states, with no zone in it."""
@@ -114,20 +121,54 @@ def local_time(text: Any) -> datetime:
     return read.replace(second=0, microsecond=0)
 
 
-def _rule(rule: str, first: datetime):
-    """The times of the repeat rule as dateutil runs it, ``_SHIFT`` years on."""
+def _numbers(name: str, value: str) -> List[str]:
+    """The numbers of one part of a rule, each once and in its range."""
+    least, most, from_the_end = _NUMBERS[name]
+    found = [_NUMBER.fullmatch(one) for one in value.split(",")]
+    if not all(n and least <= int(n[2]) <= most and (from_the_end or n[1] != "-") for n in found):
+        raise NotPossible(_NOT_READ)
+    return list(dict.fromkeys(str(int(n[0])) for n in found if n))
+
+
+def _days(value: str, parts: Dict[str, str]) -> List[str]:
+    """The weekdays of a rule, each once. A number before one, such as 2MO,
+    is the second in its month or year, so only those repeats may have it."""
+    most = {"MONTHLY": 5, "YEARLY": 5 if "BYMONTH" in parts else 53}.get(parts["FREQ"], 0)
+    if "BYWEEKNO" in parts:
+        most = 0
+    found = [_DAY.fullmatch(one) for one in value.split(",")]
+    if not all(d and (d[2] is None or 1 <= int(d[2]) <= most) for d in found):
+        raise NotPossible(_NOT_READ)
+    if len({d[2] is None for d in found if d}) > 1:
+        raise NotPossible(_NOT_HERE)  # dateutil takes the days that are both, not either
+    return list(dict.fromkeys((f"{int(d[1] + d[2])}" if d[2] else "") + d[3] for d in found if d))
+
+
+def _parts(rule: str) -> Dict[str, str]:
+    """The parts of a repeat rule. Every one is known, there once and written
+    as RFC 5545 has it, so that dateutil reads what the user wrote and no more."""
     parts: Dict[str, str] = {}
     for piece in rule.strip().rstrip(";").upper().removeprefix("RRULE:").split(";"):
-        name, eq, value = piece.partition("=")
-        whole = name not in ("INTERVAL", "COUNT") or re.fullmatch(r"[1-9]\d{0,5}", value)
-        if not eq or not value or name in parts or name not in _PARTS or not whole:
-            raise NotPossible("The repeat must be one RFC 5545 rule, such as FREQ=WEEKLY;BYDAY=SU.")
+        name, _, value = piece.partition("=")
+        if name in parts or name not in _PARTS:
+            raise NotPossible(_NOT_READ)
         parts[name] = value
     if parts.get("FREQ") not in _FREQS:
         raise NotPossible(f"The repeat must state how often, FREQ= one of {', '.join(_FREQS)}. "
                           "The shortest gap between two runs is 60 minutes.")
-    if parts["FREQ"] == "HOURLY" and "BYSETPOS" in parts:
-        raise NotPossible("That repeat rule cannot be used here.")
+    if not all(_COUNTED.fullmatch(parts.get(name, "1")) for name in ("INTERVAL", "COUNT")) \
+            or parts.get("WKST", "MO") not in _DAYS:
+        raise NotPossible(_NOT_READ)
+    lists = {name: _numbers(name, parts[name]) for name in _NUMBERS if name in parts}
+    if "BYDAY" in parts:
+        lists["BYDAY"] = _days(parts["BYDAY"], parts)
+    # With one minute and one second in the hour, two runs are at least an hour apart.
+    if any(len(lists.get(name, [])) > 1 for name in ("BYMINUTE", "BYSECOND")):
+        raise NotPossible(_TOO_CLOSE)
+    if len(lists.get("BYSETPOS", [])) > _MOST_POSITIONS:
+        raise NotPossible(f"BYSETPOS can hold at most {_MOST_POSITIONS} positions here.")
+    if "BYSETPOS" in parts and parts["FREQ"] in ("HOURLY", "WEEKLY"):
+        raise NotPossible(_NOT_HERE)  # dateutil counts from the first run, not from the start of its hour or week
     if "UNTIL" in parts:
         until = _UNTIL.fullmatch(parts["UNTIL"])
         if not until:
@@ -136,11 +177,14 @@ def _rule(rule: str, first: datetime):
             del parts["UNTIL"]
         else:  # a date alone means to the end of that day
             parts["UNTIL"] = f"{int(until[1]) + _SHIFT}{until[2]}T{until[3] or '235959'}"
-    if any(int(n) == 0 for name in _FROM_ONE & set(parts) for n in parts[name].split(",") if _WHOLE.fullmatch(n)):
-        raise NotPossible(_NOT_READ)  # dateutil would leave the 0 out and run more often
+    return {**parts, **{name: ",".join(values) for name, values in lists.items()}}
+
+
+def _rule(rule: str, first: datetime):
+    """The times of the repeat rule as dateutil runs it, ``_SHIFT`` years on."""
+    written = ";".join(f"{name}={value}" for name, value in _parts(rule).items())
     try:  # some of what is wrong in a rule shows only while its times are worked out
-        yield from rrulestr(";".join(f"{k}={v}" for k, v in parts.items()),
-                            dtstart=first.replace(year=first.year + _SHIFT))
+        yield from rrulestr(written, dtstart=first.replace(year=first.year + _SHIFT))
     except (ValueError, TypeError, IndexError, KeyError) as exc:
         raise NotPossible(_NOT_READ) from exc
 
@@ -164,12 +208,9 @@ def _times(first_local: str, repeat_rule: str, zone: str, until: datetime):
     if not (repeat_rule or "").strip():
         yield _to_utc(first, where)
         return
-    last = local = None
+    last = None
     for shifted in _rule(repeat_rule, first):
-        before, local = local, shifted.replace(year=shifted.year - _SHIFT)
-        if before is not None and local - before < SHORTEST_GAP:
-            raise NotPossible("The shortest gap between two runs is 60 minutes.")
-        due = _to_utc(local, where)
+        due = _to_utc(shifted.replace(year=shifted.year - _SHIFT), where)
         if due > until:
             return
         if last is None or due > last:

@@ -92,7 +92,9 @@ def test_repeats(first, rule, want):
 
 
 @pytest.mark.parametrize("rule", ["FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30", "FREQ=DAILY;BYMONTH=4;BYMONTHDAY=31",
-                                  "FREQ=DAILY;BYSETPOS=2"])
+                                  "FREQ=DAILY;BYSETPOS=2",
+                                  "FREQ=DAILY;BYSETPOS=" + ",".join(["2"] * 4000),
+                                  "FREQ=MONTHLY;BYMONTH=2;BYDAY=MO;BYSETPOS=20,21,22,23,24,25,26,27,28,29,30,31"])
 def test_a_rule_that_never_matches_answers_quickly(rule):
     began = time.process_time()
     assert store.next_times("2026-03-04T08:00", rule, "Asia/Dubai", NOW) == []
@@ -101,7 +103,42 @@ def test_a_rule_that_never_matches_answers_quickly(rule):
         store.checked(_fields(repeat_rule=rule), NOW)
 
 
+@pytest.mark.parametrize("rule", [
+    # a line or a second rule inside a value, which dateutil would read as well
+    "FREQ=WEEKLY;BYDAY=SU\nDTSTART:20270103T080000", "RRULE:FREQ=WEEKLY;BYDAY=SU\nRDATE:20270101T080000",
+    "FREQ=WEEKLY;BYDAY=SU RRULE:FREQ=DAILY", "FREQ=DAILY;WKST=MO RRULE:FREQ=SECONDLY EXRULE:FREQ=SECONDLY",
+    # one good number and one that no hour, day, week, month or year has
+    "FREQ=MONTHLY;BYMONTHDAY=1,32", "FREQ=MONTHLY;BYMONTHDAY=1,-40", "FREQ=MONTHLY;BYMONTHDAY=1,0_0",
+    "FREQ=YEARLY;BYMONTH=1,13", "FREQ=YEARLY;BYMONTH=-1", "FREQ=YEARLY;BYYEARDAY=1,400", "FREQ=YEARLY;BYWEEKNO=1,60",
+    "FREQ=HOURLY;BYHOUR=8,25", "FREQ=DAILY;BYHOUR=-1", "FREQ=DAILY;BYMINUTE=60", "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1,0",
+    "FREQ=MONTHLY;BYMONTHDAY=1,", "FREQ=DAILY;BYHOUR=٨",
+    # a numbered weekday where there is no such one to count
+    "FREQ=WEEKLY;BYDAY=2MO", "FREQ=DAILY;BYDAY=2MO", "FREQ=MONTHLY;BYDAY=1MO,6MO", "FREQ=MONTHLY;BYDAY=1MO,-10MO",
+    "FREQ=YEARLY;BYDAY=1MO,54MO", "FREQ=YEARLY;BYMONTH=6;BYDAY=1MO,6MO", "FREQ=YEARLY;BYWEEKNO=20;BYDAY=1MO",
+    "FREQ=DAILY;WKST=XX", "FREQ=DAILY;COUNT=1_0", "FREQ=DAILY;UNTIL=20260231",
+])
+def test_a_rule_with_anything_wrong_in_it_is_refused_whole(rule):
+    began = time.process_time()
+    with pytest.raises(store.NotPossible, match="RFC 5545"):
+        store.checked(_fields(repeat_rule=rule), NOW)
+    assert time.process_time() - began < 1
+
+
+@pytest.mark.parametrize("first,rule,want", [
+    ("2026-03-04T08:00", "FREQ=MONTHLY;BYDAY=+2MO,-1FR", ["2026-03-09", "2026-03-27", "2026-04-13"]),
+    ("2026-03-04T08:00", "FREQ=YEARLY;BYDAY=53TH", ["2026-12-31"]),
+    ("2026-03-04T08:00", "FREQ=YEARLY;BYMONTH=6,11;BYDAY=1SU,1SU", ["2026-06-07", "2026-11-01", "2027-06-06"]),
+    ("2026-03-04T08:00", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", ["2026-03-31", "2026-04-30", "2026-05-29"]),
+    ("2026-03-04T08:00", "FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,WE", ["2026-03-04", "2026-03-15", "2026-03-18"]),
+])
+def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
+    assert [store.utc(t)[:10] for t in store.next_times(first, rule, "Asia/Dubai", NOW)][:len(want)] == want
+
+
 @pytest.mark.parametrize("bad,said", [
+    ({"repeat_rule": "FREQ=MONTHLY;BYDAY=MO,1TU"}, "cannot be used"), ({"repeat_rule": "FREQ=WEEKLY;BYDAY=WE,FR;BYSETPOS=1"}, "cannot be used"),
+    ({"repeat_rule": "FREQ=YEARLY;BYDAY=MO;BYSETPOS=1,2,3,4,5,6,7,8,9,10,11,12,13"}, "at most 12"),
+    ({"repeat_rule": "FREQ=DAILY;BYSECOND=0,1;COUNT=1"}, "60 minutes"),
     ({"repeat_rule": "FREQ=HOURLY;BYMINUTE=0,30"}, "60 minutes"), ({"repeat_rule": "FREQ=MINUTELY"}, "60 minutes"),
     ({"repeat_rule": "FREQ=YEARLY;BYMONTH=6;BYHOUR=8;BYMINUTE=0,59"}, "60 minutes"),
     ({"repeat_rule": "FREQ=DAILY;INTERVAL=0"}, "RFC 5545"), ({"repeat_rule": "every sunday"}, "RFC 5545"),
