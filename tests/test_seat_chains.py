@@ -2103,3 +2103,72 @@ def test_an_earlier_chat_is_searched_read_and_its_document_opened_before_the_fig
     assert inputs["length_m"]["source"].startswith(f"document:{doc}")
     # Nothing in the trail rests on the chat, though the chat was read this turn.
     assert "said_in" not in json.dumps(end["provenance"], default=str)
+
+
+# -- door (Scheduler): asked for in the chat, started by the press, answered on its own --
+
+@pytest.mark.parametrize("question, words", [("List the late submittals.", "Late: S-104."),
+                                             ("Which RFIs are open?", "Open: RFI-7 and RFI-9.")])
+def test_a_question_set_in_the_chat_runs_after_the_press_and_answers_in_its_own_chat(monkeypatch, question, words):
+    """The card, the press, the time, the run, the stored answer: each is made
+    by the one before, and nothing runs without the press."""
+    import asyncio
+    import json
+    import uuid
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.testclient import TestClient
+
+    from app.agents.core import tool_registry
+    from app.agents.driver import llm
+    from app.core import agent_memory, confirm, users
+    from app.core import projects as store
+    from app.core.privileges import set_caller_user
+    from app.main import app
+    from tests._fixture_values import PASSWORD
+    from tests.lane5_core_support import install_driver_stream
+    from tests.timed_support import run_what_is_due
+
+    monkeypatch.setenv("SCHEDULER_ENABLED", "true")
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    install_driver_stream(monkeypatch)
+    asked = []
+
+    async def scripted(_agent, messages, _offered, model="", timeout=120.0):
+        asked.append(messages[-1]["content"])
+        return {"status": "success", "message": {"content": words}}
+    monkeypatch.setattr(llm, "call", scripted)
+    email = f"seat-{uuid.uuid4().hex[:10]}@example.com"
+    owner = users.create_user(email, PASSWORD, email_verified=True)["id"]
+    pid = store.create_project(f"Seat {uuid.uuid4().hex[:6]}", user_id=owner)["id"]
+    first = (datetime.now(timezone.utc) + timedelta(days=2)).replace(second=0, microsecond=0)
+
+    def items():
+        return client.get("/v1/timed-actions", headers=head).json()["items"]
+
+    async def chain():
+        set_caller_user(owner)
+        call = tool_registry.ToolCall(agent=None, name="set_timed_action", project_id=pid, conversation_id=f"ws-{pid}-1",
+                                      user_message=question, args={
+                                          "title": "Weekly", "question": question, "time_zone": "UTC",
+                                          "first_local": f"{first:%Y-%m-%dT%H:%M}", "repeat_rule": "FREQ=WEEKLY"})
+        put_up = await tool_registry.get("set_timed_action").handler(call)
+        set_caller_user(None)
+        assert put_up["ok"], put_up
+        await run_what_is_due(first)
+        assert items() == [] and asked == []
+        (card,) = confirm.listing(owner, f"ws-{pid}-1")
+        assert card["id"] == put_up["confirm"] and ["Question", question] in card["card"]["rows"]
+        await confirm.confirm(card["id"], card["version"], {"user_id": owner, "role": "user"})
+        await run_what_is_due(first)
+
+    with TestClient(app) as client:  # the server as it starts: its catalogue and tables are up
+        token = client.post("/v1/users/login", json={"email": email, "password": PASSWORD}).json()["token"]
+        head = {"Authorization": f"Bearer {token}"}
+        asyncio.run(chain())
+        (item,) = items()
+        (run,) = client.get(f"/v1/timed-actions/{item['id']}/runs", headers=head).json()["runs"]
+    assert (run["state"], run["reason"], len(asked)) == ("done", None, 1) and question in asked[0]
+    kept = agent_memory.get_messages(run["conversation_id"])
+    assert [(m["role"], m["content"]) for m in kept] == [("user", question), ("assistant", words)]
+    assert item["next_run_at"] == f"{first + timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}"

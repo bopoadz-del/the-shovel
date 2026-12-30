@@ -5,9 +5,20 @@
 /** The block that lets the assistant read this user's own earlier chats. */
 export const EARLIER_CHATS = 'earlier_chats'
 
+/** The block that asks the user's own questions again at set times. */
+export const SCHEDULER = 'scheduler'
+
+/** Blocks whose cards wait for the user's press (GET /v1/confirmations). */
+const HAVE_CARDS = [SCHEDULER]
+
+/** True when a block that puts up cards is on: only then are they read. */
+export function hasCards(blocksOn) {
+  return HAVE_CARDS.some((name) => isOn(blocksOn, name))
+}
+
 /** Blocks that need the user's time zone on a turn: a date said in the
- *  user's own day. */
-const NEED_ZONE = [EARLIER_CHATS]
+ *  user's own day, or a time on the user's own clock. */
+const NEED_ZONE = [EARLIER_CHATS, SCHEDULER]
 
 /** The names the server lists as on; [] on any failure, so a block the page
  *  could not confirm stays off. */

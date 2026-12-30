@@ -132,7 +132,8 @@ CREATE TABLE messages (
     created_at      TEXT NOT NULL,
     provenance      TEXT,
     citations       TEXT,
-    read_documents  TEXT
+    read_documents  TEXT,
+    turn_end        TEXT
 );
 
 CREATE INDEX idx_messages_conv ON messages (conversation_id, created_at);
@@ -253,3 +254,72 @@ ALTER TABLE chunks SET (toast_tuple_target = 4080);
 ALTER TABLE chunks ALTER COLUMN text_search SET STORAGE MAIN;
 CREATE INDEX idx_chunks_embedding ON chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX chunks_fts_gin ON chunks USING GIN (text_search);
+
+-- ── the confirm step and timed actions (alembic 0046) ───────────────────────
+
+CREATE TABLE confirmations (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    project_id      TEXT,
+    conversation_id TEXT,
+    kind            TEXT NOT NULL,
+    payload         TEXT,
+    card            TEXT,
+    version         TEXT NOT NULL,
+    state           TEXT NOT NULL,
+    result          TEXT,
+    counts          TEXT,
+    file            TEXT,
+    worker          TEXT,
+    started_at      TEXT,
+    beat_at         TEXT,
+    created_at      TEXT NOT NULL,
+    expires_at      TEXT NOT NULL
+);
+
+CREATE INDEX ix_confirmations_user_id ON confirmations (user_id);
+CREATE INDEX idx_confirmations_chat ON confirmations (conversation_id);
+
+CREATE TABLE timed_actions (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    project_id  TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    question    TEXT NOT NULL,
+    first_local TEXT NOT NULL,
+    repeat_rule TEXT NOT NULL DEFAULT '',
+    time_zone   TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    reason      TEXT,
+    next_run_at TEXT,
+    failures    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE INDEX ix_timed_actions_user_id ON timed_actions (user_id);
+CREATE INDEX idx_timed_actions_due ON timed_actions (state, next_run_at);
+
+CREATE TABLE timed_action_runs (
+    id              TEXT PRIMARY KEY,
+    action_id       TEXT NOT NULL REFERENCES timed_actions (id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL,
+    due_at          TEXT NOT NULL,
+    not_before      TEXT,
+    started_at      TEXT,
+    ended_at        TEXT,
+    state           TEXT NOT NULL,
+    reason          TEXT,
+    attempt         INTEGER NOT NULL DEFAULT 0,
+    failed_tries    INTEGER NOT NULL DEFAULT 0,
+    worker          TEXT,
+    beat_at         TEXT,
+    conversation_id TEXT,
+    message_id      TEXT,
+    seen_at         TEXT,
+    CONSTRAINT uq_timed_action_runs_due UNIQUE (action_id, due_at)
+);
+
+CREATE INDEX ix_timed_action_runs_user_id ON timed_action_runs (user_id);
+CREATE INDEX idx_timed_action_runs_state ON timed_action_runs (state, due_at);
+CREATE INDEX idx_timed_action_runs_chat ON timed_action_runs (conversation_id);

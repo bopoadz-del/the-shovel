@@ -17,7 +17,7 @@ import pytest
 from app.agents import driver
 from app.agents.core import tool_registry
 from app.agents.runtime import get_agent
-from app.core import agent_memory, llm_memory, projects, shovel_memory
+from app.core import agent_memory, llm_memory, projects, shovel_memory, timed_actions
 from app.core.conversation_wbs import load_conversation_wbs
 from app.core.privileges import set_caller_role, set_caller_user
 from app.lib.formula_registry import Param
@@ -31,6 +31,7 @@ CALENDAR = {"work_weekdays": [1, 3, 5], "holidays": ["2027-02-09"], "week_starts
 def saved(client, monkeypatch):
     """One row in every store a tool writes, all in one project and chat."""
     monkeypatch.setattr(driver, "enabled", lambda: False)
+    monkeypatch.setenv("SCHEDULER_ENABLED", "true")  # its tools exist only while it is on
     tag = uuid.uuid4().hex[:12]
     user, chat = "system", f"ws-{tag}-1"
     pid = projects.create_project(f"absent {tag}")["id"]
@@ -64,6 +65,7 @@ def _stored(saved):
                     for r in shovel_memory.list_records(saved["pid"], saved["user"])],
         "notes": [(n["name"]) for n in llm_memory.listing(saved["pid"])],
         "note": note["data"],
+        "timed": timed_actions.listing(saved["user"]),
         "calendar": projects.get_project(saved["pid"]).get("profile"),
     }
 
@@ -85,6 +87,10 @@ LEFT_OUT = [
     ("delete_chat_memory", {"id": None}, ["id"]),
     ("set_project_calendar", {"work_weekdays": [0, 2]}, ["holidays"]),
     ("set_project_calendar", {"holidays": [], "work_weekdays": None}, ["work_weekdays"]),
+    ("set_timed_action", {"title": "Late", "question": "List what is late."}, ["first_local"]),
+    ("set_timed_action", {"question": None, "first_local": "2030-01-01T08:00"}, ["title", "question"]),
+    ("cancel_timed_action", {}, ["id"]),
+    ("cancel_timed_action", {"id": None}, ["id"]),
 ]
 
 

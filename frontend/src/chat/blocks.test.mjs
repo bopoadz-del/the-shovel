@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import {
-  DELETE_ALSO, EARLIER_CHATS, chatDay, fetchBlocksOn, isOn, saidInAnswerWords,
+  DELETE_ALSO, EARLIER_CHATS, SCHEDULER, chatDay, fetchBlocksOn, hasCards, isOn, saidInAnswerWords,
   saidInChat, saidInInputWords, zoneToSend,
 } from './blocks.js'
 import { deleteSessionQuestion } from './session.js'
@@ -83,6 +83,13 @@ for (const [chat, on, day] of [['ws-a-1', '2026-12-03', '3 December'], ['ws-b-2'
       assert.equal(saidInInputWords(none, TODAY), '')
       assert.equal(saidInChat(none), null)
     }
+  })
+}
+
+for (const [on, cards] of [[[SCHEDULER], true], [['x', SCHEDULER], true], [[EARLIER_CHATS], false], [[], false], [null, false]]) {
+  test(`cards are read, and the zone is sent, for a block that needs them (${JSON.stringify(on)})`, () => {
+    assert.equal(hasCards(on), cards)
+    assert.equal(zoneToSend(on, 'Asia/Dubai'), cards || on?.includes(EARLIER_CHATS) ? 'Asia/Dubai' : undefined)
   })
 }
 

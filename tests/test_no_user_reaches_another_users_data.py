@@ -1106,3 +1106,45 @@ def test_the_earlier_chats_tools_give_a_user_nothing_of_another_users(client, wo
         assert canary[asker] in own  # the asker's own chat is there, so the search is not simply empty
     finally:
         set_caller_user(None)
+
+
+@pytest.mark.parametrize("asker, asked", [("a", "b"), ("b", "a")])
+def test_a_user_reaches_no_timed_action_and_no_card_of_another_user(client, world, monkeypatch, asker, asked):
+    """Every route of the Scheduler and of the confirm step, on the other's
+    item, project and card: not found, nothing said, nothing changed."""
+    from datetime import datetime, timedelta
+
+    from app.core import confirm
+
+    monkeypatch.setenv("SCHEDULER_ENABLED", "true")
+    canary = {"a": CANARY_A, "b": CANARY_B}[asked]
+    fields = {"title": canary, "question": f"What is {canary}?", "first_local": f"{datetime.now() + timedelta(days=3):%Y-%m-%dT%H:%M}",
+              "repeat_rule": "FREQ=DAILY", "time_zone": "Asia/Dubai"}
+    owner, theirs = world[asked]["id"], world[f"{asked}_pid"]
+    heads = {k: {"Authorization": f"Bearer {world[k]['token']}"} for k in ("a", "b")}
+    item = client.post("/v1/timed-actions", headers=heads[asked], json={**fields, "project_id": theirs}).json()
+
+    def held():
+        mine = client.get("/v1/timed-actions", headers=heads[asked]).json()["items"]
+        return next(i for i in mine if i["id"] == item["id"])
+
+    before = held()
+    chat = f"ws-{theirs}-{uuid.uuid4().int % 10**12}"
+    card = confirm.propose("timed_action", owner, theirs, chat,
+                           {"project_id": theirs, "fields": fields, "replaces": ""}, {"title": canary})
+    mine, one = heads[asker], f"/v1/timed-actions/{item['id']}"
+    for method, path, body in [
+            ("PUT", one, fields), ("DELETE", one, None), ("GET", f"{one}/runs", None),
+            *[("POST", f"{one}/{what}", {}) for what in ("pause", "start", "run", "seen")],
+            ("POST", "/v1/timed-actions/preview", {**fields, "id": item["id"]}),
+            ("POST", "/v1/timed-actions", {**fields, "project_id": theirs}),
+            ("POST", f"/v1/confirmations/{card['id']}/confirm", {"version": card["version"]}),
+            ("DELETE", f"/v1/confirmations/{card['id']}", None)]:
+        reply = client.request(method, path, headers=mine, json=body)
+        assert reply.status_code == 404 and canary not in reply.text, (method, path, reply.text)
+    for path in ("/v1/timed-actions", f"/v1/timed-actions?project_id={theirs}", f"/v1/confirmations?conversation_id={chat}"):
+        reply = client.get(path, headers=mine)
+        assert reply.status_code == 200 and canary not in reply.text, path
+    assert held() == before and before["title"] == canary
+    assert client.get(f"{one}/runs", headers=heads[asked]).json()["runs"] == []
+    assert confirm.get(card["id"], owner)["state"] == "waiting"

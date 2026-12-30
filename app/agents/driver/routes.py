@@ -50,6 +50,19 @@ def cards() -> Dict[str, Dict[str, Any]]:
         return yaml.safe_load(f) or {}
 
 
+HELD_BACK = ("{name} saves or sends something, and nobody is here to agree to it: "
+             "it did not run and nothing was sent.")
+
+
+def held_back(name: str) -> bool:
+    """Whether the workflow saves or sends something outside its own chat (its
+    card's ``stores``) and nobody is present to agree to it, as
+    ``tool_registry.held_back`` for a tool."""
+    from app.core import turn_facts
+
+    return not turn_facts.current().present and (cards().get(name) or {}).get("stores") is True
+
+
 _FILLER = frozenset("a an and any asks for from how in is its of on or the to user what when which with".split())
 OVERLAP_LIMIT = 0.5
 
@@ -223,6 +236,8 @@ async def run(args: Dict[str, Any], user_message: str, project_id: Optional[str]
     action = str(args.get("workflow") or "")
     if action not in catalogue():
         return {"ok": False, "error": f"No workflow named {action!r}."}
+    if held_back(action):
+        return {"ok": False, "error": HELD_BACK.format(name=action)}
     safe_project_id, project_name = project_id, None
     if project_id:
         from app.core.offload import off_loop

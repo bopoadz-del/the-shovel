@@ -2236,6 +2236,11 @@ class ConstructionContainer(
                 "error": f"Unknown action: {action}",
                 "known_actions": sorted(handlers.keys()),
             }
+        # Asked here, where every action passes, whichever tool or turn asked.
+        from app.agents.driver import routes
+
+        if routes.held_back(action):
+            return {"status": "error", "action": action, "error": routes.HELD_BACK.format(name=action)}
 
         # Converge the two input channels: a declared input may reach a handler
         # in the envelope (``input_data``, the workflow path merges params into

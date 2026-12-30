@@ -5,6 +5,8 @@
 #   use_when  - the request it answers, and what sets it apart from its neighbours
 #   needs     - what must be supplied before it can run, in words
 #   inputs    - parameter key -> display label (the keys run_workflow's params take)
+#   stores    - true only when it saves or sends something outside its own chat:
+#               it is then neither offered nor run in a turn nobody is present at
 # A card describes the workflow; it never routes a question to it. The model chooses.
 
 as_built_deviation_report:
@@ -73,6 +75,7 @@ cde_post_rfi:
   produces: An RFI already drafted, posted to the project's common data environment (CDE), which numbers it
   use_when: The user asks to submit or post an existing RFI draft to the CDE, not to write one
   needs: The CDE project id and the RFI draft
+  stores: true
   inputs:
     cde_project_id: CDE project id
 

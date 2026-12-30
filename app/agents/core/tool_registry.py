@@ -176,6 +176,10 @@ class ToolSpec:
     #: The tool hands over nothing of what is in a document: a list of the
     #: files there are, a calculation on the numbers it was given.
     opens_no_document: bool = False
+    #: A tool that stores, but only what belongs to the chat it is called in.
+    #: A turn nobody is present at (app.core.turn_facts) may use it; any other
+    #: storing tool is held back from such a turn.
+    stores_in_chat: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -192,7 +196,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
          error_language: str = "",
          own_working: bool = False,
          available: Optional[Callable[[], bool]] = None,
-         private: bool = False, opens_no_document: bool = False) -> Callable[[Handler], Handler]:
+         private: bool = False, opens_no_document: bool = False,
+         stores_in_chat: bool = False) -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -209,6 +214,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
         raise ValueError(f"tool {name!r}: only a tool not offered on the driver path names one instead")
     if not isinstance(stores, bool):
         raise ValueError(f"tool {name!r}: say whether it stores, stores=True or stores=False")
+    if stores_in_chat and not stores:
+        raise ValueError(f"tool {name!r}: only a tool that stores can say that it stores in its chat alone")
     if stores and params is None:
         raise ValueError(f"tool {name!r} stores, so it declares its parameters and which are required")
     codes = _reason_codes("tool", name, reason_codes)
@@ -230,7 +237,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
                                 (when_to_use or "").strip(), (when_not or "").strip(), shown,
                                 bool(driver), (driver_instead or "").strip(),
                                 (error_language or "").strip(), stores, own_working,
-                                available, bool(private), bool(opens_no_document))
+                                available, bool(private), bool(opens_no_document),
+                                bool(stores_in_chat))
         return fn
     return register
 
@@ -480,6 +488,15 @@ def is_available(spec: Optional[ToolSpec]) -> bool:
     return spec is None or spec.available is None or bool(spec.available())
 
 
+def held_back(spec: Optional[ToolSpec]) -> bool:
+    """Whether the tool saves something nobody is there to agree to: this turn
+    has no one present, and the tool stores more than its own chat's things."""
+    from app.core import turn_facts
+
+    return (spec is not None and spec.stores and not spec.stores_in_chat
+            and not turn_facts.current().present)
+
+
 def unavailable() -> List[str]:
     """Every registered tool whose block is switched off now."""
     load()
@@ -488,9 +505,12 @@ def unavailable() -> List[str]:
 
 def unavailable_refusal(name: Any) -> str:
     """Why ``name`` does not run on any path, as the model reads it in the
-    call's result: its block is switched off. Empty when it may run."""
+    call's result: its block is switched off, or it stores and nobody is
+    present (``held_back``). Empty when it may run."""
     load()
     spec = _TOOLS.get(name) if isinstance(name, str) else None
+    if held_back(spec):
+        return f"{name} saves something, and nobody is here to agree to it: it did not run and nothing was stored."
     if is_available(spec):
         return ""
     return f"{name} is switched off here and did not run; nothing was stored."
@@ -528,7 +548,7 @@ def driver_refusal(name: Any) -> str:
     spec = _TOOLS.get(name) if isinstance(name, str) else None
     if spec is None:
         return ""
-    if not is_available(spec):
+    if held_back(spec) or not is_available(spec):
         return unavailable_refusal(name)
     if spec.driver:
         return ""

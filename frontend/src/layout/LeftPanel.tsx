@@ -16,7 +16,7 @@
  *   • Sign out — bottom of rail.
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { Plus, LogOut, Download, RotateCcw, Settings, MessageSquare, Pencil, LifeBuoy, Trash2, CalendarDays } from 'lucide-react'
+import { Plus, LogOut, Download, RotateCcw, Settings, MessageSquare, Pencil, LifeBuoy, Trash2, CalendarDays, Clock } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { apiGet, ApiError } from '../lib/api'
@@ -63,6 +63,10 @@ interface Props {
   documents?: ReactNode
   /** Open the active project's calendar. */
   onOpenCalendar?: () => void
+  /** Open the user's Scheduler; absent while that block is off. */
+  onOpenScheduler?: () => void
+  /** Results of timed questions the user has not looked at. */
+  newResults?: number
   /** The open session's own files (W2), listed under "This session":
    *  loading, a failed read (G-1), empty, or the list. */
   sessionDocuments?: SessionDocumentsView
@@ -133,6 +137,8 @@ export default function LeftPanel({
   activeProjectName,
   documents,
   onOpenCalendar,
+  onOpenScheduler,
+  newResults,
   sessionDocuments,
   onRetrySessionDocuments,
   messageCount,
@@ -435,6 +441,15 @@ export default function LeftPanel({
           <button type="button" className="left-panel__admin" onClick={onOpenCalendar}>
             <CalendarDays size={14} />
             <span>Calendar</span>
+          </button>
+        ) : null}
+        {activeProjectId && onOpenScheduler ? (
+          <button type="button" className="left-panel__admin" onClick={onOpenScheduler}>
+            <Clock size={14} />
+            <span>Scheduler</span>
+            {newResults ? (
+              <span className="left-panel__count" aria-label={`${newResults} new`}>{newResults}</span>
+            ) : null}
           </button>
         ) : null}
         <Link to="/support" className="left-panel__support">
