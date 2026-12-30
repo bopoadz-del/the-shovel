@@ -40,7 +40,7 @@ def list_blocks():
         "blocks": blocks,
         "total": len(blocks),
         "categories": {
-            "ai": ["chat", "pdf", "ocr", "voice", "image", "translate", "code", "web", "search"],
+            "ai": ["chat", "pdf", "ocr", "voice", "image", "translate", "web", "search"],
             "storage": ["google_drive", "onedrive", "local_drive", "android_drive"],
         },
     }

@@ -11,8 +11,7 @@ process. The sandbox:
 * always returns a structured :class:`SandboxResult` — sandboxed code can
   fail, but it can never crash or escape the caller.
 
-This is `app/core/sandbox.py`. It is unrelated to the legacy
-`app/blocks/sandbox.py` block.
+This is `app/core/sandbox.py`: the one place a text is run as code.
 """
 
 from __future__ import annotations

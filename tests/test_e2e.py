@@ -84,13 +84,6 @@ class TestCoreBlocks:
         r = await b.execute(".", {"operation": "list"})
         assert r.get("status") == "success"
 
-    @pytest.mark.asyncio
-    async def test_code_block(self):
-        from app.blocks.code import CodeBlock
-        b = CodeBlock()
-        r = await b.execute("print('hello')", {"language": "python"})
-        assert "status" in r
-
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 5. CONSTRUCTION INTELLIGENCE BLOCKS (individual)

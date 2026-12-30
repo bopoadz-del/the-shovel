@@ -415,7 +415,7 @@ def test_chain_mcp_feedback_memory_hydration_usage_workflows_schedule_rag(
 
     r = client.post(
         "/v1/chain",
-        json={"steps": [{"block": "sandbox", "params": {}}]},
+        json={"steps": [{"block": "local_drive", "params": {}}]},
         headers=h,
     )
     assert r.status_code == 403, r.text
@@ -568,7 +568,7 @@ def test_conversation_export_clear_history_and_sandbox_gate(client, session):
 
     r = client.post(
         "/v1/execute",
-        json={"block": "sandbox", "input": "print(1)", "params": {}},
+        json={"block": "local_drive", "input": "x", "params": {}},
         headers=h,
     )
     assert r.status_code == 403, r.text

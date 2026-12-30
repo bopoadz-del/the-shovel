@@ -35,7 +35,6 @@ async def test_imports():
         ("app.blocks.voice", "VoiceBlock"),
         ("app.blocks.image", "ImageBlock"),
         ("app.blocks.translate", "TranslateBlock"),
-        ("app.blocks.code", "CodeBlock"),
         ("app.blocks.web", "WebBlock"),
         ("app.blocks.search", "SearchBlock"),
         ("app.blocks.google_drive", "GoogleDriveBlock"),

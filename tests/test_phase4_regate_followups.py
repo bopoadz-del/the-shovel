@@ -24,7 +24,6 @@ from app.agents import runtime
 # ---------------------------------------------------------------- F38b
 
 
-
 @pytest.fixture(autouse=True)
 def _names_follow_the_document_list(monkeypatch):
     """The name matchers read ``list_document_names``; these tests stub
@@ -227,16 +226,6 @@ def test_nudge_hint_skips_prior_nudges_when_finding_the_user_turn(monkeypatch):
 
 
 # ---------------------------------------------------------------- block contract strays
-
-
-@pytest.mark.asyncio
-async def test_sandbox_bare_code_payload_defaults_to_safety_check():
-    # "Unknown action: None" on {"code": ...} -- same class as file_hasher
-    # F30b; a bare code payload IS the pre-flight safety check.
-    from app.blocks.sandbox import SandboxBlock
-    res = await SandboxBlock().process({"code": "print(1+1)"}, {})
-    assert "Unknown action" not in str(res)
-    assert res.get("status") in ("success", "safe", "unsafe") or "safe" in str(res).lower()
 
 
 @pytest.mark.asyncio

@@ -34,7 +34,6 @@ DANGEROUS_PATTERNS = [
 # Files where the patterns are reviewed and acceptable.
 # Keep this short — additions should be justified.
 ALLOWLIST = {
-    "app/blocks/sandbox.py",            # names the patterns it reads code for; runs nothing
     "app/blocks/formula_executor.py",   # restricted formula runner
     "app/blocks/google_drive.py",       # __import__("base64") — lazy stdlib import
     "app/blocks/async_processor.py",    # __import__() — dynamic task dispatch

@@ -169,23 +169,6 @@ async def test_translate_block():
     except Exception as e:
         log_test("translate", "translate", False, str(e))
 
-@pytest.mark.asyncio
-async def test_code_block():
-    """Test Code Block"""
-    print("\n💻 Testing Code Block...")
-    start = time.time()
-    
-    try:
-        from app.blocks.code import CodeBlock
-        block = CodeBlock()
-        
-        result = await block.process("print('hello')", {"language": "python"})
-        
-        log_test("code", "execute", result.get("status") == "success",
-                 result.get("error"), (time.time()-start)*1000)
-                 
-    except Exception as e:
-        log_test("code", "execute", False, str(e))
 
 @pytest.mark.asyncio
 async def test_web_block():
@@ -511,7 +494,6 @@ async def run_all_tests():
     await test_voice_block()
     await test_image_block()
     await test_translate_block()
-    await test_code_block()
     await test_web_block()
     await test_search_block()
     await test_google_drive_block()

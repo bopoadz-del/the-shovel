@@ -1,12 +1,11 @@
 """An agent is only as safe as the blocks it may call.
 
-`code` and `sandbox` were admin-only at /v1/execute and /v1/chain -- but the
-chat accepted ANY agent name a browser sent (`"agent": "self-coding"`), the
+The admin-only blocks were refused at /v1/execute and /v1/chain -- but the
+chat accepted ANY agent name a browser sent (`"agent": "external-mcp"`), the
 runtime ran that agent's blocks without asking who the caller was, and
 /v1/agents/{name}/chat did the same. A plain user could therefore reach, by
 naming an agent, the very blocks they were refused by name:
 
-  * self-coding     -> code, sandbox      (runs the Python it is handed)
   * external-mcp    -> mcp_consumer       (starts the command it is handed)
   * document-ingestion -> local_drive     (reads/lists/WRITES the data disk,
                                            which holds every user's uploads)
@@ -133,9 +132,9 @@ def test_every_agent_holding_a_privileged_block_is_refused_to_a_user():
     from app.agents import AGENT_REGISTRY
 
     held = {n: a for n, a in AGENT_REGISTRY.items() if agent_is_privileged(a)}
-    # The three that were reachable. If one stops holding a privileged block
+    # The two that were reachable. If one stops holding a privileged block
     # the rule still holds, but this pins what the fix was about.
-    for name in ("self-coding", "external-mcp", "document-ingestion"):
+    for name in ("external-mcp", "document-ingestion"):
         assert name in held, name
     for name, agent in held.items():
         assert not caller_may_use_agent(agent, "user"), name
@@ -165,11 +164,11 @@ def test_the_runtime_refuses_a_privileged_block_to_a_user(monkeypatch):
 
     from app.dependencies import block_instances
 
-    monkeypatch.setattr(BLOCK_REGISTRY["code"], "process", _process)
+    monkeypatch.setattr(BLOCK_REGISTRY["mcp_consumer"], "process", _process)
     # Startup creates every block instance; do the same for this one.
-    monkeypatch.setitem(block_instances, "code", BLOCK_REGISTRY["code"]())
-    agent = AGENT_REGISTRY["self-coding"]
-    call = _tool_call("code", {"input": {"code": "print(1)"}})
+    monkeypatch.setitem(block_instances, "mcp_consumer", BLOCK_REGISTRY["mcp_consumer"]())
+    agent = AGENT_REGISTRY["external-mcp"]
+    call = _tool_call("mcp_consumer", {"input": {"action": "list_servers"}})
 
     set_caller_role("user")
     out = asyncio.run(agent._run_tool_call(call))
@@ -183,29 +182,24 @@ def test_the_runtime_refuses_a_privileged_block_to_a_user(monkeypatch):
 
 
 def test_a_tool_the_caller_would_be_refused_is_not_offered():
-    """The auto-router still hands unmatched arithmetic to self-coding, for
-    anyone. A plain user's turn there must see formula_executor_v2 and not
-    `code`, or the model spends a round on a refusal."""
+    """A plain user's turn on an agent that holds an admin-only block must
+    not see that block, or the model spends a round on a refusal."""
     from app.agents import AGENT_REGISTRY
-    from app.blocks import BLOCK_REGISTRY
 
-    agent = AGENT_REGISTRY["self-coding"]
+    agent = AGENT_REGISTRY["external-mcp"]
     set_caller_role("user")
     offered = {t["function"]["name"] for t in agent.tool_definitions()}
     assert not offered & PRIVILEGED_BLOCKS, offered
-    # Offered wherever it is loaded; a virgin boot (no domain kit) has none.
-    if "formula_executor_v2" in BLOCK_REGISTRY:
-        assert "formula_executor_v2" in offered
     set_caller_role("admin")
     offered = {t["function"]["name"] for t in agent.tool_definitions()}
-    assert "code" in offered
+    assert "mcp_consumer" in offered
 
 
 def test_a_user_cannot_delegate_to_a_privileged_agent(monkeypatch):
     from app.agents import AGENT_REGISTRY
 
     delegating = next(a for a in AGENT_REGISTRY.values() if a.can_delegate)
-    target = AGENT_REGISTRY["self-coding"]
+    target = AGENT_REGISTRY["external-mcp"]
     reached = []
 
     async def _chat(*a, **k):
@@ -215,10 +209,10 @@ def test_a_user_cannot_delegate_to_a_privileged_agent(monkeypatch):
     monkeypatch.setattr(target, "chat", _chat)
     set_caller_role("user")
     out = asyncio.run(delegating._run_tool_call(
-        _tool_call("delegate_to_agent", {"agent_name": "self-coding", "message": "x"})))
+        _tool_call("delegate_to_agent", {"agent_name": "external-mcp", "message": "x"})))
     assert out["ok"] is False
     assert reached == []
-    assert "self-coding" not in out["result"]["hint"]
+    assert "external-mcp" not in out["result"]["hint"]
 
 
 # ── the doors ───────────────────────────────────────────────────────────────
@@ -260,14 +254,14 @@ def test_the_agent_picker_does_not_offer_privileged_agents(user_client):
     c, user = user_client
     body = c.get("/v1/agents", headers=user).json()
     names = {a["name"] for a in body["agents"]}
-    assert not names & {"self-coding", "external-mcp", "document-ingestion"}, names
+    assert not names & {"external-mcp", "document-ingestion"}, names
     assert "project-assistant" in names
     assert body["count"] == len(body["agents"])
 
 
 @pytest.mark.parametrize("path,method", [
-    ("/v1/agents/self-coding", "get"),
-    ("/v1/agents/self-coding/chat", "post"),
+    ("/v1/agents/external-mcp", "get"),
+    ("/v1/agents/document-ingestion", "get"),
     ("/v1/agents/external-mcp/chat/stream", "post"),
     ("/v1/agents/document-ingestion/chat", "post"),
 ])
@@ -277,7 +271,7 @@ def test_naming_a_privileged_agent_in_the_url_is_refused(user_client, path, meth
     assert r.status_code == 404, (r.status_code, r.text)
 
 
-@pytest.mark.parametrize("agent", ["self-coding", "external-mcp", "document-ingestion"])
+@pytest.mark.parametrize("agent", ["external-mcp", "document-ingestion"])
 def test_pinning_a_privileged_agent_in_the_chat_is_refused(user_client, agent):
     c, user = user_client
     r = c.post("/v1/chat/stream", headers=user,
