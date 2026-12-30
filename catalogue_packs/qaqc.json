@@ -813,6 +813,19 @@
       "verified_by": "read"
     },
     {
+      "id": "qaqc.craft.handover_readiness_last_90_days",
+      "kind": "note",
+      "text": "Order of work: the last 90 days before handover. Readiness is reported by evidence, never by a percentage: each item carries an owner and the document that proves it, and an item with no document is listed as not ready. Work back from the handover date in gates at 90, 60, 30, 14 and 7 days. By 60 days: workforce against the peak (workflow:resource_histogram), long-lead and operator-supplied items with delivery dates (tool:procurement_list_generator), authority inspections in their order (knowledge:uae_authority_noc_workflow or knowledge:ksa_construction_authorities), and the handover documents opened as a list. By 30 days: the commissioning plan with witness dates (workflow:commissioning_checklist); and from the project's snag list, read as a table, the count of new, closed and overdue by contractor and zone and the defects that repeat most, worked in one run_code run rather than several. If the snag list was ingested from Drive with no original file, say so and ask for an upload — it cannot be read as a table. With no snag list uploaded, say so and ask for it. By 14 days: pre-handover inspections (workflow:wir_form, workflow:qa_qc_inspection) and life-safety test certificates on file. By 7 days: daily war-room for blockers and 24-hour actions; appointment confirmations and the no-show process ready; the defect reporting channel tested end to end; the escalation list issued; the lessons-learned log started. Then follow qaqc.craft.order_of_work_from_commissioning_to_handover.",
+      "source": "the platform owner's own order of work for the last 90 days before handover",
+      "date": "2026-12-31",
+      "validated": false,
+      "validated_by": null,
+      "validated_on": null,
+      "stage": 50,
+      "approved": true,
+      "verified_by": "read"
+    },
+    {
       "id": "qaqc.craft.order_of_work_from_commissioning_to_handover",
       "kind": "note",
       "text": "Order of work: from commissioning to handover. Gather the test results (workflow:commissioning_checklist) and track every deficiency to closure. Only then the completion certificate, under the contract's own conditions for it, quoted. Then the operation and maintenance manual (workflow:om_manual_generator), the training of the people who will run the asset, and the warranty register, each warranty's start and end read from the contract and the suppliers' documents (workflow:warranty_maintenance_schedule).",
