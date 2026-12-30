@@ -1059,7 +1059,11 @@ async def chat_stream(
                     return
 
                 try:
-                    item = await asyncio.wait_for(queue.get(), timeout=remaining)
+                    # Not ``asyncio.wait_for``: on Python 3.11 it drops a
+                    # cancel that lands in the instant an item arrives, and a
+                    # turn its user stopped ran on.
+                    async with asyncio.timeout(remaining):
+                        item = await queue.get()
                 except asyncio.TimeoutError:
                     # Loop top will see remaining <= 0 and emit the error.
                     continue

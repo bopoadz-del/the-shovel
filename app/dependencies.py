@@ -255,6 +255,21 @@ async def init_blocks():
         get_auth_block()
 
 
+def act_as(user: Dict[str, Any]) -> Dict[str, Any]:
+    """Make this user the caller of what runs from here on in this context, and
+    return their principal. ``user`` is their row as it is now, so a role that
+    changed counts at once."""
+    principal = {
+        "user_id": user["id"],
+        "role": user["role"],
+        "email": user["email"],
+        "auth_method": "jwt",
+    }
+    set_caller_role(principal.get("role"))
+    set_caller_user(principal.get("user_id"))
+    return principal
+
+
 async def require_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
 ) -> Dict[str, Any]:
@@ -277,15 +292,7 @@ async def require_user(
 
     if payload is not None:
         user = await _session_user(payload)
-        principal = {
-            "user_id": user["id"],
-            "role": user["role"],
-            "email": user["email"],
-            "auth_method": "jwt",
-        }
-        set_caller_role(principal.get("role"))
-        set_caller_user(principal.get("user_id"))
-        return principal
+        return act_as(user)
 
     # 2) Fall back to legacy API key -> system user identity.
     # Authority comes from the key record (only CEREBRUM_MASTER_KEY is minted
