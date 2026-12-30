@@ -144,3 +144,12 @@ def test_one_turn_at_a_time_fills_what_all_turns_read(ask):
             with pytest.raises(TimeoutError):
                 asked.result(timeout=0.2)
         assert asked.result(timeout=30) == alone
+
+
+@pytest.mark.parametrize("given,more", [(2, {}), (3, {"plus": 4})])
+def test_one_thread_changes_nothing_of_what_it_runs(given, more):
+    def twice(n, plus=0):
+        """Said twice."""
+        return 2 * n + plus
+    held = catalogue.one_thread(twice)
+    assert held(given, **more) == twice(given, **more) and (held.__name__, held.__doc__) == ("twice", "Said twice.")
