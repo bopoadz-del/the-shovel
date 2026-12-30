@@ -240,6 +240,20 @@ def test_a_turn_with_no_known_user_writes_nothing(pid, user, role):
     assert _stored(pid) == {}
 
 
+@pytest.mark.parametrize("name,data", [("paths", {"ask_first": "which bill"}), ("how-to", [{"start": "list"}])])
+def test_a_turn_with_no_known_user_reads_the_projects_notes_and_no_users(pid, name, data):
+    _write("u1", pid, "of-u1", {"mine": 1})
+    _write("u2", pid, "of-u2", {"mine": 2})
+    _write("boss", pid, name, data, role="admin")
+    assert _seen(None, pid, None) == {name: "project"}
+    assert _read(None, pid, name, None) == data
+    index = _index(None, pid, None)
+    assert f"- {name} | " in index
+    for theirs in ("of-u1", "of-u2"):
+        assert _read(None, pid, theirs, None) is None
+        assert theirs not in index
+
+
 @pytest.mark.parametrize("writer,reader", [("u1", "u2"), ("u2", "u1")])
 def test_a_told_figure_is_checked_against_the_same_users_earlier_note_only(pid, writer, reader):
     told = {"told_by_user": True, "level": 418}
