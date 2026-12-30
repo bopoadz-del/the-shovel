@@ -792,8 +792,6 @@ def admin_project_memory(project_id: str, auth: dict = Depends(require_api_key))
 
 def _emails_of(user_ids: set) -> dict:
     """The email of each of these users that exists, by id."""
-    if not user_ids:
-        return {}
     from app.core.db import SessionLocal
     from app.core.models import User
     with SessionLocal() as s:

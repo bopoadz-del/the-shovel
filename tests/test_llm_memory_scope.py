@@ -163,6 +163,13 @@ def test_the_limit_counts_what_the_writers_turn_lists(monkeypatch, pid, limit):
     assert _write("u2", pid, "last", {})["ok"] is True
     assert _write("u2", pid, "over", {})["ok"] is False
     assert len(_seen("u2", pid)) == limit
+    # At its own limit the project is told of its own notes.
+    for i in range(limit - 1):
+        assert _write("boss", pid, f"p{i}", {}, role="admin")["ok"] is True
+    told = _write("boss", pid, "one-more", {}, role="admin")
+    assert told["ok"] is False
+    assert f"this project already holds {limit} notes (the limit)" in told["result"]["error"]
+    assert "the user's own" not in told["result"]["error"]
     # A write over a note already held needs no place.
     assert _write("u2", pid, "last", {"again": 1})["ok"] is True
 
@@ -455,6 +462,19 @@ def test_the_store_rebuilds_an_old_table_under_the_new_key(monkeypatch, tmp_path
     assert llm_memory.read("p1", "paths", owner="u1")["data"] == {"a": 1}
     llm_memory.write("p2", "paths", {"mine": 1}, owner="u1")
     assert {n["owner"] for n in llm_memory.listing("p2", with_review=True)} == {"", "u1"}
+
+
+@pytest.mark.parametrize("key", ["", "CONSTRAINT llm_memory_pkey "])
+def test_a_table_already_under_the_new_key_is_not_rebuilt_or_locked(monkeypatch, tmp_path, key):
+    eng = _open_store_on(monkeypatch, tmp_path, key)
+    ran = []
+    sa.event.listen(eng, "before_cursor_execute", lambda conn, cur, statement, *rest: ran.append(statement))
+    llm_memory.init_db()
+    assert "BEGIN IMMEDIATE" in ran
+    ran.clear()
+    monkeypatch.setattr(llm_memory, "_initialized_for_url", None)
+    llm_memory.init_db()
+    assert ran and not [s for s in ran if s.startswith(("BEGIN", "DROP", "INSERT", "CREATE", "ALTER"))]
 
 
 @pytest.mark.parametrize("breaks_at", ["INSERT INTO llm_memory_new", "ALTER TABLE llm_memory_new"])
