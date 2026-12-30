@@ -811,7 +811,7 @@ def test_execute_plain_user_privileged_blocks_blocked(client, world):
 
 def test_both_users_refused_privileged_agent_doors(client, world):
     """Agent F: both synthetic accounts see the same 404 / SSE error."""
-    hats = ("self-coding", "external-mcp", "document-ingestion")
+    hats = ("external-mcp", "document-ingestion")
     for actor in ("a", "b"):
         h = _h(world[actor])
         names = {

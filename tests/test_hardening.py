@@ -168,7 +168,7 @@ def test_code_blocks_are_admin_only_via_execute():
         user = {"Authorization": f"Bearer {token}"}
 
         # `code` runs arbitrary Python — the registered code-execution block.
-        r = c.post("/v1/execute", headers=user, json={"block": "code", "input": "x"})
+        r = c.post("/v1/execute", headers=user, json={"block": "web", "input": "x"})
         assert r.status_code == 403, (r.status_code, r.text)
 
         # An ordinary block is still runnable by the same non-admin user.
@@ -199,7 +199,7 @@ def test_code_blocks_are_admin_only_via_chain():
         r = c.post(
             "/v1/chain",
             headers=user,
-            json={"steps": [{"block": "code", "params": {"operation": "execute"}}],
+            json={"steps": [{"block": "web", "params": {}}],
                   "initial_input": "print(1)"},
         )
         assert r.status_code == 403, (r.status_code, r.text)
@@ -210,7 +210,7 @@ def test_code_blocks_are_admin_only_via_chain():
             headers=user,
             json={
                 "block": "orchestrator",
-                "params": {"steps": [{"block": "code", "params": {}}]},
+                "params": {"steps": [{"block": "web", "params": {}}]},
             },
         )
         assert orch.status_code == 403, (orch.status_code, orch.text)
@@ -224,13 +224,13 @@ def test_non_admin_api_key_cannot_hit_privileged_blocks():
 
     key = {"Authorization": "Bearer " + DEV_KEY}
     with TestClient(app) as c:
-        exe = c.post("/v1/execute", headers=key, json={"block": "code", "input": "x"})
+        exe = c.post("/v1/execute", headers=key, json={"block": "web", "input": "x"})
         assert exe.status_code == 403, (exe.status_code, exe.text)
 
         chain = c.post(
             "/v1/chain",
             headers=key,
-            json={"steps": [{"block": "sandbox", "params": {}}]},
+            json={"steps": [{"block": "webhook", "params": {}}]},
         )
         assert chain.status_code == 403, (chain.status_code, chain.text)
 
@@ -325,14 +325,14 @@ def test_privileged_blocks_helper_matches_execute_gate():
     from app.core.privileges import raise_if_privileged_block
 
     with pytest.raises(HTTPException) as exc:
-        raise_if_privileged_block("code", role="user")
+        raise_if_privileged_block("web", role="user")
     assert exc.value.status_code == 403
 
     with pytest.raises(HTTPException) as exc:
-        raise_if_privileged_block("sandbox", role=None)
+        raise_if_privileged_block("webhook", role=None)
     assert exc.value.status_code == 403
 
-    raise_if_privileged_block("code", role="admin")
+    raise_if_privileged_block("web", role="admin")
     raise_if_privileged_block("translate", role="user")
 
 

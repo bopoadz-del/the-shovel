@@ -127,7 +127,7 @@ class TestChainEndpoint:
 
     def test_chain_rejects_privileged_block_for_non_admin(self):
         response = client.post("/v1/chain", json={
-            "steps": [{"block": "code", "params": {"operation": "execute"}}],
+            "steps": [{"block": "web", "params": {}}],
             "initial_input": "print(1)",
         })
         assert response.status_code == 403

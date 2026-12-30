@@ -521,9 +521,17 @@ def test_unknown_calc_nudge_is_a_single_self_coding_handoff():
     assert generic == runtime_module._TOOL_ERROR_NUDGE
 
 
-def test_self_coding_prompt_caps_formula_executor_at_one_call():
-    text = load_agents()["self-coding"].system_prompt.lower()
-    assert "exactly once" in text or "exactly ONCE" in load_agents()["self-coding"].system_prompt
+@pytest.mark.parametrize(("agent", "marks"), [
+    ("project-assistant", "no named calculator"),
+    ("smart-orchestrator", "no calculator covers"),
+])
+def test_a_computation_no_calculator_covers_goes_to_the_formula_executor_once(agent, marks):
+    """The self-coding agent is gone: the agent that meets such a computation
+    calls formula_executor_v2 itself, once, and does not hand it on."""
+    text = load_agents()[agent].system_prompt
+    assert "self-coding" not in text
+    row = next(line for line in text.splitlines() if marks in line)
+    assert "formula_executor_v2" in row and "once" in row.lower(), row
 
 
 @requires_construction_kit

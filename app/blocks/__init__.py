@@ -28,7 +28,6 @@ _GENERIC_BLOCK_SPECS: List[Tuple[str, str, str]] = [
     ("voice",            "app.blocks.voice",           "VoiceBlock"),
     ("web",              "app.blocks.web",             "WebBlock"),
     ("search",           "app.blocks.search",          "SearchBlock"),
-    ("code",             "app.blocks.code",            "CodeBlock"),
     ("cache_manager",    "app.blocks.cache_manager",   "CacheManagerBlock"),
     ("file_hasher",      "app.blocks.file_hasher",     "FileHasherBlock"),
     ("orchestrator",     "app.blocks.orchestrator",    "OrchestratorBlock"),
@@ -37,15 +36,14 @@ _GENERIC_BLOCK_SPECS: List[Tuple[str, str, str]] = [
     # F35: every block an agent config references must LOAD on every
     # deployment -- gated behind CEREBRUM_VIRGIN=false they left shipped
     # agents listed but silently toolless (external-mcp had no mcp_consumer;
-    # document-ingestion lost its three drive connectors; self-coding lost
-    # its sandbox pre-flight). Blocks needing outbound access still refuse
+    # document-ingestion lost its three drive connectors). Blocks needing
+    # outbound access still refuse
     # under the on-prem (air-gap) profile at call time; drive connectors
     # without credentials error loudly naming the missing config.
     ("mcp_consumer",     "app.blocks.mcp_consumer",    "MCPConsumerBlock"),
     ("local_drive",      "app.blocks.local_drive",     "LocalDriveBlock"),
     ("google_drive",     "app.blocks.google_drive",    "GoogleDriveBlock"),
     ("onedrive",         "app.blocks.onedrive",        "OneDriveBlock"),
-    ("sandbox",          "app.blocks.sandbox",         "SandboxBlock"),
     ("aconex",           "app.blocks.aconex",          "AconexBlock"),
     # The learning loop: one Store-shaped block, no domain names in it.
     ("ml_loop",          "app.blocks.ml_loop",         "MLLoopBlock"),

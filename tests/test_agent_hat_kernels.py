@@ -115,11 +115,11 @@ def test_a_hat_with_broken_formula_bindings_fails_loudly(tmp_path, monkeypatch):
         _apply_hat_kernels("body", ["fork.hat.contracts"], tmp_path / "a.md")
 
 
-def test_the_orchestrator_contract_routes_novel_computations_to_self_coding(agents):
+def test_the_orchestrator_contract_runs_novel_computations_in_the_sandbox(agents):
     """'The orchestrator should have it all' includes the code path for
-    computations no calculator covers: delegate to the self-coding agent,
-    which sandbox-runs generated Python."""
-    prompt = agents["smart-orchestrator"].system_prompt
-    assert "self-coding" in prompt
-    assert agents["smart-orchestrator"].can_delegate is True
-    assert "self-coding" in agents, "self-coding agent must exist to delegate to"
+    computations no calculator covers: it calls formula_executor_v2, which
+    writes the Python and runs it in the sandbox. No agent stands between."""
+    orchestrator = agents["smart-orchestrator"]
+    assert "self-coding" not in orchestrator.system_prompt
+    assert "self-coding" not in agents
+    assert "formula_executor_v2" in orchestrator.allowed_blocks

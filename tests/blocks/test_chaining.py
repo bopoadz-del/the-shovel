@@ -83,7 +83,7 @@ async def test_standardized_response_format():
     """Test that all blocks return identical standardized response format."""
     from app.blocks import (
         PDFBlock, OCRBlock, ChatBlock, VoiceBlock, ImageBlock,
-        SearchBlock, TranslateBlock, CodeBlock, WebBlock,
+        SearchBlock, TranslateBlock, WebBlock,
         GoogleDriveBlock, OneDriveBlock, LocalDriveBlock, AndroidDriveBlock,
     )
     
@@ -100,7 +100,6 @@ async def test_standardized_response_format():
         (ImageBlock(), "test", {"operation": "generate", "provider": "mock"}),
         (SearchBlock(), "test", {"provider": "mock"}),
         (TranslateBlock(), "hello", {"target": "es", "provider": "mock"}),
-        (CodeBlock(), "print(1)", {"operation": "analyze"}),
         (WebBlock(), "https://example.com", {"operation": "fetch"}),
         (GoogleDriveBlock(), None, {"operation": "list"}),
         (OneDriveBlock(), None, {"operation": "list"}),

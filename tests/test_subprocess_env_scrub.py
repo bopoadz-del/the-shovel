@@ -75,24 +75,23 @@ def test_scrubbed_env_extra_overrides_win(monkeypatch):
 
 # ── end-to-end: a real subprocess cannot read the planted secret ─────────────
 
-@pytest.mark.asyncio
-async def test_python_code_block_subprocess_cannot_read_secret(monkeypatch):
-    from app.blocks import code as code_mod
-    from app.core.sandbox_process import child_env
+@pytest.mark.parametrize(("code", "result"), [("result = 6 * 7", 42), ("result = sum(range(4))", 6)])
+def test_the_sandbox_process_cannot_read_secret(monkeypatch, code, result):
+    from app.core.sandbox_process import child_env, run_in_process
 
     database_url = "postgresql://u:PLANTED_PW@h/db"  # pragma: allowlist secret
     monkeypatch.setenv("SECRET_KEY", ENV_SECRET_13)
     monkeypatch.setenv("DATABASE_URL", database_url)
-    # The process the block starts is not handed the secrets, and still has
+    # The process a run starts is not handed the secrets, and still has
     # the functional env (PATH), so real code runs.
     handed = child_env()
     assert "PATH" in handed
     assert not {"SECRET_KEY", "DATABASE_URL"} & set(handed)
     assert not {ENV_SECRET_13, database_url} & set(handed.values())
-    ran = await code_mod._run_python("result = 6 * 7", timeout=15)
-    assert (ran["status"], ran["result"]) == ("success", 42), ran
+    ran = run_in_process(code, {}, 15)
+    assert (ran["success"], ran["result"]) == (True, result), ran
     # Code that asks for the environment is refused before it can look.
-    refused = await code_mod._run_python(
-        "import os\nresult = [os.environ.get('SECRET_KEY'), os.environ.get('DATABASE_URL')]", timeout=15)
-    assert (refused["status"], refused["error_type"], refused["result"]) == ("error", "ImportError", None), refused
+    refused = run_in_process(
+        "import os\nresult = [os.environ.get('SECRET_KEY'), os.environ.get('DATABASE_URL')]", {}, 15)
+    assert (refused["success"], refused["error_type"], refused["result"]) == (False, "ImportError", None), refused
     assert ENV_SECRET_13 not in str(refused) and "PLANTED_PW" not in str(refused)
