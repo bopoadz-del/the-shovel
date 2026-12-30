@@ -96,6 +96,10 @@ _SHIFT = 7600
 _FREQS = ("HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
 _PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYSETPOS", "BYMONTH", "BYMONTHDAY", "BYYEARDAY",
           "BYWEEKNO", "BYDAY", "BYHOUR", "BYMINUTE", "BYSECOND"}
+#: Days, weeks and months are counted from 1, or from the end with a minus.
+_FROM_ONE = {"BYSETPOS", "BYMONTH", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO"}
+_WHOLE = re.compile(r"[+-]?\d+")
+_NOT_READ = "The repeat rule cannot be read. Write one RFC 5545 rule, such as FREQ=MONTHLY;BYMONTHDAY=1."
 _UNTIL = re.compile(r"(\d{4})(\d{4})(?:T(\d{6}))?")
 
 
@@ -111,7 +115,7 @@ def local_time(text: Any) -> datetime:
 
 
 def _rule(rule: str, first: datetime):
-    """The repeat rule as dateutil runs it, ``_SHIFT`` years on."""
+    """The times of the repeat rule as dateutil runs it, ``_SHIFT`` years on."""
     parts: Dict[str, str] = {}
     for piece in rule.strip().rstrip(";").upper().removeprefix("RRULE:").split(";"):
         name, eq, value = piece.partition("=")
@@ -132,12 +136,13 @@ def _rule(rule: str, first: datetime):
             del parts["UNTIL"]
         else:  # a date alone means to the end of that day
             parts["UNTIL"] = f"{int(until[1]) + _SHIFT}{until[2]}T{until[3] or '235959'}"
-    try:
-        return rrulestr(";".join(f"{k}={v}" for k, v in parts.items()),
-                        dtstart=first.replace(year=first.year + _SHIFT))
+    if any(int(n) == 0 for name in _FROM_ONE & set(parts) for n in parts[name].split(",") if _WHOLE.fullmatch(n)):
+        raise NotPossible(_NOT_READ)  # dateutil would leave the 0 out and run more often
+    try:  # some of what is wrong in a rule shows only while its times are worked out
+        yield from rrulestr(";".join(f"{k}={v}" for k, v in parts.items()),
+                            dtstart=first.replace(year=first.year + _SHIFT))
     except (ValueError, TypeError, IndexError, KeyError) as exc:
-        raise NotPossible("The repeat rule cannot be read. Write one RFC 5545 rule, "
-                          "such as FREQ=MONTHLY;BYMONTHDAY=1.") from exc
+        raise NotPossible(_NOT_READ) from exc
 
 
 def _zone(zone: Any) -> ZoneInfo:

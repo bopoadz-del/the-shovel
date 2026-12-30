@@ -44,11 +44,13 @@ class Model:
     """Answers with who the server says is asking, and keeps what it was sent."""
 
     def __init__(self):
-        self.sent, self.offered, self.replies, self.wait = [], [], [], 0.0
+        self.sent, self.offered, self.workflows, self.replies, self.wait = [], [], [], [], 0.0
 
     async def call(self, _agent, messages, offered, model="", timeout=120.0):
         self.sent.append([dict(m) for m in messages])
         self.offered.append({t["function"]["name"] for t in offered or []})
+        self.workflows.append({w for t in offered or [] if t["function"]["name"] == "run_workflow"
+                               for w in t["function"]["parameters"]["properties"]["workflow"]["enum"]})
         await asyncio.sleep(self.wait)
         if self.replies:
             reply = self.replies.pop(0)
@@ -584,6 +586,7 @@ def test_a_workflow_that_sends_something_out_is_neither_offered_nor_run(monkeypa
     model.replies = [_workflow("cde_post_rfi", params), {"content": "Not posted."}]
     _look(DUE)
     assert sent == [] and _runs(item)[0]["state"] == "done"
+    assert len(model.workflows[0]) > 1 and "cde_post_rfi" not in model.workflows[0]
     told = [m["content"] for m in model.sent[1] if m.get("role") == "tool"]
     assert "nobody is here" in told[0]
     away = contextvars.Context()
@@ -707,3 +710,44 @@ def test_a_workflow_that_saves_is_held_back_only_while_nobody_is_there(monkeypat
     away = contextvars.Context()
     away.run(turn_facts.set, turn_facts.Facts(channel=turn_facts.TIMED, present=present))
     assert away.run(routes.held_back, "one") is held and away.run(routes.held_back, "unknown") is False
+
+
+def _asks(tool, args, nth):
+    return {"content": "", "tool_calls": [{"id": f"c{nth}", "type": "function",
+                                           "function": {"name": tool, "arguments": json.dumps(args)}}]}
+
+
+@pytest.mark.parametrize("quantity,unit", [(40, "nr"), (125, "m3")])
+def test_a_run_that_asks_something_back_needs_the_user(model, quantity, unit):
+    item = _item()
+    model.replies = [
+        _asks("sheet_update", {"givens": [{"id": "g1", "value": quantity, "unit": unit}],
+                               "plan": [{"id": "s1", "entry": "formula:unit_cost_total", "inputs": {"quantity": "g1"}}]}, 1),
+        _asks("sheet_update", {"missing": [{"for": "s1", "input": "unit_rate", "label": "unit rate"}]}, 2),
+        {"content": "I need the unit rate for the items to finish."}]
+    _look(DUE)
+    (run,) = _runs(item)
+    answer = agent_memory.last_answer(run["conversation_id"])
+    assert run["state"] == "needs_you" and answer["turn_end"]["ended"] == "asked_input"
+    _look(DUE + 10 * MINUTE)
+    assert len(_runs(item)) == 1 and len(model.sent) == 3  # not asked again
+
+
+@pytest.mark.parametrize("question", QUESTIONS)
+def test_a_turn_on_the_page_names_the_card_it_put_up(web, model, question):
+    from app.core import confirm
+
+    user = _person()
+    project = projects.create_project("Synthetic", user_id=user["id"])["id"]
+    chat = agent_memory.new_workspace_chat_id(project)
+    first = datetime.now(timezone.utc) + timedelta(days=2)
+    model.replies = [_asks("set_timed_action", {
+        "title": "Weekly", "question": question, "first_local": f"{first:%Y-%m-%dT%H:%M}", "repeat_rule": "FREQ=WEEKLY",
+        "time_zone": "Asia/Dubai"}, 1), {"content": "Press Start to begin."}]
+    head = {"Authorization": f"Bearer {jwt_auth.create_token(user['id'])}", "X-Fork-Driver": "sheet"}
+    said = web.post("/v1/chat/stream", headers=head, json={
+        "message": f"Every week from then on: {question}", "project_id": project, "conversation_id": chat})
+    ends = [e for e in (json.loads(line[6:]) for line in said.text.splitlines() if line.startswith("data: {"))
+            if e.get("type") == "end"]
+    (card,) = confirm.listing(user["id"], chat)
+    assert [e["confirm"] for e in ends] == [[card["id"]]] and card["state"] == confirm.WAITING

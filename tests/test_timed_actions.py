@@ -105,6 +105,8 @@ def test_a_rule_that_never_matches_answers_quickly(rule):
     ({"repeat_rule": "FREQ=HOURLY;BYMINUTE=0,30"}, "60 minutes"), ({"repeat_rule": "FREQ=MINUTELY"}, "60 minutes"),
     ({"repeat_rule": "FREQ=YEARLY;BYMONTH=6;BYHOUR=8;BYMINUTE=0,59"}, "60 minutes"),
     ({"repeat_rule": "FREQ=DAILY;INTERVAL=0"}, "RFC 5545"), ({"repeat_rule": "every sunday"}, "RFC 5545"),
+    ({"repeat_rule": "FREQ=YEARLY;BYDAY=99MO"}, "RFC 5545"), ({"repeat_rule": "FREQ=YEARLY;BYDAY=60SU,1MO"}, "RFC 5545"),
+    ({"repeat_rule": "FREQ=MONTHLY;BYMONTHDAY=0"}, "RFC 5545"), ({"repeat_rule": "FREQ=YEARLY;BYWEEKNO=1,+0"}, "RFC 5545"),
     ({"repeat_rule": "INTERVAL=2;BYDAY=SU"}, "how often"), ({"repeat_rule": "FREQ=SECONDLY"}, "how often"),
     ({"repeat_rule": "FREQ=DAILY;FREQ=WEEKLY"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;BYDAY=XX"}, "RFC 5545"),
     ({"repeat_rule": "FREQ=DAILY;DTSTART=20200101"}, "RFC 5545"), ({"repeat_rule": "FREQ=HOURLY;BYSETPOS=2"}, "cannot"),
