@@ -38,7 +38,7 @@ def saved(client, monkeypatch):
     agent_memory.set_agent_fact(AGENT, "site", "gate B", chat, pid, verified_by="owner")
     record = shovel_memory.save_record(
         pid, user, {"type": "preference", "content": "rates in m3", "provenance": "t1"})
-    llm_memory.write(pid, "paths", {"first": "bill"}, "t1")
+    llm_memory.write(pid, "paths", {"first": "bill"}, "t1", owner=user)
     projects.set_project_calendar(pid, dict(CALENDAR))
     return {"pid": pid, "user": user, "chat": chat, "record": record["id"]}
 
@@ -56,13 +56,13 @@ def _call(saved, tool, args):
 
 
 def _stored(saved):
-    note = llm_memory.read(saved["pid"], "paths")
+    note = llm_memory.read(saved["pid"], "paths", owner=saved["user"])
     return {
         "facts": [(f["key"], f["value"], f.get("verified_by"))
                   for f in agent_memory.list_agent_facts(AGENT, saved["pid"])],
         "records": [(r["id"], r["type"], r["content"])
                     for r in shovel_memory.list_records(saved["pid"], saved["user"])],
-        "notes": [(n["name"]) for n in llm_memory.listing(saved["pid"])],
+        "notes": [(n["name"]) for n in llm_memory.listing(saved["pid"], owner=saved["user"])],
         "note": note["data"],
         "calendar": projects.get_project(saved["pid"]).get("profile"),
     }

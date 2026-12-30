@@ -1,10 +1,13 @@
 """The model's own JSON memory: working notes it writes and reads by tool.
 
-One table (``llm_memory``): project, name, data (JSON text), written_at,
-written_by_turn. A note belongs to ONE project, and the project always comes
-from the turn, never from the model's arguments. A write replaces the whole
-document in one transaction. Nothing here is injected into a prompt: a note
-reaches the model only as the result of its own ``read_memory`` /
+One table (``llm_memory``): project, name, owner, data (JSON text),
+written_at, written_by_turn. A note belongs to ONE project and has an owner:
+the project itself (``PROJECT``, read on every user's turn) or one user (read
+on that user's turns only). Project and owner always come from the turn,
+never from the model's arguments. A project note wins a name over a user's
+own note, which stays stored and is out of its owner's sight meanwhile. A
+write replaces the whole document in one transaction. Nothing here is
+injected into a prompt: a note reaches the model only as the result of its own ``read_memory`` /
 ``list_memory`` call, labelled as its note with the date it was written.
 
 This store is separate from ``agent_memory``'s facts on purpose: a fact is a
@@ -13,13 +16,14 @@ own JSON on how to work, handed back only when it asks for it.
 
 The owner calibrates the notes: ``review`` keeps or discards the current
 version of a note. A discarded note stays in the table, marked, and is no
-longer returned by the model's ``read`` / ``listing``; every decision is
-recorded in ``llm_memory_review`` with the content it was made on. Code never
-edits a note's content and holds no rule about what a good note is.
+longer returned by the model's ``read`` / ``listing``; keeping a user's own
+note also makes it the project's; every decision is recorded in
+``llm_memory_review`` with the content it was made on. Code never edits a
+note's content and holds no rule about what a good note is.
 
 Limits are settings (environment): ``LLM_MEMORY_MAX_BYTES`` per document,
-``LLM_MEMORY_MAX_DOCS`` per project and ``LLM_MEMORY_MAX_DEPTH`` levels of
-nesting in a document.
+``LLM_MEMORY_MAX_DOCS`` in one turn's sight and ``LLM_MEMORY_MAX_DEPTH``
+levels of nesting in a document.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from sqlalchemy import func, inspect, select, update
+from sqlalchemy import MetaData, delete, func, inspect, select, update
 from sqlalchemy import text as sql_text
 from sqlalchemy.exc import IntegrityError
 
@@ -41,6 +45,8 @@ from app.core.models import Conversation, LlmMemory, LlmMemoryReview
 DEFAULT_MAX_BYTES = 16384
 DEFAULT_MAX_DOCS = 50
 DISCARDED = "discarded"
+#: The owner of a note every user's turn reads.
+PROJECT = ""
 #: The owner's two decisions and the mark each leaves on the note.
 DECISIONS = {"keep": "kept", "discard": DISCARDED}
 _MARK_COLUMNS = ("review", "reviewed_at", "reviewed_by")
@@ -141,7 +147,64 @@ def init_db() -> None:
                 if col not in have:
                     conn.execute(sql_text(f"ALTER TABLE llm_memory ADD COLUMN {col} "
                                           "VARCHAR NOT NULL DEFAULT ''"))
+            decided = {c["name"] for c in inspect(conn).get_columns("llm_memory_review")}
+            if "note_owner" not in decided:
+                conn.execute(sql_text("ALTER TABLE llm_memory_review ADD COLUMN note_owner "
+                                      "VARCHAR NOT NULL DEFAULT ''"))
+        if url.startswith("sqlite"):
+            _rebuild_with_owner_key()
         _initialized_for_url = url
+
+
+def _keyed_by_owner(conn: Any) -> bool:
+    return "owner" in (inspect(conn).get_pk_constraint("llm_memory").get("constrained_columns") or [])
+
+
+def _rebuild_with_owner_key() -> None:
+    """Give a SQLite table made before notes had an owner its new key: SQLite
+    cannot change a key in place, so the table is made again, filled, and put
+    in the old one's place, whole or not at all. Every note it held is the
+    project's (Postgres: Alembic 0046)."""
+    with engine.connect() as conn:
+        if _keyed_by_owner(conn):
+            return
+    with engine.connect() as conn:
+        # Said in full: the SQLite driver opens no transaction of its own for
+        # a CREATE or a DROP. IMMEDIATE: another process doing the same waits
+        # here, then finds the key already made.
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        try:
+            if not _keyed_by_owner(conn):
+                held = {c["name"] for c in inspect(conn).get_columns("llm_memory")}
+                kept = ", ".join(c.name for c in LlmMemory.__table__.columns if c.name in held)
+                LlmMemory.__table__.to_metadata(MetaData(), name="llm_memory_new").create(bind=conn)
+                conn.exec_driver_sql(f"INSERT INTO llm_memory_new ({kept}) SELECT {kept} FROM llm_memory")
+                conn.exec_driver_sql("DROP TABLE llm_memory")
+                conn.exec_driver_sql("ALTER TABLE llm_memory_new RENAME TO llm_memory")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+
+def _in_sight(owner: str) -> Any:
+    """Rows a turn of ``owner`` may read."""
+    return (LlmMemory.review != DISCARDED) & LlmMemory.owner.in_({PROJECT, owner or PROJECT})
+
+
+def _the_projects(session: Any, project_id: str, stem: str) -> bool:
+    """True when the project has a note named ``stem`` in every turn's sight."""
+    return session.scalar(select(func.count()).select_from(LlmMemory)
+                          .where(LlmMemory.project_id == project_id, LlmMemory.name == stem,
+                                 _in_sight(PROJECT))) > 0
+
+
+def _refuse_the_projects_name(session: Any, project_id: str, stem: str, owner: str) -> None:
+    """Refuse a user's own note under a name the project's note holds."""
+    if owner != PROJECT and _the_projects(session, project_id, stem):
+        raise MemoryRefused(
+            f"a note named {stem!r} is the project's and only an admin "
+            "changes it; write what you learned under another name")
 
 
 def valid_name(name: Any) -> Optional[str]:
@@ -340,11 +403,14 @@ def _now() -> str:
 
 
 def write(project_id: str, name: Any, data: Any, turn: str = "",
-          told_from: Iterable[str] = (), asked: bool = False) -> Dict[str, Any]:
-    """Replace the whole document ``name`` of ``project_id`` in one
-    transaction. Refused (nothing written) for a bad name, data that is not a
+          told_from: Iterable[str] = (), asked: bool = False,
+          owner: str = PROJECT) -> Dict[str, Any]:
+    """Replace the whole document ``name`` that ``owner`` has in
+    ``project_id`` in one transaction; no other owner's note of that name is
+    read or changed. A user's write under a name the project's note holds is
+    refused. Refused (nothing written) for a bad name, data that is not a
     JSON object/array, a document over the size limit, a new document past
-    the per-project count, or a note marked as told by the user holding a
+    the count of notes in the writer's sight, or a note marked as told by the user holding a
     figure the user did not write (``told_from``: the user's own words in
     the conversation that writes it; see ``untold_figures``). ``asked``: a
     told note must also carry the user's words asking to keep it
@@ -369,41 +435,45 @@ def write(project_id: str, name: Any, data: Any, turn: str = "",
             # comes first: on SQLite it takes the one writer's lock, so the
             # count below is the count the insert is made against.
             revived = 0
-            _check_told(s, project_id, stem, value, told_from, asked)
-            done = _replace(s, project_id, stem, row)
+            _refuse_the_projects_name(s, project_id, stem, owner)
+            _check_told(s, project_id, stem, value, told_from, asked, owner)
+            done = _replace(s, project_id, stem, row, owner)
             if not done:
                 _one_new_note_at_a_time(s, project_id)
                 # Asked again now the lock is held: another turn may have
                 # created this same note while this one waited, and then
-                # this write is a replace, not a new note against the limit.
-                done = _replace(s, project_id, stem, row)
+                # this write is a replace, not a new note against the limit;
+                # or an admin's turn may have taken the name for the project.
+                _refuse_the_projects_name(s, project_id, stem, owner)
+                done = _replace(s, project_id, stem, row, owner)
             if not done:
                 # Discarded notes are out of the model's sight, so they do not
                 # take a place it could only free by replacing them; writing
                 # one again brings it back into sight, so it needs a place.
-                count = _notes_in_sight(s, project_id)
+                count = _notes_in_sight(s, project_id, owner)
                 if count >= max_docs():
                     raise MemoryRefused(f"this project already holds {count} notes (the limit); "
                                        "replace or reuse one of them (list_memory shows them)")
                 revived = s.execute(update(LlmMemory)
-                                    .where(LlmMemory.project_id == project_id, LlmMemory.name == stem)
+                                    .where(LlmMemory.project_id == project_id, LlmMemory.name == stem,
+                                           LlmMemory.owner == owner)
                                     .values(**row)).rowcount
                 if not revived:
-                    s.add(LlmMemory(project_id=project_id, name=stem, **row))
+                    s.add(LlmMemory(project_id=project_id, name=stem, owner=owner, **row))
         created = not (done or revived)
     return {"name": stem, "bytes": size, "written_at": row["written_at"], "created": created}
 
 
 def _check_told(session: Any, project_id: str, stem: str, value: Any, told_from: List[str],
-                asked: bool = False) -> None:
+                asked: bool = False, owner: str = PROJECT) -> None:
     """Refuse a note marked as told by the user that holds a figure the user
     did not write. The mark is the model's word; this is the check on it,
-    against the note's earlier version in the model's sight (read in the
-    write's own session, before the replace) and the user's words. A note
+    against the same owner's earlier version of the note in the model's sight
+    (read in the write's own session, before the replace) and the user's words. A note
     not marked as told is not checked: it backs no figure when read."""
     if not told_by_user(value):
         return
-    row = session.get(LlmMemory, (project_id, stem))
+    row = session.get(LlmMemory, (project_id, stem, owner))
     before = json.loads(row.data) if row is not None and row.review != DISCARDED else None
     untold = untold_figures(value, told_from, before)
     if untold:
@@ -421,22 +491,23 @@ def _check_told(session: Any, project_id: str, stem: str, value: Any, told_from:
             "What the user gave for one question is used in that question and not kept")
 
 
-def _replace(session: Any, project_id: str, stem: str, row: Dict[str, Any]) -> int:
-    """Replace the note ``stem`` of ``project_id`` with ``row`` when it is in
+def _replace(session: Any, project_id: str, stem: str, row: Dict[str, Any], owner: str = PROJECT) -> int:
+    """Replace the note ``stem`` that ``owner`` has in ``project_id`` with ``row`` when it is in
     the model's sight; the number of notes replaced (0 when there is no such
     note yet, or it is discarded)."""
     return session.execute(update(LlmMemory)
                            .where(LlmMemory.project_id == project_id, LlmMemory.name == stem,
-                                  LlmMemory.review != DISCARDED)
+                                  LlmMemory.owner == owner, LlmMemory.review != DISCARDED)
                            .values(**row)).rowcount
 
 
-def _notes_in_sight(session: Any, project_id: str) -> int:
-    """How many of the project's notes the model can see: the places taken
-    under ``LLM_MEMORY_MAX_DOCS``. A discarded note takes no place."""
-    return session.scalar(select(func.count()).select_from(LlmMemory)
-                          .where(LlmMemory.project_id == project_id,
-                                 LlmMemory.review != DISCARDED)) or 0
+def _notes_in_sight(session: Any, project_id: str, owner: str = PROJECT) -> int:
+    """How many notes the model's view lists on ``owner``'s turns: the places
+    taken under ``LLM_MEMORY_MAX_DOCS``. A discarded note takes no place, nor
+    does another user's; a user's own note under a standing project note's
+    name is not listed, so the two count as the one name they share."""
+    return session.scalar(select(func.count(LlmMemory.name.distinct()))
+                          .where(LlmMemory.project_id == project_id, _in_sight(owner))) or 0
 
 
 def _one_new_note_at_a_time(session: Any, project_id: str) -> None:
@@ -451,14 +522,15 @@ def _one_new_note_at_a_time(session: Any, project_id: str) -> None:
 
 
 def write_retrying(project_id: str, name: Any, data: Any, turn: str = "",
-                   told_from: Iterable[str] = (), asked: bool = False) -> Dict[str, Any]:
+                   told_from: Iterable[str] = (), asked: bool = False,
+                   owner: str = PROJECT) -> Dict[str, Any]:
     """``write``; when a concurrent write inserted the same new document
     first, this one replaces it (the last whole document wins)."""
     told_from = list(told_from)
     try:
-        return write(project_id, name, data, turn, told_from, asked)
+        return write(project_id, name, data, turn, told_from, asked, owner)
     except IntegrityError:
-        return write(project_id, name, data, turn, told_from, asked)
+        return write(project_id, name, data, turn, told_from, asked, owner)
 
 
 def verified_words(review: str) -> str:
@@ -467,14 +539,19 @@ def verified_words(review: str) -> str:
     return "kept by the owner (verified)" if review == DECISIONS["keep"] else "not verified by the owner"
 
 
-def read(project_id: str, name: Any) -> Dict[str, Any]:
+def read(project_id: str, name: Any, owner: str = PROJECT) -> Dict[str, Any]:
+    """The project's note named ``name`` when there is one in sight, else the
+    one ``owner`` has."""
     if not project_id:
         raise MemoryRefused("memory needs a project; this conversation has none")
     stem = clean_name(name)
     init_db()
     with SessionLocal() as s:
-        row = s.get(LlmMemory, (project_id, stem))
-        if row is None or row.review == DISCARDED:
+        # PROJECT is the empty text, so the project's note comes first.
+        row = s.scalars(select(LlmMemory)
+                        .where(LlmMemory.project_id == project_id, LlmMemory.name == stem, _in_sight(owner))
+                        .order_by(LlmMemory.owner).limit(1)).first()
+        if row is None:
             raise MemoryRefused(f"no note named {stem!r} in this project (list_memory shows them)")
         return {"name": row.name, "data": json.loads(row.data), "bytes": row.size_bytes,
                 "written_at": row.written_at, "written_by_turn": row.written_by_turn,
@@ -482,28 +559,35 @@ def read(project_id: str, name: Any) -> Dict[str, Any]:
 
 
 def listing(project_id: str, with_data: bool = False,
-            with_review: bool = False) -> List[Dict[str, Any]]:
-    """The project's notes by name. The model's view (default) leaves out
-    discarded notes; ``with_review`` (the owner's view) lists every note with
-    its mark."""
+            with_review: bool = False, owner: str = PROJECT) -> List[Dict[str, Any]]:
+    """The project's notes by name. The model's view (default) is what a turn
+    of ``owner`` reads, each note with its mark and whose it is ("project" or
+    "yours"): no discarded note, no other user's, and no note of ``owner``'s
+    under a standing project note's name. ``with_review`` (the admin's view)
+    lists every note of every owner with its mark."""
     if not project_id:
         raise MemoryRefused("memory needs a project; this conversation has none")
     init_db()
     with SessionLocal() as s:
         query = select(LlmMemory).where(LlmMemory.project_id == project_id)
         if not with_review:
-            query = query.where(LlmMemory.review != DISCARDED)
-        rows = s.scalars(query.order_by(LlmMemory.name)).all()
+            query = query.where(_in_sight(owner))
+        rows = s.scalars(query.order_by(LlmMemory.name, LlmMemory.owner)).all()
+        projects = {row.name for row in rows if row.owner == PROJECT}
         out = []
         for row in rows:
+            if not with_review and row.owner != PROJECT and row.name in projects:
+                continue
             entry = {"name": row.name, "bytes": row.size_bytes, "written_at": row.written_at,
-                     "written_by_turn": row.written_by_turn}
+                     "written_by_turn": row.written_by_turn, "review": row.review}
             if with_data:
                 entry["data"] = json.loads(row.data)
             if with_review:
-                entry.update(review=row.review, reviewed_at=row.reviewed_at,
+                entry.update(owner=row.owner, reviewed_at=row.reviewed_at,
                              reviewed_by=row.reviewed_by, version=version_of(row),
                              turn=turn_label(s, project_id, row.written_by_turn))
+            else:
+                entry["whose"] = "project" if row.owner == PROJECT else "yours"
             out.append(entry)
         return out
 
@@ -531,15 +615,19 @@ def version_of(row: Any) -> str:
 
 
 def review(project_id: str, name: Any, decision: Any, version: Any,
-           by: str = "") -> Dict[str, Any]:
-    """The owner keeps or discards note ``name`` at the ``version`` they
+           by: str = "", owner: str = PROJECT) -> Dict[str, Any]:
+    """An admin keeps or discards the note ``name`` of ``owner`` at the ``version`` they
     read (``version_of``, listed with the note): the note is marked and the
     decision recorded, with the content it was made on, in one transaction.
     When the note was written again since, nothing is marked or recorded and
     ``MemoryConflict`` says so. Keeping a discarded note needs a place under
     the count limit, as writing it again would; at the limit nothing is
-    marked or recorded and ``MemoryRefused`` says so. The note's content is
-    never changed."""
+    marked or recorded and ``MemoryRefused`` says so. Keeping a user's note
+    also makes it the project's, so it needs a place there too, and is
+    refused while the project has a note of that name in sight; a discarded
+    project note of that name gives way to it, as it does to a write (the
+    decision record keeps what was discarded). The note's content is never
+    changed."""
     if not project_id:
         raise MemoryRefused("a review needs a project")
     if not isinstance(decision, str) or decision not in DECISIONS:
@@ -551,41 +639,54 @@ def review(project_id: str, name: Any, decision: Any, version: Any,
     at = _now()
     with SessionLocal() as s:
         with s.begin():
-            row = s.get(LlmMemory, (project_id, stem))
+            row = s.get(LlmMemory, (project_id, stem, owner))
             if row is None:
                 raise LookupError(f"no note named {stem!r} in project {project_id!r}")
             if version_of(row) != version:
                 raise MemoryConflict(f"note {stem!r} was written again after it was opened; "
                                      "reload and decide on the version shown")
-            back_in_sight = decision == "keep" and row.review == DISCARDED
-            if back_in_sight:
+            for_everyone = decision == "keep" and owner != PROJECT
+            new_in_sight = for_everyone or (decision == "keep" and row.review == DISCARDED)
+            if new_in_sight:
                 # Keeping a discarded note puts it back in the model's sight,
-                # so it takes a place under the limit like a new note: the
-                # same per-project lock as ``write``, and taken HERE, before
-                # the mark touches the row. A write that revives this same
-                # note takes the project lock and then the row; taking them
-                # in the other order here would let the two wait on each
-                # other for ever on Postgres.
+                # and keeping a user's note puts it in every user's, so it
+                # takes a place under the limit like a new note: the same
+                # per-project lock as ``write``, and taken HERE, before the
+                # mark touches the row. A write that revives this same note
+                # takes the project lock and then the row; taking them in the
+                # other order here would let the two wait on each other for
+                # ever on Postgres.
                 _one_new_note_at_a_time(s, project_id)
+            if for_everyone:
+                # The delete comes first: on SQLite it takes the one writer's
+                # lock, so no project note of this name can appear after the
+                # look below.
+                s.execute(delete(LlmMemory).where(
+                    LlmMemory.project_id == project_id, LlmMemory.name == stem,
+                    LlmMemory.owner == PROJECT, LlmMemory.review == DISCARDED))
+                if _the_projects(s, project_id, stem):
+                    raise MemoryRefused(f"the project already has a note named {stem!r}; "
+                                        "discard that one first, then keep this one for everyone")
             record = LlmMemoryReview(project_id=project_id, name=stem, decision=decision,
                                      data=row.data, note_written_at=row.written_at,
                                      note_written_by_turn=row.written_by_turn,
-                                     decided_at=at, decided_by=by or "")
+                                     decided_at=at, decided_by=by or "", note_owner=owner)
             # The mark lands only if the row is still the version just read:
             # a write that commits after the read leaves it untouched.
             marked = s.execute(update(LlmMemory)
                                .where(LlmMemory.project_id == project_id,
                                       LlmMemory.name == stem,
+                                      LlmMemory.owner == owner,
                                       LlmMemory.data == record.data,
                                       LlmMemory.written_at == record.note_written_at,
                                       LlmMemory.written_by_turn == record.note_written_by_turn)
                                .values(review=DECISIONS[decision], reviewed_at=at,
-                                       reviewed_by=by or "")
+                                       reviewed_by=by or "", owner=PROJECT if for_everyone else owner)
                                .execution_options(synchronize_session=False)).rowcount
             if not marked:
                 raise MemoryConflict(f"note {stem!r} was written again while the decision was "
                                      "being made; reload and decide on the version shown")
-            if back_in_sight:
+            if new_in_sight:
                 # Counted under the project lock taken above, with this note
                 # counted: the count the Keep is made against.
                 count = _notes_in_sight(s, project_id)
@@ -609,4 +710,5 @@ def reviews(project_id: str) -> List[Dict[str, Any]]:
         return [{"name": r.name, "decision": r.decision, "data": json.loads(r.data),
                  "note_written_at": r.note_written_at,
                  "note_written_by_turn": r.note_written_by_turn,
-                 "decided_at": r.decided_at, "decided_by": r.decided_by} for r in rows]
+                 "decided_at": r.decided_at, "decided_by": r.decided_by,
+                 "note_owner": r.note_owner} for r in rows]

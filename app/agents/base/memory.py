@@ -4,8 +4,8 @@
 What a note is, the model reads in one text (``NOTES_ARE``): every tool
 description and the list result carry it, never a second wording. A note is
 how to work, or what the user told the model to keep, marked in the note's
-own JSON (``llm_memory.TOLD_BY_USER``). The project is the turn's, never an
-argument. Nothing here puts a note into a prompt; the model gets one only as
+own JSON (``llm_memory.TOLD_BY_USER``). The project and the note's owner
+(``note_owner``) are the turn's, never an argument. Nothing here puts a note into a prompt; the model gets one only as
 the result of its own call, labelled with the date it was written and
 whether the owner verified it. Every call returns a ``trace`` entry
 (operation, name, size, turn) the turn's trace record keeps.
@@ -13,10 +13,10 @@ whether the owner verified it. Every call returns a ``trace`` entry
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Sequence
+from typing import Any, Dict, Optional, Sequence
 
 from app.agents.core.tool_registry import ToolCall, tool
-from app.core import llm_memory
+from app.core import llm_memory, privileges
 from app.core.offload import off_loop
 from app.lib.formula_registry import Param
 
@@ -71,7 +71,30 @@ NOTES_ARE = (
     "the owner keeps it; an answer that uses a note says it comes from the notes and "
     "whether it is verified. A figure from a note the user told you is shown as told "
     "by the user, never as verified; calculated figures always come from the tools at "
-    "answer time, never from a note. Notes belong to this project only.")
+    "answer time, never from a note. A note you write on an admin's turn is the project's and is "
+    "read on every user's turn. A note you write on any other user's "
+    "turn is that user's own, read on that user's turns only, until "
+    "an admin keeps it for the project. The reply to write_memory "
+    "says which it is. Notes never leave their project.")
+
+#: Who a written note is for, as the reply to ``write_memory`` says it.
+KEPT_FOR_PROJECT = "the project: read on every user's turn"
+KEPT_FOR_USER = "this user: read on this user's turns only"
+
+
+def note_owner() -> Optional[str]:
+    """Whose notes this turn writes: the project's on an admin's turn, the
+    signed-in user's on any other; None when the turn has no known user."""
+    user = privileges.caller_user()
+    if not user:
+        return None
+    return llm_memory.PROJECT if privileges.caller_role() == "admin" else str(user)
+
+
+def _reads_as() -> str:
+    """Whose notes this turn reads beside the project's: a turn with no known
+    user reads the project's only."""
+    return note_owner() or llm_memory.PROJECT
 
 
 def _fn(name: str, description: str, properties: Dict[str, Any]) -> Dict[str, Any]:
@@ -181,9 +204,13 @@ def told_on_a_delegated_turn(figures: list) -> str:
 })
 async def handle_write_memory(call: ToolCall) -> dict:
     name, turn = call.args.get("name"), turn_of(call)
+    owner = note_owner()
+    if owner is None:
+        return _refused(call, "write", "this turn has no signed-in user, so it keeps no note; nothing was written",
+                        name)
     try:
         done = await off_loop(llm_memory.write_retrying, call.project_id or "", _stored(name),
-                              call.args.get("data"), turn, users_words(call), True)
+                              call.args.get("data"), turn, users_words(call), True, owner)
     except llm_memory.ToldRefused as exc:
         # On a delegated turn the check had no user's words to hold the
         # figures against; the refusal says that, never that the user did
@@ -200,7 +227,9 @@ async def handle_write_memory(call: ToolCall) -> dict:
                } if done["name"] != name else {}
     return {"name": call.name, "ok": True,
             "result": {"status": "success", "written": done["name"], "bytes": done["bytes"],
-                       "replaced": not done["created"], **renamed},
+                       "replaced": not done["created"],
+                       "kept_for": KEPT_FOR_PROJECT if owner == llm_memory.PROJECT else KEPT_FOR_USER,
+                       **renamed},
             "trace": {"memory": "write", "name": _traced_name(name), "bytes": done["bytes"],
                       "turn": turn, "ok": True}}
 
@@ -211,7 +240,7 @@ async def handle_write_memory(call: ToolCall) -> dict:
 async def handle_read_memory(call: ToolCall) -> dict:
     name = call.args.get("name")
     try:
-        note = await off_loop(llm_memory.read, call.project_id or "", _stored(name))
+        note = await off_loop(llm_memory.read, call.project_id or "", _stored(name), _reads_as())
     except llm_memory.MemoryRefused as exc:
         return _refused(call, "read", str(exc), name)
     told = llm_memory.told_by_user(note["data"])
@@ -228,13 +257,14 @@ async def handle_read_memory(call: ToolCall) -> dict:
 @tool("list_memory", stores=False, owner="base", display_name="Working notes", kind="notes", schema=LIST_SCHEMA, params={})
 async def handle_list_memory(call: ToolCall) -> dict:
     try:
-        notes = await off_loop(llm_memory.listing, call.project_id or "")
+        notes = await off_loop(llm_memory.listing, call.project_id or "", owner=_reads_as())
     except llm_memory.MemoryRefused as exc:
         return _refused(call, "list", str(exc))
     return {"name": call.name, "ok": True,
             "result": {"status": "success",
                        "note": NOTES_ARE,
-                       "notes": [{"name": n["name"], "bytes": n["bytes"], "written_at": n["written_at"]}
+                       "notes": [{"name": n["name"], "bytes": n["bytes"], "written_at": n["written_at"],
+                                  "whose": n["whose"]}
                                  for n in notes]},
             "trace": {"memory": "list", "name": None, "bytes": sum(n["bytes"] for n in notes),
                       "turn": turn_of(call), "ok": True}}

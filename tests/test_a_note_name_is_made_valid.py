@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from app.agents.base.memory import saved_name
 from app.agents.driver import llm
-from app.core import llm_memory
+from app.core import llm_memory, users
 from app.main import app
 from tests._fixture_values import PW_06
 
@@ -49,6 +49,8 @@ def _driver(monkeypatch):
 def _project(client):
     email = f"name-{_RUN}-{uuid.uuid4().hex[:6]}@x.com"
     client.post("/v1/users/register", json={"email": email, "password": PW_06})
+    # An admin's turn writes the project's notes, which this file reads back.
+    users.set_role(users.get_user_by_email(email)["id"], "admin")
     h = {"Authorization": f"Bearer {client.post('/v1/users/login', json={'email': email, 'password': PW_06}).json()['token']}"}
     r = client.post("/v1/projects", json={"name": "Note names"}, headers=h)
     assert r.status_code in (200, 201), r.text

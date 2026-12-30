@@ -79,27 +79,30 @@ def project_profile(project_id: Optional[str], user_id: Optional[str]) -> str:
 
 
 def notes_index(project_id: Optional[str]) -> str:
-    """The index of the model's own notes in this project, one line each
-    (name | size | date written | whether the owner kept it), as the
+    """The index of the notes this turn's user reads in this project, one
+    line each (name | size | date written | whose, the project's or the
+    user's own | whether the owner kept it), as the
     catalogue index is given: names only, never a note's content. The model
     decides whether to read one; nothing here picks a note for the question.
-    Discarded notes are not listed. Empty when there is no project or no note."""
+    Discarded notes and other users' notes are not listed. Empty when there is no project or no note."""
     if not project_id:
         return ""
+    from app.agents.base import memory
     from app.core import llm_memory
 
     try:
-        notes = llm_memory.listing(project_id, with_review=True)
+        notes = llm_memory.listing(project_id, owner=memory.note_owner() or llm_memory.PROJECT)
     except Exception:  # noqa: BLE001 -- the index never blocks the turn
         logging.getLogger(__name__).warning("notes index unavailable for this turn", exc_info=True)
         return ""
     lines = [f"- {n['name']} | {n['bytes']} bytes | written {str(n['written_at'])[:10]} | "
-             f"{llm_memory.verified_words(n['review'])}"
-             for n in notes if n.get("review") != llm_memory.DISCARDED]
+             f"{n['whose']} | {llm_memory.verified_words(n['review'])}"
+             for n in notes]
     if not lines:
         return ""
-    return ("Your notes in this project (name | size | written | verified). Read one in full "
-            "with read_memory; write_memory with the same name replaces it.\n" + "\n".join(lines))
+    return ("Your notes in this project (name | size | written | whose | verified). Read one in full "
+            "with read_memory; write_memory with the same name replaces it, but only an admin's "
+            "turn replaces a note marked project.\n" + "\n".join(lines))
 
 
 #: The teaching last built, under the key it was built from (``_teaching_key``).
