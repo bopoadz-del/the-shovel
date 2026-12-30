@@ -93,7 +93,7 @@ def test_repeats(first, rule, want):
 
 @pytest.mark.parametrize("rule", ["FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30", "FREQ=DAILY;BYMONTH=4;BYMONTHDAY=31",
                                   "FREQ=DAILY;BYSETPOS=2",
-                                  "FREQ=DAILY;BYSETPOS=" + ",".join(["2"] * 4000),
+                                  "FREQ=DAILY;BYSETPOS=" + ",".join(["2"] * 200),
                                   "FREQ=MONTHLY;BYMONTH=2;BYDAY=MO;BYSETPOS=20,21,22,23,24,25,26,27,28,29,30,31"])
 def test_a_rule_that_never_matches_answers_quickly(rule):
     began = time.process_time()
@@ -109,12 +109,12 @@ def test_a_rule_that_never_matches_answers_quickly(rule):
     "FREQ=WEEKLY;BYDAY=SU RRULE:FREQ=DAILY", "FREQ=DAILY;WKST=MO RRULE:FREQ=SECONDLY EXRULE:FREQ=SECONDLY",
     # one good number and one that no hour, day, week, month or year has
     "FREQ=MONTHLY;BYMONTHDAY=1,32", "FREQ=MONTHLY;BYMONTHDAY=1,-40", "FREQ=MONTHLY;BYMONTHDAY=1,0_0",
-    "FREQ=YEARLY;BYMONTH=1,13", "FREQ=YEARLY;BYMONTH=-1", "FREQ=YEARLY;BYYEARDAY=1,400", "FREQ=YEARLY;BYWEEKNO=1,60",
+    "FREQ=YEARLY;BYMONTH=1,13", "FREQ=YEARLY;BYMONTH=-1", "FREQ=YEARLY;BYYEARDAY=1,400",
     "FREQ=HOURLY;BYHOUR=8,25", "FREQ=DAILY;BYHOUR=-1", "FREQ=DAILY;BYMINUTE=60", "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1,0",
     "FREQ=MONTHLY;BYMONTHDAY=1,", "FREQ=DAILY;BYHOUR=٨",
     # a numbered weekday where there is no such one to count
     "FREQ=WEEKLY;BYDAY=2MO", "FREQ=DAILY;BYDAY=2MO", "FREQ=MONTHLY;BYDAY=1MO,6MO", "FREQ=MONTHLY;BYDAY=1MO,-10MO",
-    "FREQ=YEARLY;BYDAY=1MO,54MO", "FREQ=YEARLY;BYMONTH=6;BYDAY=1MO,6MO", "FREQ=YEARLY;BYWEEKNO=20;BYDAY=1MO",
+    "FREQ=YEARLY;BYDAY=1MO,54MO", "FREQ=YEARLY;BYMONTH=6;BYDAY=1MO,6MO",
     "FREQ=DAILY;WKST=XX", "FREQ=DAILY;COUNT=1_0", "FREQ=DAILY;UNTIL=20260231",
 ])
 def test_a_rule_with_anything_wrong_in_it_is_refused_whole(rule):
@@ -129,9 +129,6 @@ def test_a_rule_with_anything_wrong_in_it_is_refused_whole(rule):
     ("2026-03-04T08:00", "FREQ=YEARLY;BYDAY=53TH", ["2026-12-31"]),
     ("2026-03-04T08:00", "FREQ=YEARLY;BYMONTH=6,11;BYDAY=1SU,1SU", ["2026-06-07", "2026-11-01", "2027-06-06"]),
     ("2026-03-04T08:00", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", ["2026-03-31", "2026-04-30", "2026-05-29"]),
-    ("2026-03-04T08:00", "FREQ=YEARLY;BYWEEKNO=20", ["2026-05-13", "2027-05-19", "2028-05-17"]),
-    ("2026-03-06T08:00", "FREQ=YEARLY;BYMONTH=5;BYWEEKNO=20,30", ["2026-05-15", "2027-05-21", "2028-05-19"]),
-    ("2026-03-04T08:00", "FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO,TU", ["2026-05-11", "2026-05-12", "2027-05-17"]),
     ("2026-03-04T08:00", "FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,WE", ["2026-03-04", "2026-03-15", "2026-03-18"]),
 ])
 def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
@@ -139,9 +136,9 @@ def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
 
 
 @pytest.mark.parametrize("bad,said", [
-    ({"repeat_rule": "FREQ=WEEKLY;BYMONTHDAY=1"}, "no meaning"), ({"repeat_rule": "FREQ=MONTHLY;BYWEEKNO=20"}, "no meaning"),
-    ({"repeat_rule": "FREQ=DAILY;BYWEEKNO=20;BYDAY=MO"}, "no meaning"), ({"repeat_rule": "FREQ=WEEKLY;BYYEARDAY=100"}, "no meaning"),
-    ({"repeat_rule": "FREQ=MONTHLY;BYYEARDAY=100"}, "no meaning"), ({"repeat_rule": "FREQ=HOURLY;BYWEEKNO=20"}, "no meaning"),
+    ({"repeat_rule": "FREQ=WEEKLY;BYMONTHDAY=1"}, "no meaning"), ({"repeat_rule": "FREQ=YEARLY;BYWEEKNO=20"}, "week number"),
+    ({"repeat_rule": "FREQ=YEARLY;INTERVAL=2;BYWEEKNO=1;BYDAY=MO"}, "week number"), ({"repeat_rule": "FREQ=WEEKLY;BYYEARDAY=100"}, "no meaning"),
+    ({"repeat_rule": "FREQ=MONTHLY;BYYEARDAY=100"}, "no meaning"),
     ({"title": "Late\0"}, "cannot be stored"), ({"question": "Late \ud800?"}, "cannot be stored"),
     ({"repeat_rule": "FREQ=MONTHLY;BYDAY=MO,1TU"}, "cannot be used"), ({"repeat_rule": "FREQ=WEEKLY;BYDAY=WE,FR;BYSETPOS=1"}, "cannot be used"),
     ({"repeat_rule": "FREQ=YEARLY;BYDAY=MO;BYSETPOS=1,2,3,4,5,6,7,8,9,10,11,12,13"}, "at most 12"),
@@ -150,7 +147,9 @@ def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
     ({"repeat_rule": "FREQ=YEARLY;BYMONTH=6;BYHOUR=8;BYMINUTE=0,59"}, "60 minutes"),
     ({"repeat_rule": "FREQ=DAILY;INTERVAL=0"}, "RFC 5545"), ({"repeat_rule": "every sunday"}, "RFC 5545"),
     ({"repeat_rule": "FREQ=YEARLY;BYDAY=99MO"}, "RFC 5545"), ({"repeat_rule": "FREQ=YEARLY;BYDAY=60SU,1MO"}, "RFC 5545"),
-    ({"repeat_rule": "FREQ=MONTHLY;BYMONTHDAY=0"}, "RFC 5545"), ({"repeat_rule": "FREQ=YEARLY;BYWEEKNO=1,+0"}, "RFC 5545"),
+    ({"repeat_rule": "FREQ=MONTHLY;BYMONTHDAY=0"}, "RFC 5545"), ({"repeat_rule": "FREQ=YEARLY;BYYEARDAY=1,+0"}, "RFC 5545"),
+    ({"repeat_rule": "FREQ=DAILY;BYHOUR=" + ",".join(["9"] * 300)}, "at most 500"), ({"repeat_rule": "FREQ=DAILY" + " " * 3 + ";" * 600}, "at most 500"),
+    ({"first_local": "2027-03-04"}, "clock time"), ({"first_local": "2027-W10-1T08:00"}, "clock time"), ({"first_local": "2027-03-04T08:00+04:00"}, "clock time"),
     ({"repeat_rule": "INTERVAL=2;BYDAY=SU"}, "how often"), ({"repeat_rule": "FREQ=SECONDLY"}, "how often"),
     ({"repeat_rule": "FREQ=DAILY;FREQ=WEEKLY"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;BYDAY=XX"}, "RFC 5545"),
     ({"repeat_rule": "FREQ=DAILY;DTSTART=20200101"}, "RFC 5545"), ({"repeat_rule": "FREQ=HOURLY;BYSETPOS=2"}, "cannot"),
@@ -469,7 +468,8 @@ def test_a_tool_of_the_scheduler_is_there_only_while_it_is_on(monkeypatch, name)
 @pytest.mark.parametrize("rule,words", [
     ("", "Once"), ("FREQ=DAILY", "Every day"), ("FREQ=WEEKLY;BYDAY=SU,MO", "Every week on Sunday, Monday"),
     ("FREQ=HOURLY;INTERVAL=6", "Every 6 hours"), ("RRULE:FREQ=MONTHLY", "Every month"),
-    ("FREQ=MONTHLY;BYDAY=1MO", "FREQ=MONTHLY;BYDAY=1MO"), ("FREQ=DAILY;COUNT=3", "FREQ=DAILY;COUNT=3")])
+    ("FREQ=MONTHLY;BYDAY=1MO", "FREQ=MONTHLY;BYDAY=1MO"), ("FREQ=DAILY;COUNT=3", "FREQ=DAILY;COUNT=3"),
+    ("FREQ=MONTHLY;BYDAY=MO", "FREQ=MONTHLY;BYDAY=MO"), ("FREQ=YEARLY;BYDAY=TU,WE", "FREQ=YEARLY;BYDAY=TU,WE")])
 def test_a_repeat_is_said_in_words_and_one_with_more_in_it_as_written(rule, words):
     assert store.repeat_words(rule) == words
 

@@ -105,21 +105,25 @@ _UNTIL = re.compile(r"([0-9]{4})([0-9]{4})(?:T([0-9]{6}))?")
 #: counts from the end. dateutil leaves out a number that is outside and runs
 #: the rest, which is another rule than the one that was written.
 _NUMBERS = {"BYSETPOS": (1, 366, True), "BYMONTH": (1, 12, False), "BYMONTHDAY": (1, 31, True),
-            "BYYEARDAY": (1, 366, True), "BYWEEKNO": (1, 53, False), "BYHOUR": (0, 23, False),
-            "BYMINUTE": (0, 59, False), "BYSECOND": (0, 59, False)}
+            "BYYEARDAY": (1, 366, True), "BYHOUR": (0, 23, False), "BYMINUTE": (0, 59, False),
+            "BYSECOND": (0, 59, False)}
 _PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", *_NUMBERS}
 #: The parts that RFC 5545 gives a meaning only with some repeats.
-_ONLY_WITH = {"BYWEEKNO": ("YEARLY",), "BYYEARDAY": ("HOURLY", "YEARLY"), "BYMONTHDAY": ("HOURLY", "DAILY", "MONTHLY", "YEARLY")}
+_ONLY_WITH = {"BYYEARDAY": ("HOURLY", "YEARLY"), "BYMONTHDAY": ("HOURLY", "DAILY", "MONTHLY", "YEARLY")}
 #: Each position is looked up in every period, so a long list is slow work.
 _MOST_POSITIONS = 12
+MAX_RULE = 500  # characters
+_CLOCK_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?")
+
 
 def local_time(text: Any) -> datetime:
     """``text`` as the clock time it states, with no zone in it."""
+    said = _CLOCK_TIME.fullmatch(str(text).strip())
     try:
-        read = datetime.fromisoformat(str(text).strip())
+        read = datetime.fromisoformat(said[0]) if said else None
     except ValueError:
         read = None
-    if read is None or read.tzinfo is not None or not 1970 <= read.year < 9999 - _SHIFT:
+    if read is None or not 1970 <= read.year < 9999 - _SHIFT:
         raise NotPossible("The first time must be a date and a clock time, as YYYY-MM-DDTHH:MM, with no zone in it.")
     return read.replace(second=0, microsecond=0)
 
@@ -137,8 +141,6 @@ def _days(value: str, parts: Dict[str, str]) -> List[str]:
     """The weekdays of a rule, each once. A number before one, such as 2MO,
     is the second in its month or year, so only those repeats may have it."""
     most = {"MONTHLY": 5, "YEARLY": 5 if "BYMONTH" in parts else 53}.get(parts["FREQ"], 0)
-    if "BYWEEKNO" in parts:
-        most = 0
     found = [_DAY.fullmatch(one) for one in value.split(",")]
     if not all(d and (d[2] is None or 1 <= int(d[2]) <= most) for d in found):
         raise NotPossible(_NOT_READ)
@@ -150,9 +152,13 @@ def _days(value: str, parts: Dict[str, str]) -> List[str]:
 def _parts(rule: str) -> Dict[str, str]:
     """The parts of a repeat rule. Every one is known, there once and written
     as RFC 5545 has it, so that dateutil reads what the user wrote and no more."""
+    if len(rule) > MAX_RULE:
+        raise NotPossible(f"A repeat rule has at most {MAX_RULE} characters.")
     parts: Dict[str, str] = {}
     for piece in rule.strip().rstrip(";").upper().removeprefix("RRULE:").split(";"):
         name, _, value = piece.partition("=")
+        if name == "BYWEEKNO":  # dateutil counts these weeks wrongly around New Year
+            raise NotPossible("A repeat by week number cannot be used here. Give the dates or the weekdays.")
         if name in parts or name not in _PARTS:
             raise NotPossible(_NOT_READ)
         parts[name] = value
@@ -188,10 +194,7 @@ def _parts(rule: str) -> Dict[str, str]:
 
 def _rule(rule: str, first: datetime):
     """The times of the repeat rule as dateutil runs it, ``_SHIFT`` years on."""
-    parts = _parts(rule)
-    if "BYWEEKNO" in parts and not {"BYDAY", "BYMONTHDAY", "BYYEARDAY"} & set(parts):
-        parts["BYDAY"] = list(_DAYS)[first.weekday()]  # as RFC 5545 has it; dateutil takes all seven days
-    written = ";".join(f"{name}={value}" for name, value in parts.items())
+    written = ";".join(f"{name}={value}" for name, value in _parts(rule).items())
     try:  # some of what is wrong in a rule shows only while its times are worked out
         yield from rrulestr(written, dtstart=first.replace(year=first.year + _SHIFT))
     except (ValueError, TypeError, IndexError, KeyError) as exc:
@@ -252,13 +255,14 @@ _DAYS = {"MO": "Monday", "TU": "Tuesday", "WE": "Wednesday", "TH": "Thursday", "
 
 def repeat_words(rule: str) -> str:
     """The rule as a person says it; a rule with more in it than how often and
-    on which weekdays is shown as it is written."""
+    on which weekdays is shown as it is written, and so is a weekday in a month
+    or a year: it is every such day of it, and "every month on Monday" is not."""
     if not rule:
         return "Once"
     parts = dict(p.split("=", 1) for p in rule.upper().removeprefix("RRULE:").split(";") if "=" in p)
     every, often = _EVERY.get(parts.pop("FREQ", "")), parts.pop("INTERVAL", "1")
     days = [_DAYS.get(d) for d in parts.pop("BYDAY", "").split(",") if d]
-    if not every or parts or None in days:
+    if not every or parts or None in days or days and every in ("month", "year"):
         return rule
     said = f"Every {every}" if often == "1" else f"Every {often} {every}s"
     return f"{said} on {', '.join(days)}" if days else said
