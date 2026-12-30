@@ -116,7 +116,7 @@ def test_a_healthy_turn_passes_through_unchanged_with_one_end(n, timings):
     assert ("timings" in end) == timings
 
 
-@pytest.mark.parametrize("route", ["chat_stream", "chat_stream_v1"])
+@pytest.mark.parametrize("route", ["chat_stream", "open_turn"])
 def test_both_streaming_routes_put_the_escape_net_outermost(route):
     import inspect
     src = inspect.getsource(getattr(chat_mod, route))

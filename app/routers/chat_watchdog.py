@@ -209,12 +209,11 @@ async def guarantee_terminal(
     saw_token = False
     last_type = "nothing"
     iterator = frames.__aiter__()
-    # One context for the whole wrapped stream. ``asyncio.wait_for`` runs each
-    # ``__anext__`` as its own task (Python 3.11), and a task runs in a COPY of
-    # the caller's context: a context variable the stream set while producing
-    # one frame was gone when it produced the next. The stream is one turn,
-    # so every step of it runs in the same context, as it would under a plain
-    # ``async for``.
+    # One context for the whole wrapped stream. Each ``__anext__`` runs as its
+    # own task, and a task runs in a COPY of the caller's context: a context
+    # variable the stream set while producing one frame was gone when it
+    # produced the next. The stream is one turn, so every step of it runs in
+    # the same context, as it would under a plain ``async for``.
     stream_context = contextvars.copy_context()
     loop = asyncio.get_running_loop()
 
@@ -251,13 +250,17 @@ async def guarantee_terminal(
                 return
             try:
                 step = loop.create_task(iterator.__anext__(), context=stream_context)
-                raw = await asyncio.wait_for(step, timeout=remaining)
+                # Not ``asyncio.wait_for``: on Python 3.11 it drops a cancel
+                # that lands in the instant the step is done, and a turn its
+                # user stopped ran on.
+                async with asyncio.timeout(remaining):
+                    raw = await step
             except StopAsyncIteration:
                 break
             except asyncio.TimeoutError:
                 # The wait was bounded by what was left of the ABSOLUTE
                 # deadline, so its expiry IS the deadline. It is not retried:
-                # wait_for cancelled the pending ``__anext__``, which finalises
+                # it cancelled the pending ``__anext__``, which finalises
                 # an async-generator producer, so a second read would only see
                 # StopAsyncIteration and misreport the turn as "ended with no
                 # answer". The event loop's timer may also fire up to one clock

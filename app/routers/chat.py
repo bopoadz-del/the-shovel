@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -1374,18 +1374,7 @@ def _refuse_if_stopped(door: Any) -> None:
 
 @router.post("/v1/chat/stop")
 async def chat_stop_v1(request: Request, auth: dict = Depends(require_user)):
-    """The user's Stop: cancel this user's running turn in ``conversation_id``.
-
-    The one end of a turn that is not run to its end. The turn's slot is freed
-    at once. ``stopped`` is false when no turn of this user runs there (it had
-    already ended, or never started), so the page can say which it was. The
-    words that were out are stored with a line that says the user stopped the
-    answer, and ``message_id`` names that row; it is absent when none was
-    stored (no question to put it under, or the answer was stored first).
-    """
-    from app.core import turn_gate
-    from app.routers.agents import _enforce_conversation_access
-
+    """The user's Stop (``stop_turn``)."""
     try:
         body = await request.json()
     except ValueError:
@@ -1393,6 +1382,22 @@ async def chat_stop_v1(request: Request, auth: dict = Depends(require_user)):
     conversation_id = body.get("conversation_id") if isinstance(body, dict) else None
     if not isinstance(conversation_id, str) or not conversation_id:
         raise HTTPException(status_code=422, detail="conversation_id is required")
+    return await stop_turn(auth, conversation_id)
+
+
+async def stop_turn(auth: Dict[str, Any], conversation_id: str) -> Dict[str, Any]:
+    """Cancel this user's running turn in ``conversation_id``.
+
+    The one end of a turn that is not run to its end. The turn's slot is freed
+    at once. ``stopped`` is false when no turn of this user runs there (it had
+    already ended, or never started), so the caller can say which it was. The
+    words that were out are stored with a line that says the user stopped the
+    answer, and ``message_id`` names that row; it is absent when none was
+    stored (no question to put it under, or the answer was stored first).
+    """
+    from app.core import turn_gate
+    from app.routers.agents import _enforce_conversation_access
+
     await _off_loop(_enforce_conversation_access, conversation_id, auth)
     key = _stop_key(auth.get("user_id"), conversation_id)
     door = turn_gate.at_door(key)  # taken first: a stopped turn leaves the door
@@ -1439,14 +1444,45 @@ async def chat_stream_v1(
     _received: None = Depends(_stamp_before_auth),
     auth: dict = Depends(require_user),
 ):
-    """Streaming chat endpoint (v1 API) with flexible JSON body."""
-    from app.agents import driver
+    """Streaming chat endpoint (v1 API) with flexible JSON body: ``open_turn``
+    for the page."""
     from app.core import turn_timing
     received = getattr(request.state, "received_at", None)
     turn_timing.mark_arrival(at=received)
     if received is not None:
         turn_timing.record("auth", time.monotonic() - received)
-    driver.mark_request(request.headers)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 -- unreadable: the door refuses it, like any other non-object
+        body = None
+    return StreamingResponse(
+        await open_turn(auth, body, headers=request.headers, received_at=received),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def open_turn(auth: Dict[str, Any], body: Any, *, headers: Mapping[str, str],
+                    received_at: Optional[float] = None) -> AsyncIterator[str]:
+    """The one door of a turn: check it, take its slot, and return its frames.
+
+    The page's route calls it, and so may code that asks for a user when no
+    request is there; that caller runs it in a context of its own, with ``auth``
+    from ``dependencies.act_as``. Every refusal is raised here, before a frame
+    exists. The turn runs from here to its end whether or not its frames are
+    read (``turn_gate.hold_until_done``).
+    ``received_at`` is when the question reached the server (monotonic), now when
+    it is not given; a clock the caller already started there is kept.
+    """
+    from app.agents import driver
+    from app.core import turn_timing
+    if received_at is None or turn_timing.arrived_at() != received_at:
+        turn_timing.mark_arrival(at=received_at)
+    driver.mark_request(headers)
     if "chat" not in BLOCK_REGISTRY:
         raise HTTPException(500, "Chat block not available")
 
@@ -1454,10 +1490,6 @@ async def chat_stream_v1(
     # code is committed, and a client fault can only be reported as an error
     # event inside a 200 -- which is how "{}" became "the assistant is
     # temporarily unavailable", a platform fault the platform did not have.
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(422, "Request body must be a JSON object")
     if not isinstance(body, dict):
         raise HTTPException(422, "Request body must be a JSON object")
 
@@ -1615,20 +1647,12 @@ async def chat_stream_v1(
         _free_slot()
         _leave_door()
         raise
-    return StreamingResponse(
-        turn_gate.hold_until_done(close_on_escape(turn_progress.opened(_with_stage_timings(redact_frames(
+    return turn_gate.hold_until_done(close_on_escape(turn_progress.opened(_with_stage_timings(redact_frames(
         guarantee_terminal(
             with_hat_signals(with_answer_exit(event_stream(), prompt), prompt),
             request_id=get_request_id(),
         ), _identity))), request_id=get_request_id()), _free_slot,
-        key=_turn_key, leave=_leave_door),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+        key=_turn_key, leave=_leave_door)
 
 def _message_has_synthetic_look_ahead_programme(user_message: Optional[str]) -> bool:
     """True when the ask already carries an embedded activity list / durations.
