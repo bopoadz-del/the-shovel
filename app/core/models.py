@@ -727,13 +727,17 @@ class AgentFact(Base):
 
 class LlmMemory(Base):
     """llm_memory table: the model's own working notes, one JSON document per
-    (project, name). Written and read only by the model's memory tools
+    (project, name, owner). Written and read only by the model's memory tools
     (``app.core.llm_memory``); never injected into a prompt by code."""
 
     __tablename__ = "llm_memory"
 
     project_id: Mapped[str] = mapped_column(String, primary_key=True)
     name: Mapped[str] = mapped_column(String, primary_key=True)
+    #: Whose note: "" is the project's (read on every user's turn);
+    #: a user id is that user's own (read on that user's turns only).
+    owner: Mapped[str] = mapped_column(
+        String, primary_key=True, default="", server_default="")
     #: The whole document as JSON text; a write replaces it.
     data: Mapped[str] = mapped_column(Text, nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -763,6 +767,10 @@ class LlmMemoryReview(Base):
     note_written_by_turn: Mapped[str] = mapped_column(String, nullable=False, default="")
     decided_at: Mapped[str] = mapped_column(String, nullable=False)
     decided_by: Mapped[str] = mapped_column(String, nullable=False, default="")
+    #: Whose note it was when decided (``LlmMemory.owner``): a Keep makes a
+    #: user's note the project's, and this says whose it had been.
+    note_owner: Mapped[str] = mapped_column(
+        String, nullable=False, default="", server_default="")
 
 
 class Confirmation(Base):

@@ -778,16 +778,31 @@ def admin_list_archived_projects(auth: dict = Depends(require_api_key)):
 def admin_project_memory(project_id: str, auth: dict = Depends(require_api_key)):
     """The model's own notes in one project (``app.core.llm_memory``), whole,
     so the owner can read what it taught itself: every note, discarded ones
-    included, each with the owner's mark."""
+    included, each with the owner's mark and whose it is (``owner``, and
+    ``owner_label`` in words)."""
     _require_admin(auth)
     from app.core import llm_memory
     notes = llm_memory.listing(project_id, with_data=True, with_review=True)
+    emails = _emails_of({n["owner"] for n in notes} - {llm_memory.PROJECT})
+    for n in notes:
+        n["owner_label"] = ("Project" if n["owner"] == llm_memory.PROJECT
+                            else emails.get(n["owner"]) or f"unknown user {n['owner']}")
     return {"project_id": project_id, "notes": notes, "count": len(notes)}
+
+
+def _emails_of(user_ids: set) -> dict:
+    """The email of each of these users that exists, by id."""
+    from app.core.db import SessionLocal
+    from app.core.models import User
+    with SessionLocal() as s:
+        return {u.id: u.email for u in s.query(User).filter(User.id.in_(user_ids))}
 
 
 class MemoryReviewBody(BaseModel):
     decision: str
     version: str
+    #: Whose note it is, as the list gives it: "" is the project's.
+    owner: str = ""
 
 
 @router.post("/v1/admin/projects/{project_id}/memory/{name}/review")
@@ -796,12 +811,13 @@ def admin_review_project_memory(project_id: str, name: str, body: MemoryReviewBo
     """Keep or discard one of the model's notes at the version the owner
     read (409 when it was written again since). A discarded note stays in
     the table, marked, and the model's read_memory / list_memory no longer
-    return it; every decision is recorded. The content is never edited."""
+    return it; keeping a user's own note makes it the project's; every
+    decision is recorded. The content is never edited."""
     _require_admin(auth)
     from app.core import llm_memory
     try:
         done = llm_memory.review(project_id, name, body.decision, body.version,
-                                 by=str(auth.get("user_id") or ""))
+                                 by=str(auth.get("user_id") or ""), owner=body.owner)
     except llm_memory.MemoryConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except llm_memory.MemoryRefused as exc:

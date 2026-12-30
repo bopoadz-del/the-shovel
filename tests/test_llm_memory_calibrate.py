@@ -132,7 +132,7 @@ def test_every_decision_is_recorded_with_the_content_it_was_made_on(client, monk
     ("memory/reviews", None),
 ])
 def test_only_an_admin_can_review_or_read_the_decisions(client, monkeypatch, path, body):
-    h = _user(client, "nonadm")
+    h = _user(client, "nonadm", role="user")
     pid = _project(client, h, "Calibrate auth")
     _write(client, monkeypatch, h, pid, "paths", {"a": 1})
     url = f"/v1/admin/projects/{pid}/{path}"
