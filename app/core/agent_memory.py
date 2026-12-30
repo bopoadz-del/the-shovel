@@ -178,7 +178,7 @@ def _patch_conversation_columns(url: str) -> None:
         if cols and "read_documents" not in cols:  # Alembic 0044
             conn.execute(sqla_text("ALTER TABLE messages ADD COLUMN read_documents TEXT"))
             conn.commit()
-        if cols and "turn_end" not in cols:  # Alembic 0046
+        if cols and "turn_end" not in cols:  # Alembic 0047
             conn.execute(sqla_text("ALTER TABLE messages ADD COLUMN turn_end TEXT"))
             conn.commit()
         cols = {row[1] for row in conn.execute(sqla_text("PRAGMA table_info(conversations)"))}

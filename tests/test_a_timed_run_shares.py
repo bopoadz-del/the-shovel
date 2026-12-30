@@ -6,12 +6,13 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from sqlalchemy import create_engine, text
 
 from app.agents.core import tool_registry
-from app.agents.driver import loop, routes, tools as driver_tools
+from app.agents.driver import catalogue, context, loop, routes, tools as driver_tools
 from app.agents.provenance_trail import LAST_PROVENANCE
 from app.containers.construction import ConstructionContainer
 from app.core import agent_memory, turn_facts
@@ -128,3 +129,18 @@ def test_the_turn_tells_the_model_which_calculator_the_ask_names(monkeypatch, wo
     first = seen[0]["messages"]
     assert [m["role"] for m in first if f"names the platform calculator {display}" in str(m["content"])] == ["system"]
     assert first[-1]["role"] == "user"
+
+
+# -- several turns that start at once ------------------------------------
+
+@pytest.mark.parametrize("ask", [catalogue._built, catalogue.switched_off, context.pack_teaching, context.file_teaching,
+                                 lambda: catalogue._stored_entries("kernel", catalogue.kernel_entries),
+                                 lambda: catalogue._stored_entries("sheet", catalogue.sheet_entries)])
+def test_one_turn_at_a_time_fills_what_all_turns_read(ask):
+    alone = ask()
+    with ThreadPoolExecutor(1) as other:
+        with catalogue._CACHE_LOCK:
+            asked = other.submit(ask)
+            with pytest.raises(TimeoutError):
+                asked.result(timeout=0.2)
+        assert asked.result(timeout=30) == alone

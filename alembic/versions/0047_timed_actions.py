@@ -8,8 +8,8 @@ an answer ended (JSON text); every row there now stays NULL, "not known".
 
 Idempotent: a table or a column already there is left alone.
 
-Revision ID: 0046
-Revises: 0045
+Revision ID: 0047
+Revises: 0046
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy import inspect
 
-revision = "0046"
-down_revision = "0045"
+revision = "0047"
+down_revision = "0046"
 branch_labels = None
 depends_on = None
 

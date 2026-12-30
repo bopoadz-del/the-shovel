@@ -16,7 +16,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 
 from fastapi import HTTPException
 
@@ -37,7 +37,7 @@ NO_ANSWER = "No answer came."
 USER_STOPPED = "The answer was stopped."
 
 _task: Optional[asyncio.Task] = None
-_runs: Dict[str, asyncio.Task] = {}
+_runs: Set[asyncio.Task] = set()
 
 
 class _Lost(Exception):
@@ -59,8 +59,10 @@ async def look(clock=_clock) -> None:
         # one who started the server, reaches it.
         task = asyncio.create_task(_carry(run, clock), name=f"timed-run-{run['id']}",
                                    context=contextvars.Context())
-        _runs[run["id"]] = task
-        task.add_done_callback(lambda _t, key=run["id"]: _runs.pop(key, None))
+        # Each try is held as itself: a run's next try can start before the
+        # last one has left.
+        _runs.add(task)
+        task.add_done_callback(_runs.discard)
 
 
 async def _carry(run: Dict[str, Any], clock) -> None:
@@ -220,7 +222,7 @@ async def stop() -> None:
     """Stop looking, and stop the turns that run: their rows stay, and the
     next process takes them over."""
     global _task
-    tasks = [t for t in (_task, *_runs.values()) if t is not None]
+    tasks = [t for t in (_task, *_runs) if t is not None]
     _task = None
     for task in tasks:
         task.cancel()

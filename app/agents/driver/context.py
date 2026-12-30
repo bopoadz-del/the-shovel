@@ -121,6 +121,7 @@ def _teaching_key(which: str) -> Any:
     return which, loader, catalogue._state_key()
 
 
+@catalogue.one_thread
 def _stored(which: str, build) -> str:
     """The teaching ``build`` gives for the current key, built once per key.
     A build that raises is not stored: the next turn builds again."""

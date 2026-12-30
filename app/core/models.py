@@ -548,7 +548,7 @@ class Message(Base):
     read_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
     # How the turn that made an assistant answer ended (JSON text
     # {"complete": bool, "ended": text or null}); NULL = not known. Recorded
-    # for every page turn, never returned by the messages API. Migration 0046.
+    # for every page turn, never returned by the messages API. Migration 0047.
     turn_end: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -777,7 +777,7 @@ class Confirmation(Base):
     """confirmations table: something prepared for a user and not done until
     they press the button on its card (app/core/confirm.py). What the card
     holds (``payload``, ``card``, ``file``) is cleared as soon as it is over.
-    Migration 0046."""
+    Migration 0047."""
 
     __tablename__ = "confirmations"
     __table_args__ = (Index("idx_confirmations_chat", "conversation_id"),)
@@ -807,7 +807,7 @@ class Confirmation(Base):
 class TimedAction(Base):
     """timed_actions table: a question a user asked to be put again at set
     times (app/core/timed_actions.py). Times are UTC text; ``first_local`` is
-    the user's own clock in ``time_zone``. Migration 0046."""
+    the user's own clock in ``time_zone``. Migration 0047."""
 
     __tablename__ = "timed_actions"
     __table_args__ = (Index("idx_timed_actions_due", "state", "next_run_at"),)
@@ -836,7 +836,7 @@ class TimedAction(Base):
 class TimedActionRun(Base):
     """timed_action_runs table: one row for each time an item was due, or was
     run by hand. The unique (item, due time) makes a double run impossible.
-    Migration 0046."""
+    Migration 0047."""
 
     __tablename__ = "timed_action_runs"
     __table_args__ = (

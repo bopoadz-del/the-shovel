@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
 from app.agents.core import tool_registry
-from app.agents.driver import llm, tools as driver_tools, trace_store
-from app.core import (agent_memory, jwt_auth, privileges, projects, timed_actions as store, timed_runner,
+from app.agents.driver import llm, trace_store
+from app.core import (agent_memory, jwt_auth, llm_memory, privileges, projects, timed_actions as store, timed_runner,
                       turn_facts, turn_gate, usage_tracker, users)
 from app.core.db import SessionLocal
 from app.core.models import TimedAction, TimedActionRun, User
@@ -103,7 +103,7 @@ def _look(at, looks=1):
         for _ in range(looks):
             await timed_runner.look(lambda: at)
             while timed_runner._runs:
-                await asyncio.wait(set(timed_runner._runs.values()), timeout=60)
+                await asyncio.wait(set(timed_runner._runs), timeout=60)
                 await asyncio.sleep(0)
     asyncio.run(go())
 
@@ -397,7 +397,7 @@ def test_a_runner_that_lost_its_run_stops_the_turn_and_writes_nothing(monkeypatc
             _set(TimedActionRun, _runs(item)[0]["id"], worker="another")
         else:
             getattr(store, how)(item["id"], item["user_id"])
-        await asyncio.wait_for(asyncio.gather(*timed_runner._runs.values()), 10)
+        await asyncio.wait_for(asyncio.gather(*timed_runner._runs), 10)
         for _ in range(100):
             if not turn_gate._BY_KEY.get(turn_gate.turn_key(item["user_id"], chat)):
                 break
@@ -421,7 +421,7 @@ def test_a_server_that_stops_leaves_the_run_to_the_next(monkeypatch, model, wait
             await asyncio.sleep(0.01)
         await asyncio.wait_for(timed_runner.stop(), 4)
         await asyncio.sleep(0)
-        assert timed_runner._runs == {}
+        assert not timed_runner._runs
     asyncio.run(go())
     assert _runs(item)[0]["state"] == "running" and agent_memory.last_answer(_runs(item)[0]["conversation_id"]) is None
     model.wait = 0
@@ -439,7 +439,7 @@ def test_the_user_can_stop_a_run_like_a_turn_on_the_page(model, question):
         while not model.sent:
             await asyncio.sleep(0.01)
         said = await chat_routes.stop_turn({"user_id": item["user_id"], "role": "user"}, _runs(item)[0]["conversation_id"])
-        await asyncio.wait_for(asyncio.gather(*timed_runner._runs.values()), 10)
+        await asyncio.wait_for(asyncio.gather(*timed_runner._runs), 10)
         return said
     assert asyncio.run(go())["stopped"] is True
     assert (_runs(item)[0]["state"], _runs(item)[0]["failed_tries"]) == ("stopped", 0)
@@ -521,7 +521,7 @@ def test_a_run_stopped_at_any_moment_is_not_asked_again(monkeypatch, model, befo
             await asyncio.sleep(0.005)
             key = turn_gate.turn_key(item["user_id"], _runs(item)[0]["conversation_id"])
         await chat_routes.stop_turn({"user_id": item["user_id"], "role": "user"}, key[-1])
-        await asyncio.wait_for(asyncio.gather(*timed_runner._runs.values()), 10)
+        await asyncio.wait_for(asyncio.gather(*timed_runner._runs), 10)
     asyncio.run(go())
     assert (_runs(item)[0]["state"], _runs(item)[0]["failed_tries"]) == ("stopped", 0)
 
@@ -768,3 +768,41 @@ def test_a_run_sees_nothing_of_the_task_that_started_it(monkeypatch, left):
     finally:
         held.reset(token)
     assert seen == ["nothing"] and _runs(item)[0]["state"] == "done"
+
+
+@pytest.mark.parametrize("first,second", [("beam_tables", "rate_checks"), ("rate_checks", "beam_tables")])
+def test_a_run_reads_its_own_users_notes_and_the_projects(model, first, second):
+    one, two = _person(), _person()
+    project = projects.create_project("Synthetic", user_id=one["id"])["id"]
+    llm_memory.write(project, first, {"n": 1}, owner=one["id"])
+    llm_memory.write(project, second, {"n": 2}, owner=two["id"])
+    llm_memory.write(project, "for_everyone", {"n": 3})
+    _item(one, project)
+    _look(DUE)
+    told = "\n".join(str(m["content"]) for m in model.sent[0])
+    assert f"- {first} |" in told and "- for_everyone |" in told and second not in told
+
+
+@pytest.mark.parametrize("ends", [0, 1])
+def test_a_runs_next_try_is_held_while_the_last_one_leaves(monkeypatch, ends):
+    tries, stopped = [{"id": "r-1", "nth": 0}, {"id": "r-1", "nth": 1}], []
+
+    async def carry(run, _clock):
+        try:
+            await asyncio.sleep(0 if run["nth"] == ends else 30)
+        except asyncio.CancelledError:
+            stopped.append(run["nth"])
+            raise
+    monkeypatch.setattr(store, "claim_due", lambda _now: None)
+    monkeypatch.setattr(store, "take_run", lambda _now, _worker, left=list(tries): left.pop(0) if left else None)
+    monkeypatch.setattr(timed_runner, "_carry", carry)
+
+    async def go():
+        await timed_runner.look(lambda: DUE)
+        while len(timed_runner._runs) > 1:
+            await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert len(timed_runner._runs) == 1
+        await asyncio.wait_for(timed_runner.stop(), 4)
+    asyncio.run(go())
+    assert stopped == [1 - ends]

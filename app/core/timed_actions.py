@@ -185,7 +185,11 @@ def _parts(rule: str) -> Dict[str, str]:
         until = _UNTIL.fullmatch(parts["UNTIL"])
         if not until:
             raise NotPossible("UNTIL is in the user's own clock time: YYYYMMDD or YYYYMMDDTHHMMSS, with no Z.")
-        if int(until[1]) + _SHIFT > 9999:
+        if int(until[1]) + _SHIFT > 9999:  # past every year there is; the day must still be one
+            try:
+                datetime.strptime(until[1] + until[2], "%Y%m%d")
+            except ValueError as exc:
+                raise NotPossible(_NOT_READ) from exc
             del parts["UNTIL"]
         else:  # a date alone means to the end of that day
             parts["UNTIL"] = f"{int(until[1]) + _SHIFT}{until[2]}T{until[3] or '235959'}"

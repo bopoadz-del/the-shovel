@@ -154,6 +154,7 @@ def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
     ({"repeat_rule": "FREQ=DAILY;FREQ=WEEKLY"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;BYDAY=XX"}, "RFC 5545"),
     ({"repeat_rule": "FREQ=DAILY;DTSTART=20200101"}, "RFC 5545"), ({"repeat_rule": "FREQ=HOURLY;BYSETPOS=2"}, "cannot"),
     ({"repeat_rule": "FREQ=DAILY;UNTIL=20260401T000000Z"}, "no Z"),
+    ({"repeat_rule": "FREQ=DAILY;UNTIL=99999999"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;UNTIL=24010229"}, "RFC 5545"),
     ({"time_zone": "Mars/Base"}, "time zone"), ({"time_zone": ""}, "time zone"),
     ({"first_local": "2026-03-02T09:59"}, "2026-03-02 10:00 in Asia/Dubai"), ({"first_local": "soon"}, "first time"),
     ({"first_local": "2026-03-04T08:00+04:00"}, "first time"), ({"title": " "}, "title"),
