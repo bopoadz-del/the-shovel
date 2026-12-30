@@ -178,3 +178,25 @@ def test_a_session_deleted_by_its_route_is_not_used_by_the_next_question(client,
     assert "error" in earlier_chats.read(pid, owner, gone)
     listed = earlier_chats.recent_block(pid, owner, None)
     assert kept in listed and gone not in listed and said not in listed
+
+
+@pytest.mark.parametrize("how", ["delete", "clear"])
+def test_a_card_waiting_in_a_session_goes_with_it(client, monkeypatch, how):
+    from app.agents.base import timed_action_tools
+    from app.core import confirm, timed_actions
+
+    monkeypatch.setenv(timed_actions.FEATURE.switch, "true")
+    headers = _register(client, f"card-{how}")
+    pid, owner = _project(client, headers, f"Card-{how}-{_RUN}"), _owner_id(client, headers)
+    gone, kept = (_session(pid, owner, [("user", text), ("assistant", "noted")]) for text in ("one", "two"))
+    cards = [confirm.propose(timed_action_tools.CARD_KIND, owner, pid, chat, {"n": n}, {"title": str(n)})
+             for n, chat in enumerate((gone, kept))]
+    if how == "delete":
+        assert client.delete(f"/v1/projects/{pid}/conversations/{gone}", headers=headers).status_code == 200
+    else:
+        am.clear_conversation(gone)
+    over, waiting = (confirm.get(card["id"], owner) for card in cards)
+    assert (over["state"], over["payload"], over["card"]) == ("cancelled", None, None)
+    assert waiting["state"] == "waiting" and waiting["card"] == {"title": "1"}
+    assert client.post(f"/v1/confirmations/{over['id']}/confirm", headers=headers,
+                       json={"version": cards[0]["version"]}).status_code == 409

@@ -38,7 +38,9 @@ def offered(agent: Any, project_id: Optional[str], hat: Optional[str], disciplin
     # never access. A tool the turn needs is never out of reach.
     # A tool that declares it is not for this path is left out where it is
     # defined (``driver=False``), never by a list of names here.
-    names = set(tool_registry.driver_tools())
+    # Nor one that saves something in a turn nobody is present at. The index of
+    # what there is stays the same for every turn; only the offer differs.
+    names = {n for n in tool_registry.driver_tools() if not tool_registry.held_back(tool_registry.get(n))}
     # The package tools' schemas are written next to the construction block's
     # in tool_definitions and emitted only when that block is allowed; in
     # driver mode the registry, not the agent's block list, decides.
@@ -64,7 +66,7 @@ def offered(agent: Any, project_id: Optional[str], hat: Optional[str], disciplin
     tools = [t for t in tools if f"tool:{(t.get('function') or {}).get('name')}" not in off]
     listed = routes.catalogue()
     every_workflow = set(listed)
-    workflows = [w for w in listed if f"workflow:{w}" not in off]
+    workflows = [w for w in listed if f"workflow:{w}" not in off and not routes.held_back(w)]
     workflow = routes.schema(workflows)
     if workflow:
         # A package tool named like a catalogue workflow runs that workflow

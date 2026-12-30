@@ -6,6 +6,7 @@
  * works the same as before the redesign.
  */
 import { Fragment, useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { isUnstoredBrokenAnswer } from '../lib/streamOutcome'
 import AnswerFeedback from './AnswerFeedback'
 import ChatBubble from './ChatBubble'
@@ -23,6 +24,9 @@ interface Props {
   suggestionsDisabled: boolean
   onDownloadMessage?: (assistantIndex: number, format: 'docx' | 'xlsx', storedId?: string) => void
   onExport?: (descriptor: ExportDescriptor) => void
+  /** What waits for the user's press, under the answer it belongs to; what
+   *  belongs to no answer on the page is asked for last (null). */
+  cardsOf?: (storedId: string | null, shown: readonly string[]) => ReactNode
   /** Open a marker's entry in the Sources panel. */
   onCitation?: (marker: number) => void
   /** When set with both ids, each settled answer gets a feedback control. */
@@ -60,6 +64,7 @@ export default function ChatList({
   suggestionsDisabled,
   onDownloadMessage,
   onExport,
+  cardsOf,
   onCitation,
   feedback,
 }: Props) {
@@ -113,6 +118,8 @@ export default function ChatList({
     }
   }
 
+  const storedIds = messages.flatMap((m) => (m.storedId ? [m.storedId] : []))
+
   return (
     <div className="chat-list" role="log" aria-live="polite" aria-label="Conversation">
       {messages.map((msg) => {
@@ -124,10 +131,14 @@ export default function ChatList({
           downloadHandler = (format) => onDownloadMessage(idx, format, msg.storedId)
         }
         const bubble = <ChatBubble key={msg.id} message={msg} onDownload={downloadHandler} onExport={onExport} onCitation={onCitation} />
-        if (!isDownloadable || !feedback?.projectId || !feedback.conversationId) return bubble
+        const cards = msg.storedId ? cardsOf?.(msg.storedId, storedIds) : null
+        if (!isDownloadable || !feedback?.projectId || !feedback.conversationId) {
+          return cards ? <Fragment key={msg.id}>{bubble}{cards}</Fragment> : bubble
+        }
         return (
           <Fragment key={msg.id}>
             {bubble}
+            {cards}
             <AnswerFeedback
               key={`${feedback.conversationId}:${msg.id}`}
               content={msg.content}
@@ -140,6 +151,7 @@ export default function ChatList({
           </Fragment>
         )
       })}
+      {cardsOf?.(null, storedIds)}
       <div ref={bottomRef} />
     </div>
   )

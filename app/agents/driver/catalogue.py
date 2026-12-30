@@ -28,10 +28,12 @@ document-type table: what each kind of project document holds.
 from __future__ import annotations
 
 import copy
+import functools
 import inspect
 import logging
 import os
 import re
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.driver.catalogue_knowledge import (
@@ -379,6 +381,16 @@ _BUILDERS = (_formula_entries, _tool_entries, _workflow_entries, _skill_entries,
 #: and, under ``_stored_entries``' keys, the kernel and sheet entries lookup
 #: reads for that state.
 _CACHE: Dict[Any, Any] = {}
+_CACHE_LOCK = threading.RLock()
+
+
+def one_thread(fn):
+    """``fn`` fills and clears a store that every turn reads: one thread at a time."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with _CACHE_LOCK:
+            return fn(*args, **kwargs)
+    return run
 
 
 def _knowledge_state() -> Tuple[Tuple[str, int, int], ...]:
@@ -434,6 +446,7 @@ def order(entry: Dict[str, Any]) -> Tuple[int, str]:
     return KINDS.index(entry["kind"]), entry["id"]
 
 
+@one_thread
 def _built() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """The three lists for the current state, built once per state of what
     the builders read (``_state_key``: a registered, replaced or removed
@@ -476,6 +489,7 @@ def _packs_or_empty() -> Dict[str, Any]:
         return {}
 
 
+@one_thread
 def switched_off() -> frozenset:
     """Every catalogue id (``tool:x``, ``workflow:x``, ``formula:x`` ...) that
     has a line in a shipped kernel pack, loaded here, and no line of it says
@@ -715,6 +729,7 @@ LOOKUP_MARGIN = 2000
 PAGED_KINDS = ("kernel", "sheet")
 
 
+@one_thread
 def _stored_entries(which: str, build) -> List[Dict[str, Any]]:
     """A copy of what ``build`` (``kernel_entries`` or ``sheet_entries``)
     gives, built once per state: the catalogue's state (``_state_key``,

@@ -49,6 +49,7 @@ from app.routers import (
     execute,
     feedback as feedback_router,
     health,
+    confirmations as confirmations_router,
     features as features_router,
     hydration as hydration_router,
     memory,
@@ -62,6 +63,7 @@ from app.routers import (
     schedule as schedule_router,
     static,
     support,
+    timed_actions as timed_actions_router,
     upload,
     users,
     workflows,
@@ -246,6 +248,8 @@ async def lifespan(app: FastAPI):
         logger.error("hat manifest catalog failed to load: %s", _hat_error)
     from app.core import hydration_scheduler
     hydration_scheduler.start()
+    from app.core import timed_runner
+    timed_runner.start()
     from app.core.cde.poll import start_event_poller
     start_event_poller()
 
@@ -269,6 +273,7 @@ async def lifespan(app: FastAPI):
     # crash mid-request (or a failed unlink) can leave CLIENT PLAINTEXT in
     # /tmp indefinitely — this bounds that exposure to one sweep interval.
     async def _plaintext_sweep_loop():
+        from app.core import cleanup
         from app.core.file_crypto import sweep_stale_plaintext
         interval = int(os.getenv("PLAINTEXT_SWEEP_INTERVAL_SECONDS", "3600"))
         while True:
@@ -276,6 +281,10 @@ async def lifespan(app: FastAPI):
                 await asyncio.to_thread(sweep_stale_plaintext, interval)
             except Exception:  # noqa: BLE001 — the sweeper must outlive one bad pass
                 logger.exception("plaintext sweep pass failed; will retry")
+            try:
+                await asyncio.to_thread(cleanup.run)
+            except Exception:  # noqa: BLE001 — a fault in one never stops the other
+                logger.exception("clean-up pass failed; will retry")
             await asyncio.sleep(interval)
 
     sweep_task = asyncio.create_task(_plaintext_sweep_loop())
@@ -307,6 +316,7 @@ async def lifespan(app: FastAPI):
         # The watchdog watches this lifespan's loop; it ends with it. Off the
         # loop: stop() joins the monitor's threads.
         await asyncio.to_thread(loop_watchdog.stop)
+        await timed_runner.stop()
         await hydration_scheduler.stop()
         from app.core.cde.poll import stop_event_poller
         await stop_event_poller()
@@ -978,6 +988,8 @@ app.include_router(drive.router)
 app.include_router(agents_router.router)
 app.include_router(hydration_router.router)
 app.include_router(features_router.router)
+app.include_router(confirmations_router.router)
+app.include_router(timed_actions_router.router)
 # Debug routes — only in non-production environments. The allow-list lives
 # in app.routers.debug beside the endpoint's own gate, so the mount decision
 # and the payload gate cannot drift apart again.

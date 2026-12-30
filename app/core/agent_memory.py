@@ -12,11 +12,12 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import delete, or_, select, update
 
@@ -177,6 +178,9 @@ def _patch_conversation_columns(url: str) -> None:
         if cols and "read_documents" not in cols:  # Alembic 0044
             conn.execute(sqla_text("ALTER TABLE messages ADD COLUMN read_documents TEXT"))
             conn.commit()
+        if cols and "turn_end" not in cols:  # Alembic 0047
+            conn.execute(sqla_text("ALTER TABLE messages ADD COLUMN turn_end TEXT"))
+            conn.commit()
         cols = {row[1] for row in conn.execute(sqla_text("PRAGMA table_info(conversations)"))}
         if {"owner_id", "updated_at"} <= cols:
             conn.execute(sqla_text(
@@ -313,6 +317,15 @@ def workspace_id_binds(conversation_id: str, project_id: str) -> bool:
     return conversation_id == legacy or conversation_id.startswith(f"{legacy}-")
 
 
+def new_workspace_chat_id(ui_project_id: str) -> str:
+    """The id of a new chat of this project, for code that opens one: the
+    page's own shape, ``ws-{project}-{digits}``. The digits are the time in
+    milliseconds and six random ones, so two chats opened in the same
+    millisecond are two. No hyphen in them: whoever reads the project out of
+    the id takes one ``-{suffix}`` off its end."""
+    return f"ws-{ui_project_id}-{time.time_ns() // 1_000_000}{secrets.randbelow(1_000_000):06d}"
+
+
 def project_conversation_ids(project_id: str) -> List[str]:
     """Every user's chats on the project: the rows that name it, and the older
     rows that name no project but whose ``ws-`` id is this project's and not a
@@ -350,7 +363,8 @@ def list_visible_sessions(
     A row counts when its stored ``project_id`` is one of ``project_ids``,
     or its id is the legacy ``ws-{id}`` thread or ``ws-{id}-{suffix}``.
     Another user's sessions are omitted. A NULL owner is visible only when
-    ``user_id`` is the project row owner.
+    ``user_id`` is the project row owner. The chats of timed runs are listed
+    with their item, not here, while the scheduler is on.
     """
     _ensure_db()
     ids = [pid for pid in dict.fromkeys(project_ids) if pid]
@@ -368,11 +382,24 @@ def list_visible_sessions(
         rows = session.scalars(
             select(Conversation)
             .where(or_(*bound))
-            .where(visible)
+            .where(visible, *_not_a_timed_run())
             .order_by(Conversation.updated_at.desc())
             .limit(limit)
         ).all()
     return [_conversation_as_dict(c) for c in rows]
+
+
+def _not_a_timed_run() -> list:
+    """While the scheduler is on, the clause that leaves the chats of timed
+    runs out of a list of chats; none while it is off."""
+    from app.core import features, timed_actions
+
+    if not features.on(timed_actions.FEATURE.name):
+        return []
+    from app.core.models import TimedActionRun
+
+    timed_actions.init_db()
+    return [~select(TimedActionRun.id).where(TimedActionRun.conversation_id == Conversation.id).exists()]
 
 
 def _bound_to_projects(ids: List[str]) -> list:
@@ -406,14 +433,14 @@ def own_sessions(
     limit: int = 8,
 ) -> List[Dict[str, Any]]:
     """The chats ``user_id`` wrote on these projects, newest first, less
-    ``leave_out`` (the chat being written now)."""
+    ``leave_out`` (the chat being written now) and the chats of timed runs."""
     _ensure_db()
     clauses = _own_chats(project_ids, user_id, leave_out)
     if clauses is None:
         return []
     with SessionLocal() as session:
         rows = session.scalars(
-            select(Conversation).where(*clauses)
+            select(Conversation).where(*clauses, *_not_a_timed_run())
             .order_by(Conversation.updated_at.desc(), Conversation.id.desc()).limit(limit)
         ).all()
     return [_conversation_as_dict(c) for c in rows]
@@ -543,6 +570,14 @@ def _clear_chat_scratch(conversation_id: str) -> None:
             "could not clear chat scratch for conversation %s",
             conversation_id, exc_info=True,
         )
+    try:
+        from app.core import confirm
+        confirm.forget_chat(conversation_id)
+    except Exception:
+        logger.warning(
+            "could not cancel what waited in conversation %s; the hourly clean-up closes it",
+            conversation_id, exc_info=True,
+        )
 
 
 def delete_conversation(conversation_id: str) -> bool:
@@ -615,6 +650,7 @@ def question_stored(conversation_id: Optional[str]) -> Optional[str]:
 
 def append_message(
     conversation_id: str, role: str, content: str, provenance: Optional[list] = None,
+    turn_end: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Insert a message and bump the conversation's updated_at.
 
@@ -624,7 +660,7 @@ def append_message(
 
     An assistant message stores its provenance record (where each figure and
     fact came from): passed in, else the record of the answer just finished
-    in this task.
+    in this task. ``turn_end`` says how its turn ended (``last_answer``).
     """
     _ensure_db()
     mid = str(uuid.uuid4())
@@ -654,6 +690,7 @@ def append_message(
                     content=content,
                     created_at=now,
                     provenance=(json.dumps(provenance, default=str) if provenance else None),
+                    turn_end=(json.dumps(turn_end) if turn_end else None),
                 )
             )
             session.execute(
@@ -738,6 +775,28 @@ def get_messages(conversation_id: str, limit: Optional[int] = 40) -> List[Dict[s
             .limit(limit)
         ).all()
     return [_message_as_dict(m) for m in reversed(rows)]
+
+
+def last_answer(conversation_id: str) -> Optional[Dict[str, Any]]:
+    """The newest answer stored in the chat: its ``id``, and ``turn_end``, how
+    its turn ended (``{"complete": bool, "ended": text or None}``; None when
+    that is not known). None when the chat holds no answer."""
+    _ensure_db()
+    with SessionLocal() as session:
+        row = session.execute(
+            select(Message.id, Message.turn_end)
+            .where(Message.conversation_id == conversation_id, Message.role == "assistant")
+            .order_by(Message.created_at.desc(), Message.id.desc()).limit(1)).first()
+    return {"id": row.id, "turn_end": json.loads(row.turn_end) if row.turn_end else None} if row else None
+
+
+def answers_from(conversation_id: str, since: str) -> List[Tuple[str, str]]:
+    """(id, time) of the answers this chat stored from ``since`` on, oldest first."""
+    init_db()
+    with SessionLocal() as session:
+        return [(r.id, r.created_at) for r in session.execute(select(Message.id, Message.created_at).where(
+            Message.conversation_id == conversation_id, Message.role == "assistant",
+            Message.created_at >= since).order_by(Message.created_at))]
 
 
 def get_message(conversation_id: str, message_id: str) -> Optional[Dict[str, Any]]:

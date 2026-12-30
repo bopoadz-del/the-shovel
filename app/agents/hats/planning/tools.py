@@ -11,7 +11,7 @@ from app.lib.formula_registry import Param
 
 @tool(
     "generate_wbs",
-    stores=True, owner="planning",
+    stores=True, stores_in_chat=True, owner="planning",
     display_name="Work breakdown structure",
     params={
         "brief": Param(label="scope brief", kind="text", required=False),

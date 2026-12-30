@@ -533,6 +533,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     #: newest write or step. A turn has one sheet, never a copy for every step.
     sheet_held: Dict[str, Any] = {}
     exports: List[Dict[str, Any]] = []
+    to_confirm: List[str] = []  # the cards this turn put up for the user's press (app.core.confirm)
     from app.agents import answer_exit
 
     answer_exit.note_every_call()  # each one below, run or refused
@@ -884,6 +885,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                 result_of_call = await agent._run_tool_call(call, api_key, project_id, conversation_id,
                                                             _depth=_depth, _call_stack=_call_stack,
                                                             user_message=user_message, history=history)
+                if result_of_call.get("confirm"):
+                    to_confirm.append(str(result_of_call["confirm"]))
                 if result_of_call.get("ok", True):
                     # A failed run is credited with nothing; a rule that was
                     # read but refused to compute is not a calculation either.
@@ -1263,7 +1266,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
         # carries: a reopened chat shows "Why this answer" as the live one did.
         # Through the door: a Stop that came first has stored what was shown.
         await off_loop(turn_gate.store_answer, door, agent_memory.append_message, conversation_id, "assistant",
-                       "".join(sent) + (notes if notes.strip() else ""), provenance)
+                       "".join(sent) + (notes if notes.strip() else ""), provenance,
+                       {"complete": bool(complete), "ended": ended if sheet_mode else None})
     yield {"type": "end", "complete": complete, "mode": "driver", "hat": hat, "tools": used, "exports": exports,
            "provenance": provenance, "exit_check": check,
            # Which documents the answer used: read without the assumption
@@ -1272,4 +1276,5 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
                                     "".join(p for i, p in enumerate(sent) if i not in assumed_pieces),
                                     calculated=any(n == "construction_calc" for n, _ in ran)),
            "steps": step + 1, "elapsed_s": round(time.monotonic() - t0, 2),
-           **({"trace_record": record_id, "sheet": sheet.for_panel(work), "ended": ended} if sheet_mode else {})}
+           **({"trace_record": record_id, "sheet": sheet.for_panel(work), "ended": ended} if sheet_mode else {}),
+           **({"confirm": to_confirm} if to_confirm else {})}

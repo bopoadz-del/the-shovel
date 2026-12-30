@@ -546,6 +546,10 @@ class Message(Base):
     # chat is handed over with the state of the documents behind it
     # (app/core/earlier_chats.py). Migration 0044.
     read_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How the turn that made an assistant answer ended (JSON text
+    # {"complete": bool, "ended": text or null}); NULL = not known. Recorded
+    # for every page turn, never returned by the messages API. Migration 0047.
+    turn_end: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DocIndex(Base):
@@ -767,6 +771,100 @@ class LlmMemoryReview(Base):
     #: user's note the project's, and this says whose it had been.
     note_owner: Mapped[str] = mapped_column(
         String, nullable=False, default="", server_default="")
+
+
+class Confirmation(Base):
+    """confirmations table: something prepared for a user and not done until
+    they press the button on its card (app/core/confirm.py). What the card
+    holds (``payload``, ``card``, ``file``) is cleared as soon as it is over.
+    Migration 0047."""
+
+    __tablename__ = "confirmations"
+    __table_args__ = (Index("idx_confirmations_chat", "conversation_id"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    card: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[str] = mapped_column(String, nullable=False)
+    #: waiting | working | done | failed | cancelled | expired
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    counts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Path in the document byte store, while the card waits or works.
+    file: Mapped[str | None] = mapped_column(String, nullable=True)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    expires_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class TimedAction(Base):
+    """timed_actions table: a question a user asked to be put again at set
+    times (app/core/timed_actions.py). Times are UTC text; ``first_local`` is
+    the user's own clock in ``time_zone``. Migration 0047."""
+
+    __tablename__ = "timed_actions"
+    __table_args__ = (Index("idx_timed_actions_due", "state", "next_run_at"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    #: The id the page uses (projects.ui_project_id), so no foreign key.
+    project_id: Mapped[str] = mapped_column(String, nullable=False)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    first_local: Mapped[str] = mapped_column(String, nullable=False)
+    #: An RFC 5545 recurrence rule; "" runs once.
+    repeat_rule: Mapped[str] = mapped_column(String, nullable=False, default="")
+    time_zone: Mapped[str] = mapped_column(String, nullable=False)
+    #: on | paused | stopped | done
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    next_run_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Failed runs in a row.
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class TimedActionRun(Base):
+    """timed_action_runs table: one row for each time an item was due, or was
+    run by hand. The unique (item, due time) makes a double run impossible.
+    Migration 0047."""
+
+    __tablename__ = "timed_action_runs"
+    __table_args__ = (
+        UniqueConstraint("action_id", "due_at", name="uq_timed_action_runs_due"),
+        Index("idx_timed_action_runs_state", "state", "due_at"),
+        Index("idx_timed_action_runs_chat", "conversation_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    action_id: Mapped[str] = mapped_column(
+        String, ForeignKey("timed_actions.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    due_at: Mapped[str] = mapped_column(String, nullable=False)
+    #: Not started before this; NULL = at once.
+    not_before: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    ended_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: waiting | running | done | needs_you | failed | skipped | missed | stopped
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Goes up at every start; ``failed_tries`` only when a try failed.
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    seen_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class IngestionJob(Base):

@@ -118,6 +118,15 @@
   color: var(--text-primary);
 }
 
+.left-panel__count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  font-size: 11px;
+}
+
 .left-panel__support {
   display: flex;
   align-items: center;

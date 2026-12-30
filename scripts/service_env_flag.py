@@ -70,6 +70,7 @@ _BOM = "﻿"
 # Key -> value kind. Only flags that are neither credentials nor URLs.
 ALLOWLIST: dict[str, str] = {
     "EARLIER_CHATS_ENABLED": "bool",
+    "SCHEDULER_ENABLED": "bool",
     "SOURCE_READS_ENABLED": "bool",
     "WEB_SEARCH_ENABLED": "bool",
     "PHOTO_PROGRESS_ENABLED": "bool",

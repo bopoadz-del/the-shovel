@@ -10,12 +10,17 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, hasCards, isOn, SCHEDULER, zoneToSend } from '../chat/blocks'
+import ConfirmCards from '../chat/ConfirmCard'
+import type { WaitingCard } from '../chat/confirmations.js'
+import { useConfirmations } from '../chat/useConfirmations'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
 import LeftPanel from '../layout/LeftPanel'
 import CalendarPanel from '../project/CalendarPanel'
+import TimedActionsPanel from '../project/TimedActionsPanel'
+import { useTimedActions } from '../project/useTimedActions'
 import RightPanel from '../layout/RightPanel'
 import ChatList from '../chat/ChatList'
 import ChatComposer, { type AgentOption } from '../chat/ChatComposer'
@@ -1041,6 +1046,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const [rightExpanded, setRightExpanded] = useState(false)
   const [driveModalOpen, setDriveModalOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  // The Scheduler, open on the list or on a card of the chat being edited.
+  const [scheduler, setScheduler] = useState<{ card: WaitingCard | null } | null>(null)
   const [previewRequest, setPreviewRequest] = useState<{ docId: string; nonce: number } | null>(null)
   // W3: a marker clicked in an answer opens the Sources tab on its entry.
   const [sourcesRequest, setSourcesRequest] = useState<{ marker: number; nonce: number } | null>(null)
@@ -1384,6 +1391,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       live = false
     }
   }, [])
+  const confirmations = useConfirmations(conversationId, hasCards(blocksOn), streaming)
+  const timed = useTimedActions(id, isOn(blocksOn, SCHEDULER))
 
   const handleSelectConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
@@ -2119,6 +2128,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           activeProjectId={id}
           activeProjectName={projectName}
           onOpenCalendar={() => setCalendarOpen(true)}
+          onOpenScheduler={isOn(blocksOn, SCHEDULER) ? () => setScheduler({ card: null }) : undefined}
+          newResults={timed.newResults}
           messageCount={messages.length}
           onExportConversation={exportConversation}
           conversations={conversationList}
@@ -2183,6 +2194,15 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 : undefined
             }
             onCitation={openCitation}
+            cardsOf={hasCards(blocksOn) ? (storedId, shown) => (
+              <ConfirmCards
+                key={`cards-${storedId ?? 'chat'}`}
+                held={confirmations}
+                storedId={storedId}
+                shown={shown}
+                onEdit={(card) => setScheduler({ card })}
+              />
+            ) : undefined}
             onExport={(descriptor) => {
               // Data-backed download offer (e.g. cost BOQ / A1–A9 Word). The
               // descriptor's endpoint is server-relative; generation happens
@@ -2314,6 +2334,49 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           </div>
           <div className="ws-modal__body">
             <CalendarPanel projectId={id ?? ''} />
+          </div>
+        </div>
+      </div>
+    )}
+    {scheduler && (
+      <div
+        className="ws-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Scheduler"
+        onClick={(ev) => {
+          if (ev.target === ev.currentTarget) setScheduler(null)
+        }}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Escape') setScheduler(null)
+        }}
+      >
+        <div className="ws-modal">
+          <div className="ws-modal__head">
+            <span className="ws-modal__title">Scheduler</span>
+            <button
+              type="button"
+              className="ws-modal__close"
+              onClick={() => setScheduler(null)}
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+          <div className="ws-modal__body">
+            <TimedActionsPanel
+              projectId={id ?? ''}
+              held={timed}
+              start={scheduler.card?.card?.edit}
+              onSaved={() => {
+                // Saved here, so the card it came from has nothing left to start.
+                if (scheduler.card) void confirmations.remove(scheduler.card)
+              }}
+              onOpenChat={(chat) => {
+                setScheduler(null)
+                handleSelectConversation(chat)
+              }}
+            />
           </div>
         </div>
       </div>
