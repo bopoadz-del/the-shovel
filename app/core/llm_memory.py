@@ -452,8 +452,7 @@ def write(project_id: str, name: Any, data: Any, turn: str = "",
                 # one again brings it back into sight, so it needs a place.
                 count = _notes_in_sight(s, project_id, owner)
                 if count >= max_docs():
-                    raise MemoryRefused(f"this project already holds {count} notes (the limit); "
-                                       "replace or reuse one of them (list_memory shows them)")
+                    raise MemoryRefused(_no_place_left(count, owner))
                 revived = s.execute(update(LlmMemory)
                                     .where(LlmMemory.project_id == project_id, LlmMemory.name == stem,
                                            LlmMemory.owner == owner)
@@ -510,6 +509,16 @@ def _notes_in_sight(session: Any, project_id: str, owner: str = PROJECT) -> int:
                           .where(LlmMemory.project_id == project_id, _in_sight(owner))) or 0
 
 
+def _no_place_left(count: int, owner: str) -> str:
+    """The refusal at the limit, naming the notes this writer can replace."""
+    if owner == PROJECT:
+        return (f"this project already holds {count} notes (the limit); "
+                "replace or reuse one of them (list_memory shows them)")
+    return (f"this user's turns already read {count} notes (the limit), the project's and the user's own; "
+            "replace or reuse one of the user's own (list_memory says whose each is). "
+            "Only an admin changes the project's")
+
+
 def _one_new_note_at_a_time(session: Any, project_id: str) -> None:
     """Hold this project's new-note lock until the transaction ends, so the
     count that follows is the count the insert is made against. Without it,
@@ -539,6 +548,11 @@ def verified_words(review: str) -> str:
     return "kept by the owner (verified)" if review == DECISIONS["keep"] else "not verified by the owner"
 
 
+def _whose(row: Any) -> str:
+    """Whose note it is, to the turn that reads it."""
+    return "project" if row.owner == PROJECT else "yours"
+
+
 def read(project_id: str, name: Any, owner: str = PROJECT) -> Dict[str, Any]:
     """The project's note named ``name`` when there is one in sight, else the
     one ``owner`` has."""
@@ -555,7 +569,7 @@ def read(project_id: str, name: Any, owner: str = PROJECT) -> Dict[str, Any]:
             raise MemoryRefused(f"no note named {stem!r} in this project (list_memory shows them)")
         return {"name": row.name, "data": json.loads(row.data), "bytes": row.size_bytes,
                 "written_at": row.written_at, "written_by_turn": row.written_by_turn,
-                "review": row.review}
+                "review": row.review, "whose": _whose(row)}
 
 
 def listing(project_id: str, with_data: bool = False,
@@ -587,7 +601,7 @@ def listing(project_id: str, with_data: bool = False,
                              reviewed_by=row.reviewed_by, version=version_of(row),
                              turn=turn_label(s, project_id, row.written_by_turn))
             else:
-                entry["whose"] = "project" if row.owner == PROJECT else "yours"
+                entry["whose"] = _whose(row)
             out.append(entry)
         return out
 

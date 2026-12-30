@@ -151,7 +151,9 @@ def test_the_limit_counts_what_the_writers_turn_lists(monkeypatch, pid, limit):
     for i in range(limit):
         assert _write("u1", pid, f"n{i}", {"i": i})["ok"] is True
     full = _write("u1", pid, "extra", {})
-    assert full["ok"] is False and "limit" in full["result"]["error"]
+    assert full["ok"] is False and f"already read {limit} notes (the limit)" in full["result"]["error"]
+    # It names the notes this user can replace, not the project's.
+    assert "replace or reuse one of the user's own" in full["result"]["error"]
     # Another user and the project have all their places.
     for i in range(limit - 1):
         assert _write("u2", pid, f"m{i}", {"i": i})["ok"] is True
@@ -315,6 +317,19 @@ def test_the_one_text_about_notes_says_whose_they_are(words):
     for schema in (memory.WRITE_SCHEMA, memory.READ_SCHEMA, memory.LIST_SCHEMA):
         assert words in schema["function"]["description"]
     assert "Notes belong to this project only" not in memory.NOTES_ARE
+
+
+@pytest.mark.parametrize("said,note", [("Remember the level is 418.", {"level": 418}),
+                                       ("Keep this: 6 day week.", {"days": 6})])
+def test_a_users_words_kept_for_everyone_are_not_read_as_the_next_users(pid, said, note):
+    told = {"told_by_user": True, "user_asked": said, **note}
+    llm_memory.write(pid, "told", told, told_from=[said], owner="u1")
+    whose = {user: _call(user, pid, "read_memory", {"name": "told"})["result"].get("whose") for user in ("u1", "u2")}
+    assert whose == {"u1": "this user's own", "u2": None}
+    _decide(pid, "u1", "told", "keep")
+    for user in ("u1", "u2"):
+        got = _call(user, pid, "read_memory", {"name": "told"})["result"]
+        assert "may be another user of this project" in got["whose"] and got["data"] == told
 
 
 @pytest.mark.parametrize("role,kept_for", [

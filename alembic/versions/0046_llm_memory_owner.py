@@ -5,8 +5,9 @@ becomes (project_id, name, owner); ``llm_memory_review`` gains ``note_owner``.
 Every note already stored is the project's. No table holds a foreign key to
 ``llm_memory``.
 
-Idempotent: a column or a key already in place is left alone. All of it is
-one transaction.
+Idempotent: a column or a key already in place is left alone. On Postgres
+all of it is one transaction. (A SQLite database gets its key from
+``llm_memory.init_db``, which rebuilds the table whole or not at all.)
 
 Revision ID: 0046
 Revises: 0045

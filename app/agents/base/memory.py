@@ -81,6 +81,11 @@ NOTES_ARE = (
 KEPT_FOR_PROJECT = "the project: read on every user's turn"
 KEPT_FOR_USER = "this user: read on this user's turns only"
 
+#: Whose note was read, as the result of ``read_memory`` says it: a project
+#: note may hold what another user of the project said.
+WHOSE_NOTE = {"project": "the project's: the user its words speak of may be another user of this project",
+              "yours": "this user's own"}
+
 
 def note_owner() -> Optional[str]:
     """Whose notes this turn writes: the project's on an admin's turn, the
@@ -248,6 +253,7 @@ async def handle_read_memory(call: ToolCall) -> dict:
             "result": {"status": "success",
                        "note": _label(note["written_at"], note.get("review", ""), told,
                                       llm_memory.asked_words(note["data"])),
+                       "whose": WHOSE_NOTE[note["whose"]],
                        "name": note["name"], "written_at": note["written_at"],
                        "told_by_user": told, "data": note["data"]},
             "trace": {"memory": "read", "name": _traced_name(name), "bytes": note["bytes"],
