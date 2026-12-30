@@ -94,7 +94,8 @@ def _now(now: Optional[datetime]) -> datetime:
 _SHIFT = 7600
 _FREQS = ("HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
 _NOT_READ = "The repeat rule cannot be read. Write one RFC 5545 rule, such as FREQ=MONTHLY;BYMONTHDAY=1."
-_TOO_CLOSE = "The shortest gap between two runs is 60 minutes."
+_TOO_CLOSE = ("The shortest gap between two runs is 60 minutes, so a rule has one minute and one second: "
+              "times at other minutes of the hour are items of their own.")
 _NOT_HERE = "That repeat rule cannot be used here."
 _COUNTED = re.compile(r"[1-9][0-9]{0,5}")
 _NUMBER = re.compile(r"([+-]?)([0-9]{1,3})")
@@ -107,6 +108,8 @@ _NUMBERS = {"BYSETPOS": (1, 366, True), "BYMONTH": (1, 12, False), "BYMONTHDAY":
             "BYYEARDAY": (1, 366, True), "BYWEEKNO": (1, 53, False), "BYHOUR": (0, 23, False),
             "BYMINUTE": (0, 59, False), "BYSECOND": (0, 59, False)}
 _PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", *_NUMBERS}
+#: The parts that RFC 5545 gives a meaning only with some repeats.
+_ONLY_WITH = {"BYWEEKNO": ("YEARLY",), "BYYEARDAY": ("HOURLY", "YEARLY"), "BYMONTHDAY": ("HOURLY", "DAILY", "MONTHLY", "YEARLY")}
 #: Each position is looked up in every period, so a long list is slow work.
 _MOST_POSITIONS = 12
 
@@ -159,6 +162,9 @@ def _parts(rule: str) -> Dict[str, str]:
     if not all(_COUNTED.fullmatch(parts.get(name, "1")) for name in ("INTERVAL", "COUNT")) \
             or parts.get("WKST", "MO") not in _DAYS:
         raise NotPossible(_NOT_READ)
+    for name, repeats in _ONLY_WITH.items():
+        if name in parts and parts["FREQ"] not in repeats:
+            raise NotPossible(f"{name} has no meaning with FREQ={parts['FREQ']}, only with {', '.join(repeats)}.")
     lists = {name: _numbers(name, parts[name]) for name in _NUMBERS if name in parts}
     if "BYDAY" in parts:
         lists["BYDAY"] = _days(parts["BYDAY"], parts)
@@ -182,7 +188,10 @@ def _parts(rule: str) -> Dict[str, str]:
 
 def _rule(rule: str, first: datetime):
     """The times of the repeat rule as dateutil runs it, ``_SHIFT`` years on."""
-    written = ";".join(f"{name}={value}" for name, value in _parts(rule).items())
+    parts = _parts(rule)
+    if "BYWEEKNO" in parts and not {"BYDAY", "BYMONTHDAY", "BYYEARDAY"} & set(parts):
+        parts["BYDAY"] = list(_DAYS)[first.weekday()]  # as RFC 5545 has it; dateutil takes all seven days
+    written = ";".join(f"{name}={value}" for name, value in parts.items())
     try:  # some of what is wrong in a rule shows only while its times are worked out
         yield from rrulestr(written, dtstart=first.replace(year=first.year + _SHIFT))
     except (ValueError, TypeError, IndexError, KeyError) as exc:
@@ -267,6 +276,8 @@ def checked(fields: Dict[str, Any], now: Optional[datetime] = None,
         raise NotPossible(f"Give it a title of at most {MAX_TITLE} characters.")
     if not question or len(question) > MAX_QUESTION:
         raise NotPossible(f"Write the question, in at most {MAX_QUESTION} characters.")
+    if any(c == "\0" or "\ud800" <= c <= "\udfff" for c in title + question):
+        raise NotPossible("The title or the question holds a character that cannot be stored.")
     zone = _zone(fields.get("time_zone")).key
     first = local_time(fields.get("first_local"))
     rule = str(fields.get("repeat_rule") or "").strip()
@@ -274,13 +285,11 @@ def checked(fields: Dict[str, Any], now: Optional[datetime] = None,
     kept = before is not None and (before["first_local"], before["time_zone"]) == (first_local, zone)
     if _to_utc(first, ZoneInfo(zone)) <= now and not kept:
         raise NotPossible(f"That time has passed. It is now {in_zone(now, zone)} in {zone}.")
-    # The whole look-ahead is walked once here, so a gap that is too short
-    # anywhere in it is refused before anything is saved.
-    upcoming = [t for t in _times(first_local, rule, zone, now + LOOK_AHEAD) if t > now]
+    upcoming = next_times(first_local, rule, zone, now)
     if not upcoming:
         raise NotPossible("That never comes up in the next five years.")
     return {"title": title, "question": question, "first_local": first_local, "repeat_rule": rule,
-            "time_zone": zone, "next": upcoming[:3]}
+            "time_zone": zone, "next": upcoming}
 
 
 # -- a user's items ------------------------------------------------------

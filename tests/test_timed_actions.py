@@ -129,6 +129,9 @@ def test_a_rule_with_anything_wrong_in_it_is_refused_whole(rule):
     ("2026-03-04T08:00", "FREQ=YEARLY;BYDAY=53TH", ["2026-12-31"]),
     ("2026-03-04T08:00", "FREQ=YEARLY;BYMONTH=6,11;BYDAY=1SU,1SU", ["2026-06-07", "2026-11-01", "2027-06-06"]),
     ("2026-03-04T08:00", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", ["2026-03-31", "2026-04-30", "2026-05-29"]),
+    ("2026-03-04T08:00", "FREQ=YEARLY;BYWEEKNO=20", ["2026-05-13", "2027-05-19", "2028-05-17"]),
+    ("2026-03-06T08:00", "FREQ=YEARLY;BYMONTH=5;BYWEEKNO=20,30", ["2026-05-15", "2027-05-21", "2028-05-19"]),
+    ("2026-03-04T08:00", "FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO,TU", ["2026-05-11", "2026-05-12", "2027-05-17"]),
     ("2026-03-04T08:00", "FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,WE", ["2026-03-04", "2026-03-15", "2026-03-18"]),
 ])
 def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
@@ -136,6 +139,10 @@ def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
 
 
 @pytest.mark.parametrize("bad,said", [
+    ({"repeat_rule": "FREQ=WEEKLY;BYMONTHDAY=1"}, "no meaning"), ({"repeat_rule": "FREQ=MONTHLY;BYWEEKNO=20"}, "no meaning"),
+    ({"repeat_rule": "FREQ=DAILY;BYWEEKNO=20;BYDAY=MO"}, "no meaning"), ({"repeat_rule": "FREQ=WEEKLY;BYYEARDAY=100"}, "no meaning"),
+    ({"repeat_rule": "FREQ=MONTHLY;BYYEARDAY=100"}, "no meaning"), ({"repeat_rule": "FREQ=HOURLY;BYWEEKNO=20"}, "no meaning"),
+    ({"title": "Late\0"}, "cannot be stored"), ({"question": "Late \ud800?"}, "cannot be stored"),
     ({"repeat_rule": "FREQ=MONTHLY;BYDAY=MO,1TU"}, "cannot be used"), ({"repeat_rule": "FREQ=WEEKLY;BYDAY=WE,FR;BYSETPOS=1"}, "cannot be used"),
     ({"repeat_rule": "FREQ=YEARLY;BYDAY=MO;BYSETPOS=1,2,3,4,5,6,7,8,9,10,11,12,13"}, "at most 12"),
     ({"repeat_rule": "FREQ=DAILY;BYSECOND=0,1;COUNT=1"}, "60 minutes"),

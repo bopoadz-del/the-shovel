@@ -751,3 +751,20 @@ def test_a_turn_on_the_page_names_the_card_it_put_up(web, model, question):
             if e.get("type") == "end"]
     (card,) = confirm.listing(user["id"], chat)
     assert [e["confirm"] for e in ends] == [[card["id"]]] and card["state"] == confirm.WAITING
+
+
+@pytest.mark.parametrize("left", ["another run's", "the server's start"])
+def test_a_run_sees_nothing_of_the_task_that_started_it(monkeypatch, left):
+    held, seen = contextvars.ContextVar("held", default="nothing"), []
+
+    async def call(*_a, **_k):
+        seen.append(held.get())
+        return {"status": "success", "message": {"content": "None is late."}}
+    monkeypatch.setattr(llm, "call", call)
+    item = _item()
+    token = held.set(left)
+    try:
+        _look(DUE)
+    finally:
+        held.reset(token)
+    assert seen == ["nothing"] and _runs(item)[0]["state"] == "done"
