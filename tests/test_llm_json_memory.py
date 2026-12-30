@@ -340,7 +340,7 @@ def test_a_call_whose_tool_states_no_trace_keeps_the_records_shape(monkeypatch, 
 
 @pytest.mark.parametrize("name,data", NOTES)
 def test_the_admin_endpoint_lists_a_projects_notes(client, monkeypatch, name, data):
-    h = _user(client, "adm")
+    h = _user(client, "adm", role="user")
     pid = _project(client, h, "Memory admin")
     _run_one(client, monkeypatch, h, pid, "write_memory", {"name": name, "data": json.dumps(data)})
     # The project's own (non-admin) owner is refused.
