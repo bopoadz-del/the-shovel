@@ -494,7 +494,6 @@ async def run_all_tests():
     await test_voice_block()
     await test_image_block()
     await test_translate_block()
-    await test_code_block()
     await test_web_block()
     await test_search_block()
     await test_google_drive_block()

@@ -48,6 +48,12 @@ def test_the_old_code_tools_are_gone(name):
 
 @pytest.mark.parametrize("name", ["self-coding", "self_coding"])
 def test_no_agent_stands_between_the_model_and_the_sandbox(name):
-    from app.agents import AGENT_REGISTRY
-    assert name not in AGENT_REGISTRY
+    from app.agents.runtime import load_agents
+    agents = load_agents()
+    assert agents and name not in agents
     assert not (APP / "agents" / "configs" / f"{name}.md").exists()
+    # No other agent is told of it either, however the name is written.
+    plain = name.replace("_", "-")
+    told = [a for a, agent in agents.items()
+            if plain in agent.system_prompt.lower().replace("_", "-").replace(" ", "-")]
+    assert told == []
