@@ -64,12 +64,13 @@ let refuse = false
 let gates = {}
 let full = null
 const DECIDER = 'u-3f9a12bc'
+const HELD = 'the project already has a note of that name; discard that one first'
 
 function reset() {
   store = {}
   for (const c of CASES) {
     store[c.project] = {
-      notes: c.notes.map((n) => ({ name: n.name, data: n.data, bytes: 10, written_at: n.written_at,
+      notes: c.notes.map((n) => ({ name: n.name, owner: '', owner_label: 'Project', data: n.data, bytes: 10, written_at: n.written_at,
         written_by_turn: n.ref, turn: n.label, review: '', reviewed_at: '', reviewed_by: '',
         version: `v1-${c.project}-${n.name}` })),
       reviews: [],
@@ -104,9 +105,13 @@ globalThis.fetch = async (url, init = {}) => {
   if (m && method === 'POST') {
     const body = JSON.parse(init.body)
     posts.push({ project: m[1], name: m[2], body })
-    const note = store[m[1]].notes.find((n) => n.name === m[2])
+    const note = store[m[1]].notes.find((n) => n.name === m[2] && n.owner === body.owner)
     if (body.version !== note.version) return json({ detail: 'written again after it was opened' }, 409)
     if (full && body.decision === 'keep' && note.review === 'discarded') return json({ detail: full }, 422)
+    if (body.decision === 'keep' && note.owner) {
+      if (store[m[1]].notes.some((n) => n.name === m[2] && !n.owner)) return json({ detail: HELD }, 422)
+      Object.assign(note, { owner: '', owner_label: 'Project' })
+    }
     note.review = body.decision === 'keep' ? 'kept' : 'discarded'
     store[m[1]].reviews.push({ name: m[2], decision: body.decision, data: note.data,
       note_written_at: note.written_at, decided_at: '2026-11-27T01:00:00+00:00', decided_by: DECIDER })
@@ -179,7 +184,7 @@ for (const c of CASES) {
     try {
       await v.click(v.button(target.name, 'Discard'))
       assert.deepEqual(posts, [{ project: c.project, name: target.name,
-        body: { decision: 'discard', version: `v1-${c.project}-${target.name}` } }])
+        body: { decision: 'discard', version: `v1-${c.project}-${target.name}`, owner: '' } }])
       const el = v.note(target.name)
       assert.equal(el.getAttribute('data-review'), 'discarded')
       assert.ok(el.textContent.includes('the model no longer sees it'))
@@ -205,6 +210,54 @@ for (const c of CASES) {
       await v.click(v.button(target.name, 'Discard'))
       assert.deepEqual(posts.map((x) => x.body.decision), ['keep', 'discard'])
       assert.ok(v.container.querySelector('.memory-decisions').textContent.includes('Every decision (2)'))
+    } finally { v.unmount() }
+  })
+}
+
+// One user's own note beside the project's in the same project.
+function giveUsersNote(c, name, owner, label) {
+  store[c.project].notes.push({ name, owner, owner_label: label, data: { mine: owner }, bytes: 9,
+    written_at: '2026-12-01T10:00:00+00:00', written_by_turn: '', review: '', reviewed_at: '',
+    reviewed_by: '', version: `v1-${owner}-${name}` })
+}
+
+for (const [i, c] of CASES.entries()) {
+  const owner = `user-${i}`
+  const label = i ? `unknown user ${owner}` : 'someone@example.com'
+  const row = (v, name, who) => v.container.querySelector(`[data-note="${name}"][data-owner="${who}"]`)
+  const press = (el, words) => [...el.querySelectorAll('button')].find((b) => b.textContent === words)
+
+  test(`each note of ${c.project} says whose it is, and a user's is kept for everyone`, async () => {
+    reset()
+    giveUsersNote(c, 'own', owner, label)
+    const v = await mount(c.project)
+    try {
+      assert.ok(row(v, 'own', owner).textContent.includes(`Whose: ${label}`))
+      assert.ok(row(v, c.notes[0].name, '').textContent.includes('Whose: Project'))
+      assert.equal(press(row(v, c.notes[0].name, ''), 'Keep for everyone'), undefined)
+      await v.click(press(row(v, 'own', owner), 'Keep for everyone'))
+      assert.deepEqual(posts, [{ project: c.project, name: 'own',
+        body: { decision: 'keep', version: `v1-${owner}-own`, owner } }])
+      assert.equal(row(v, 'own', owner), null)
+      assert.equal(row(v, 'own', '').getAttribute('data-review'), 'kept')
+      assert.ok(row(v, 'own', '').textContent.includes('Whose: Project'))
+    } finally { v.unmount() }
+  })
+
+  test(`a refused keep on a user's note of ${c.project} shows the server's words`, async () => {
+    reset()
+    const name = c.notes[0].name
+    giveUsersNote(c, name, owner, label)
+    const v = await mount(c.project)
+    try {
+      await v.click(press(row(v, name, owner), 'Keep for everyone'))
+      assert.ok(v.container.querySelector('[role="alert"]').textContent.includes(HELD))
+      assert.equal(row(v, name, owner).getAttribute('data-review'), '')
+      // Discard sends the same note's owner, not the project's of that name.
+      await v.click(press(row(v, name, owner), 'Discard'))
+      assert.equal(posts.at(-1).body.owner, owner)
+      assert.equal(row(v, name, owner).getAttribute('data-review'), 'discarded')
+      assert.equal(row(v, name, '').getAttribute('data-review'), '')
     } finally { v.unmount() }
   })
 }
@@ -284,7 +337,7 @@ for (const [slow, fast] of [['proj-object', 'proj-array'], ['proj-array', 'proj-
       assert.deepEqual(JSON.parse(v.note(shown.name).querySelector('pre').textContent), shown.data)
       await v.click(v.button(shown.name, 'Discard'))
       assert.deepEqual(posts, [{ project: fast, name: shown.name,
-        body: { decision: 'discard', version: shown.version } }])
+        body: { decision: 'discard', version: shown.version, owner: '' } }])
       assert.ok(store[slow].notes.every((n) => n.review === ''))
     } finally { v.unmount() }
   })

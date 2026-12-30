@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agents.driver import llm
-from app.core import llm_memory
+from app.core import llm_memory, privileges, users
 from app.main import app
 from tests._fixture_values import PW_06
 
@@ -41,9 +41,23 @@ def _driver(monkeypatch):
     monkeypatch.setattr(llm, "stream", fake_stream)
 
 
-def _user(client, tag):
+@pytest.fixture(autouse=True)
+def _an_admins_turn():
+    """The notes in this file are the project's, which an admin's turn
+    writes; a tool called here without a route is called on such a turn.
+    Users' own notes: test_llm_memory_scope.py."""
+    before = privileges.caller_user(), privileges.caller_role()
+    privileges.set_caller_user("admin-of-the-notes")
+    privileges.set_caller_role("admin")
+    yield
+    privileges.set_caller_user(before[0])
+    privileges.set_caller_role(before[1])
+
+
+def _user(client, tag, role="admin"):
     email = f"mem-{tag}-{_RUN}-{uuid.uuid4().hex[:6]}@x.com"
     client.post("/v1/users/register", json={"email": email, "password": PW_06})
+    users.set_role(users.get_user_by_email(email)["id"], role)
     token = client.post("/v1/users/login", json={"email": email, "password": PW_06}).json()["token"]
     return {"Authorization": f"Bearer {token}"}
 
@@ -146,7 +160,7 @@ def test_the_project_comes_from_the_turn_never_from_the_arguments(client, monkey
 
 @pytest.mark.parametrize("name,data", NOTES)
 def test_another_users_project_cannot_be_read_through_the_route(client, monkeypatch, name, data):
-    owner, stranger = _user(client, "own"), _user(client, "str")
+    owner, stranger = _user(client, "own"), _user(client, "str", role="user")
     pid = _project(client, owner, "Memory owner")
     _run_one(client, monkeypatch, owner, pid, "write_memory", {"name": name, "data": json.dumps(data)})
     seen = []
@@ -326,7 +340,7 @@ def test_a_call_whose_tool_states_no_trace_keeps_the_records_shape(monkeypatch, 
 
 @pytest.mark.parametrize("name,data", NOTES)
 def test_the_admin_endpoint_lists_a_projects_notes(client, monkeypatch, name, data):
-    h = _user(client, "adm")
+    h = _user(client, "adm", role="user")
     pid = _project(client, h, "Memory admin")
     _run_one(client, monkeypatch, h, pid, "write_memory", {"name": name, "data": json.dumps(data)})
     # The project's own (non-admin) owner is refused.
@@ -608,13 +622,13 @@ def test_a_write_that_loses_the_insert_race_replaces_the_winners_note(monkeypatc
     real = llm_memory.write
     calls = []
 
-    def racing(project_id, name, data, turn="", told_from=(), asked=False):
+    def racing(project_id, name, data, turn="", told_from=(), asked=False, owner=llm_memory.PROJECT):
         calls.append(turn)
         if len(calls) == 1:
             # Another writer stores the same new note first; this insert collides.
             real(project_id, name, json.dumps(first), "other#1")
             raise IntegrityError("INSERT", {}, Exception("duplicate key"))
-        return real(project_id, name, data, turn, told_from, asked)
+        return real(project_id, name, data, turn, told_from, asked, owner)
 
     monkeypatch.setattr(llm_memory, "write", racing)
     done = llm_memory.write_retrying(pid, "race", json.dumps(second), "mine#2")
@@ -1129,14 +1143,15 @@ def test_no_project_never_reads_the_store_for_an_index(monkeypatch, pid):
     from app.agents.driver import context
     calls = []
 
-    def _listing(project_id, with_review=False):
+    def _listing(project_id, owner=None):
         calls.append(project_id)
-        return [{"name": "stray", "bytes": 2, "written_at": "2026-01-01", "review": ""}]
+        return [{"name": "stray", "bytes": 2, "written_at": "2026-01-01", "review": "", "whose": "project"}]
 
     monkeypatch.setattr(llm_memory, "listing", _listing)
     assert context.notes_index(pid) == ""
     assert calls == []
-    assert context.notes_index("some-project").endswith("- stray | 2 bytes | written 2026-01-01 | not verified by the owner")
+    assert context.notes_index("some-project").endswith(
+        "- stray | 2 bytes | written 2026-01-01 | project | not verified by the owner")
     assert calls == ["some-project"]
 
 

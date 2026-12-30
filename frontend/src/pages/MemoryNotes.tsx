@@ -1,8 +1,9 @@
 /* MemoryNotes — the owner reads what the model taught itself and calibrates it.
  *
  * One admin section: pick a project, see each of the model's own notes
- * (name, date written, turn, whole content, the owner's mark) with Keep and
- * Discard. A discarded note stays in the table, marked, and the model's
+ * (name, whose it is, date written, turn, whole content, the owner's mark)
+ * with Keep and Discard. A note is the project's, read on every user's turn,
+ * or one user's own; keeping a user's note makes it the project's. A discarded note stays in the table, marked, and the model's
  * read_memory / list_memory no longer return it. Below, every decision ever
  * made, with the content it was made on. The screen never edits a note.
  *
@@ -22,6 +23,8 @@ import { turnWords, type TurnLabel } from './memoryTurn'
 
 export interface MemoryNote {
   name: string
+  owner: string
+  owner_label: string
   data: unknown
   bytes: number
   written_at: string
@@ -102,12 +105,12 @@ export default function MemoryNotes({ initialProjectId = '' }: { initialProjectI
 
   const decide = async (note: MemoryNote, decision: 'keep' | 'discard') => {
     const pid = shown.projectId
-    setBusy(note.name)
+    setBusy(`${note.name}/${note.owner}`)
     setMessage(null)
     try {
       await apiPost(
         `/v1/admin/projects/${encodeURIComponent(pid)}/memory/${encodeURIComponent(note.name)}/review`,
-        { decision, version: note.version },
+        { decision, version: note.version, owner: note.owner },
       )
       await load(pid)
     } catch (err) {
@@ -149,9 +152,11 @@ export default function MemoryNotes({ initialProjectId = '' }: { initialProjectI
       {notes && notes.length > 0 && (
         <ul className="admin-list memory-notes">
           {notes.map((n) => (
-            <li key={n.name} className="memory-note" data-note={n.name} data-review={n.review}>
+            <li key={`${n.name}/${n.owner}`} className="memory-note" data-note={n.name}
+                data-owner={n.owner} data-review={n.review}>
               <div className="memory-note__head">
                 <strong>{n.name}</strong>
+                <span className="memory-note__whose"> · Whose: {n.owner_label}</span>
                 <span> · written {day(n.written_at)}</span>
                 {turnWords(n.turn) && <span> · {turnWords(n.turn)}</span>}
                 <span className="memory-note__mark"> · {MARK_WORDS[n.review] ?? n.review}</span>
@@ -159,7 +164,7 @@ export default function MemoryNotes({ initialProjectId = '' }: { initialProjectI
               <pre className="memory-note__data">{JSON.stringify(n.data, null, 2)}</pre>
               <div className="memory-note__actions">
                 <button type="button" className="admin-btn" disabled={busy !== null || n.review === 'kept'}
-                        onClick={() => void decide(n, 'keep')}>Keep</button>
+                        onClick={() => void decide(n, 'keep')}>{n.owner ? 'Keep for everyone' : 'Keep'}</button>
                 <button type="button" className="admin-btn" disabled={busy !== null || n.review === 'discarded'}
                         onClick={() => void decide(n, 'discard')}>Discard</button>
               </div>
