@@ -404,7 +404,7 @@ def forget_chat(conversation_id: str) -> None:
     """The chat was cleared or deleted: no word of it stays here. The rows do,
     because they stop a message that comes twice. What was still to be asked
     there, now or later, goes in a new chat. A question that runs there ends:
-    its process finds its row done."""
+    its process finds its row done and without a chat."""
     init_db()
     with SessionLocal() as session:
         links = Link.conversation_id == conversation_id
@@ -417,7 +417,7 @@ def forget_chat(conversation_id: str) -> None:
             session.execute(update(Inbound).where(waiting).values(conversation_id=fresh))
         session.execute(update(Inbound).where(
             Inbound.conversation_id == conversation_id, Inbound.state.in_((INTERRUPTED, RUNNING))).values(
-                state=DONE, body_enc=None))
+                state=DONE, body_enc=None, conversation_id=None))
         session.commit()
 
 
