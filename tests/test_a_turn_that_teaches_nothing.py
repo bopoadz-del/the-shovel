@@ -60,6 +60,17 @@ def test_the_learning_engine_keeps_and_passes_on_nothing_of_a_phone(monkeypatch,
 
 
 @pytest.mark.parametrize("channel,teaches", TEACHES)
+def test_nothing_of_a_phone_is_passed_on_whoever_asks_for_it(monkeypatch, channel, teaches):
+    """learning_engine._forward_correction, learning_engine._forward_route_correction: not only through the block"""
+    passed_on = []
+    monkeypatch.setattr(ml_loop, "record", lambda *a, **_k: passed_on.append(a[0]))
+    _over(channel, learning_engine._forward_correction, {"project_id": "p1"}, {}, "steel", 1.0, 2.0)
+    _over(channel, learning_engine._forward_route_correction, "p1", "routing_decisions",
+          {"corrected": True, "text": "What is late?", "action": "b"}, "page")
+    assert passed_on == (["record_correction", "record_route_correction"] if teaches else [])
+
+
+@pytest.mark.parametrize("channel,teaches", TEACHES)
 def test_no_dataset_line_is_written_from_a_phone(tmp_path, channel, teaches):
     record = dataset_log.DatasetRecord(question="What is the retention?", answer="Ten percent.", verdict="project_document")
     path = _over(channel, dataset_log.append_dataset_record, "p1", record, base=tmp_path)
