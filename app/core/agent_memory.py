@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import delete, or_, select, update
 
+from app.core import turn_facts
 from app.core.db import SessionLocal, engine, get_database_url
 from app.core.models import AgentFact, Conversation, Message
 
@@ -676,6 +677,8 @@ def append_message(
 
         content = answer_exit.check_text_or_fallback(content)
     asked = _QUESTION.get() if role == "user" else None
+    if role == "user" and not turn_facts.may_teach():
+        turn_end = {"channel": turn_facts.current().channel}  # ``taught_nothing``
     with _lock:
         with SessionLocal() as session:
             if asked and (conversation_id, content) in asked:
@@ -775,6 +778,18 @@ def get_messages(conversation_id: str, limit: Optional[int] = 40) -> List[Dict[s
             .limit(limit)
         ).all()
     return [_message_as_dict(m) for m in reversed(rows)]
+
+
+def taught_nothing(conversation_id: Optional[str]) -> str:
+    """The channel of a question in this chat that nothing may be learned from,
+    else "". What the chat holds is given to the model with every later turn,
+    so it counts for those too, wherever they were asked."""
+    _ensure_db()
+    with SessionLocal() as session:
+        marks = session.execute(select(Message.turn_end).where(
+            Message.conversation_id == conversation_id, Message.role == "user",
+            Message.turn_end.is_not(None))).scalars().all()
+    return next((c for m in marks if (c := json.loads(m).get("channel"))), "")
 
 
 def last_answer(conversation_id: str) -> Optional[Dict[str, Any]]:
