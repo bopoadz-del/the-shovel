@@ -890,7 +890,7 @@ def test_one_turn_is_stopped_and_not_the_other_of_its_chat(when):
 
     async def frames(name):
         ran.append(name)
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(60 if name == "phone" else 0)  # the phone's ends by Stop alone, however slow the machine
         yield name
 
     async def page():
