@@ -367,7 +367,6 @@ CREATE TABLE whatsapp_links (
     time_zone            TEXT NOT NULL DEFAULT '',
     project_id           TEXT,
     conversation_id      TEXT,
-    colleagues_may_write BOOLEAN NOT NULL DEFAULT false,
     last_inbound_at      TEXT,
     turn_owner           TEXT,
     turn_lease_until     TEXT,
