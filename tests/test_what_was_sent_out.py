@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -314,23 +315,64 @@ def test_only_who_holds_a_delivery_writes_its_parts(out, names):
     assert [p["part"] for p in deliveries.split(row, names)] == list(names)
 
 
-@pytest.mark.parametrize("step", ["taken", "taken and split"])
-def test_an_answer_taken_while_its_chat_is_deleted_does_not_leave(out, monkeypatch, step):
-    row, close, calls = out.row(chat="gone"), deliveries._close, []
+def _race(*steps):
+    """Each step in a thread of its own, all let go at the same moment."""
+    with ThreadPoolExecutor(len(steps)) as pool:
+        gate = threading.Barrier(len(steps))
+        for done in [pool.submit(lambda step=step: (gate.wait(), step())) for step in steps]:
+            done.result()
 
-    def meanwhile(found, state, code):
-        calls.append(len(found))
-        if len(calls) == 1:  # another process takes it after it was read as one that waits
-            assert deliveries.take(row)
-        if len(calls) == 2 and step == "taken and split":
-            deliveries.split(row, ("1", "2"))
-        return close(found, state, code)
-    monkeypatch.setattr(deliveries, "_close", meanwhile)
-    deliveries.forget_chat("gone")
-    monkeypatch.setattr(deliveries, "_close", close)
-    assert _now(row)["error_code"] == "chat_deleted"
-    assert {p["error_code"] for p in deliveries.parts(row)} == ({"chat_deleted"} if "split" in step else set())
-    assert deliveries.split(row, ("1", "2")) == deliveries.parts(row)
+
+@pytest.mark.parametrize("first", ["waits", "held by a process that went silent"])
+@pytest.mark.parametrize("step", ["taken", "taken and split"])
+def test_an_answer_taken_while_its_chat_is_deleted_does_not_leave(out, step, first):
+    """Another process takes it, or takes it over, at the moment its chat goes:
+    whichever of the two is first, nothing of it waits afterwards and no part
+    is written later."""
+    for round_ in range(25):
+        chat = f"gone{round_}"
+        row = out.row(chat=chat)
+        if "held" in first:
+            assert deliveries.take(row, NOW - timedelta(minutes=5))
+        other = dict(row)
+
+        def taken():
+            if deliveries.take(other) and "split" in step:
+                deliveries.split(other, ("1", "2"))
+        _race(taken, lambda: deliveries.forget_chat(chat))
+        assert _now(row)["state"] == FAILED and _now(row)["error_code"] == "chat_deleted"
+        assert {p["error_code"] for p in deliveries.parts(row)} <= {"chat_deleted"}
+        before = deliveries.parts(row)
+        assert deliveries.split(other, ("1", "2")) == before  # whoever has it writes nothing now
+        assert deliveries.rows(Delivery.conversation_id == chat, Delivery.state == WAITING) == []
+        assert not [r for r in deliveries.to_send("test", datetime.now(timezone.utc)) if r["conversation_id"] == chat]
+
+
+@pytest.mark.parametrize("holder", ["the first process", "one that took it over"])
+@pytest.mark.parametrize("call", ["clear", "delete"])
+def test_a_cleared_or_deleted_chat_takes_back_an_answer_whoever_holds_it(out, holder, call):
+    chat = agent_memory.new_workspace_chat_id("p")
+    agent_memory.get_or_create_conversation(chat, "a", owner_id=out.user)
+    row = out.row(chat=chat)
+    assert deliveries.take(row, NOW - timedelta(minutes=5))
+    if "over" in holder:
+        assert deliveries.take(row)  # the first went silent
+    getattr(agent_memory, f"{call}_conversation")(chat)
+    assert (_now(row)["state"], _now(row)["error_code"]) == (FAILED, "chat_deleted")
+    assert deliveries.split(row, ("1",)) == [] and deliveries.to_send("test", datetime.now(timezone.utc)) == []
+
+
+@pytest.mark.parametrize("last", [SENT, DELIVERED])
+def test_reports_that_come_at_the_same_moment_never_take_the_whole_back(out, last):
+    """The whole is what the user is shown: it ends where its part does, also
+    where the database holds nothing for a read."""
+    for _ in range(25):
+        whole = out.row()
+        assert deliveries.take(whole)
+        (part,) = deliveries.split(whole, ("1",))
+        assert deliveries.take(part)
+        _race(lambda: deliveries.report(part["id"], 1, last), lambda: deliveries.report(part["id"], 1, READ))
+        assert _now(part)["state"] == READ and _now(whole)["state"] == READ
 
 
 @pytest.mark.parametrize("fails", ["confirm", "deliveries"])

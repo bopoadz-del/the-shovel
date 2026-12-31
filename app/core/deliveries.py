@@ -324,11 +324,14 @@ def settle(key: str) -> None:
     """The whole shows the weakest of its parts once each of them is settled,
     and follows them when a later report says more."""
     with SessionLocal() as session:
-        # Held while its parts are read, so the last report is the one shown.
-        whole = session.execute(select(Delivery).where(Delivery.key == key).with_for_update()).scalar_one_or_none()
+        # Written first, so it is held while its parts are read and the last report is the one shown: a
+        # database with one writer at a time holds nothing for a read.
+        held = session.execute(update(Delivery).where(Delivery.key == key).values(
+            updated_at=Delivery.updated_at)).rowcount
+        whole = session.execute(select(Delivery).where(Delivery.key == key)).scalar_one_or_none()
         of = session.execute(select(Delivery).where(
             Delivery.part != "", Delivery.key.startswith(f"{key}:", autoescape=True))).scalars().all()
-        if whole is None or not of or whole.state == WAITING or any(p.state in OPEN for p in of):
+        if not held or not of or whole.state == WAITING or any(p.state in OPEN for p in of):
             return
         weakest = min(of, key=lambda p: _WEAKEST.index(p.state))
         whole.state, whole.error_code, whole.updated_at = weakest.state, weakest.error_code, utc()
@@ -395,17 +398,34 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 
 def forget_chat(conversation_id: str) -> int:
-    """The chat was cleared or deleted: what has not left yet does not leave.
-    A process may take one, and write its parts, while this runs: so first
-    what waits, then what is held with no part written, then what waits now."""
-    def waiting() -> int:
-        return _close(rows(Delivery.conversation_id == conversation_id, Delivery.state == WAITING),
-                      FAILED, CHAT_DELETED)
-
-    closed = waiting()
-    held = [r for r in rows(Delivery.conversation_id == conversation_id, Delivery.state == WRITING,
-                            Delivery.part == "", Delivery.message_id.is_not(None)) if not parts(r)]
-    return closed + _close(held, FAILED, CHAT_DELETED) + waiting()
+    """The chat was cleared or deleted: what has not left yet does not leave,
+    whoever holds it at that moment. One transaction, and nothing in it asks
+    who holds a row. An answer that is held with no part written is closed
+    while its row is held here, so the process that has it, or one that takes
+    it over, writes no part afterwards (``split``); one that is writing its
+    parts right now is waited for. The parts that wait are closed last, so
+    those are closed with the rest."""
+    init_db()
+    of_chat, gone = Delivery.conversation_id == conversation_id, {
+        "state": FAILED, "error_code": CHAT_DELETED, "updated_at": utc()}
+    with SessionLocal() as session:
+        # The first write: from here no other process writes where the database has one writer at a time.
+        closed = session.execute(update(Delivery).where(
+            of_chat, Delivery.part == "", Delivery.state == WAITING).values(**gone)).rowcount
+        for whole in session.execute(select(Delivery).where(
+                of_chat, Delivery.part == "", Delivery.message_id.is_not(None),
+                Delivery.state == WRITING).with_for_update()).scalars().all():
+            if session.execute(select(Delivery.id).where(Delivery.part != "", Delivery.key.startswith(
+                    f"{whole.key}:", autoescape=True)).limit(1)).first() is None:
+                whole.state, whole.error_code, whole.updated_at = gone["state"], gone["error_code"], gone["updated_at"]
+                closed += 1
+        session.flush()
+        keys = session.execute(update(Delivery).where(
+            of_chat, Delivery.part != "", Delivery.state == WAITING).values(**gone).returning(Delivery.key)).scalars().all()
+        session.commit()
+    for key in {k.rpartition(":")[0] for k in keys}:
+        settle(key)
+    return closed + len(keys)
 
 
 def give_up_waiting(now: Optional[datetime] = None) -> int:
