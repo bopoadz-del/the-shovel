@@ -228,6 +228,31 @@ def test_what_the_phone_says_before_it_is_connected(meta, pressed, late, ends):
         store.CLAIMED: ["Now press Yes on the page to finish."], store.PENDING: [], None: [service._fixed_reply()]}[ends]
 
 
+@pytest.mark.parametrize("keys,ran", [(("a", "a"), ["a"]), (("a", "b"), ["a", "b"])])
+def test_what_is_still_at_work_is_not_started_a_second_time(keys, ran):
+    """service._start"""
+    began, held = [], {}
+
+    async def work(key):
+        began.append(key)
+        await asyncio.sleep(0)
+
+    async def go():
+        for key in keys:
+            service._start(held, key, work(key))
+        await asyncio.gather(*held.values())
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    assert began == ran and held == {}
+
+
+@pytest.mark.parametrize("host", ["https://shovel.example", "https://other.example"])
+def test_the_fixed_reply_names_the_page_to_connect_on(monkeypatch, host):
+    """service.site, service._fixed_reply"""
+    monkeypatch.setenv("PUBLIC_BASE_URL", host)
+    assert service.site() == host and f" at {host}, open WhatsApp there" in service._fixed_reply()
+
+
 @pytest.mark.parametrize("where", ["_serving", "_replying"])
 def test_stopping_waits_for_what_runs_to_end(monkeypatch, where):
     ended = []
@@ -284,7 +309,7 @@ def test_the_loop_runs_while_the_block_is_on_and_outlives_a_bad_look(monkeypatch
 
 
 @pytest.mark.parametrize("what,words_back", [("code", "already connected to an account"), ("text", "Questions are answered on the page")])
-def test_a_connected_phone_is_answered_once_in_words(web, meta, what, words_back):
+def test_a_connected_phone_is_answered_once_in_words(web, meta, caplog, what, words_back):
     """service._serve, service._quick, service._tell"""
     user, _project, held = phone()
     text = f"Connect {store.new_code(person()['id'], 'mark', '')}" if what == "code" else QUESTIONS[0]
@@ -293,7 +318,7 @@ def test_a_connected_phone_is_answered_once_in_words(web, meta, what, words_back
         wa.post(web, came)
         work(looks=2)
     (said,) = meta.to(held["wa_user_id"])
-    assert words_back in wa.words(said) and store.link(held["id"])["turn_owner"] is None
+    assert words_back in wa.words(said) and store.link(held["id"])["turn_owner"] is None and "broke off" not in caplog.text
     assert [(r["state"], r["body_enc"]) for r in store.inbound(WhatsAppInbound.message_id == store.about(came["id"]))] == [(store.DONE, None)]
     (row,) = deliveries.rows(Delivery.user_id == user["id"])
     assert (row["state"], row["outside_id"]) == (deliveries.WRITING, "wamid.out1") and said["biz_opaque_callback_data"] == f"{row['id']}:1"
@@ -331,6 +356,7 @@ def test_a_message_that_broke_off_holds_up_nothing(monkeypatch, meta, caplog, fa
     monkeypatch.setattr(service, "_text", text)
     work()
     assert len(meta.to(held["wa_user_id"])) == 1 and "broke off" in caplog.text and "wamid." not in caplog.text
+    assert f"{type(fault).__name__}: {fault}" in caplog.text
     assert sorted(r["state"] for r in deliveries.rows(Delivery.user_id == user["id"])) == [deliveries.WAITING, deliveries.WRITING]
 
 
