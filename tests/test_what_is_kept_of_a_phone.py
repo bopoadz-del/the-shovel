@@ -220,6 +220,30 @@ def test_every_connection_of_a_number_that_changed_hands_is_suspended(before, wh
     assert not any(store.may_use(one["id"]) for one in held) and store.may_use(other["id"])
 
 
+@pytest.mark.parametrize("number,locks", [
+    ("971500004321", ["sender:P.a", "number:971500004321"]), ("", ["sender:P.a"]),  # no number: nobody else waits for it
+])
+def test_a_message_is_taken_alone_for_its_person_and_for_its_number(monkeypatch, number, locks):
+    taken = []
+    monkeypatch.setattr(store, "_alone", lambda session, what: taken.append(what))
+    monkeypatch.setattr(store, "_changed_hands", lambda *_: taken.append("looked"))
+    _send("P.a", "Hello", phone=number, kind=store.OTHER, sent=NOW - timedelta(days=9))
+    assert taken == [*locks, "looked"]
+
+
+@pytest.mark.parametrize("state", [store.PENDING, store.CLAIMED, store.SUSPENDED])
+def test_a_code_sent_from_a_phone_removes_what_was_not_connected_of_it(state):
+    first, second = person(), person()
+    sender = connected(first)
+    old, others = store.link_of(first["id"]), phone()[2]
+    store.move_link(old["id"], store.ACTIVE, state=state)
+    code = store.new_code(second["id"], users.password_fingerprint(second), "Asia/Dubai", NOW)
+    row = _send(sender, f"Connect {code}")
+    new = store.link_of(second["id"])
+    assert (row["link_id"], row["kind"], new["wa_user_id"]) == (new["id"], store.CONNECT, sender)
+    assert store.link_of(first["id"]) is None and store.may_use(others["id"])
+
+
 @pytest.mark.parametrize("phone_number", ["971500005678", "971500008765"])
 def test_a_number_first_seen_after_the_phone_was_connected_counts_from_then_on(phone_number):
     user = person()
