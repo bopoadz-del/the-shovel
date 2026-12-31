@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { apiPost } from '../lib/api'
 import { getRememberedEmail } from '../lib/token'
 import { passwordAutoComplete } from '../lib/passwordField'
 import { useRegistrationOpen } from '../lib/registration'
+import { afterSignIn } from '../lib/returnPath.js'
 import BrandMark from '../components/BrandMark'
 import './pages.css'
 import './auth.css'
@@ -14,6 +15,7 @@ type Mode = 'signin' | 'register' | 'reset'
 export default function Login() {
   const { user, loading, login, register } = useAuth()
   const navigate = useNavigate()
+  const { search } = useLocation()
 
   // A password-reset link lands here as /?reset=<token>: the page opens on
   // the new-password form, with the token held only in memory.
@@ -85,12 +87,14 @@ export default function Login() {
     return () => { clearTimeout(t1); clearTimeout(t2) }
   }, [])
 
-  // Redirect already-authenticated users away from /login
+  // Whoever is signed in leaves /login for the page they asked for: a visitor
+  // who already was, and one who signs in or registers here. This is the only
+  // place that does it, so the page asked for is opened once.
   useEffect(() => {
     if (!loading && user) {
-      navigate('/', { replace: true })
+      navigate(afterSignIn(search), { replace: true })
     }
-  }, [loading, user, navigate])
+  }, [loading, user, navigate, search])
 
   // Once a password has been sent it is not kept: not in state, not in the
   // field. On a refused sign-in the user types it again (or the browser's
@@ -203,7 +207,6 @@ export default function Login() {
           return
         }
       }
-      navigate('/', { replace: true })
     } catch (err) {
       forgetPassword()
       setError(err instanceof Error ? err.message : 'An unexpected error occurred.')
