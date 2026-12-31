@@ -1229,8 +1229,7 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             private_tools=[c["tool"] for c in turn_calls if tool_registry.is_private(c["tool"])],
             private_messages=[m["content"] for m in msgs[1:] if m.get("role") == "system"
                               and earlier_chats.is_recent_block(m.get("content"))],
-            channel=turn_facts.current().channel if not turn_facts.may_teach()
-            else await off_loop(agent_memory.taught_nothing, conversation_id))
+            channel=turn_facts.unteachable() or await off_loop(agent_memory.taught_nothing, conversation_id))
         # The system message is kept once, under its hash; the record carries
         # only the reference (record["full"]["system"]).
         await off_loop(trace_store.put_system, record["full"]["system"],
