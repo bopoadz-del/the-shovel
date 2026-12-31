@@ -27,6 +27,8 @@ interface Props {
   /** What waits for the user's press, under the answer it belongs to; what
    *  belongs to no answer on the page is asked for last (null). */
   cardsOf?: (storedId: string | null, shown: readonly string[]) => ReactNode
+  /** Where the answer stored under this id went, when it went anywhere. */
+  deliveriesOf?: (storedId: string) => ReactNode
   /** Open a marker's entry in the Sources panel. */
   onCitation?: (marker: number) => void
   /** When set with both ids, each settled answer gets a feedback control. */
@@ -65,6 +67,7 @@ export default function ChatList({
   onDownloadMessage,
   onExport,
   cardsOf,
+  deliveriesOf,
   onCitation,
   feedback,
 }: Props) {
@@ -132,12 +135,14 @@ export default function ChatList({
         }
         const bubble = <ChatBubble key={msg.id} message={msg} onDownload={downloadHandler} onExport={onExport} onCitation={onCitation} />
         const cards = msg.storedId ? cardsOf?.(msg.storedId, storedIds) : null
+        const sent = msg.storedId ? deliveriesOf?.(msg.storedId) : null
         if (!isDownloadable || !feedback?.projectId || !feedback.conversationId) {
-          return cards ? <Fragment key={msg.id}>{bubble}{cards}</Fragment> : bubble
+          return cards || sent ? <Fragment key={msg.id}>{bubble}{sent}{cards}</Fragment> : bubble
         }
         return (
           <Fragment key={msg.id}>
             {bubble}
+            {sent}
             {cards}
             <AnswerFeedback
               key={`${feedback.conversationId}:${msg.id}`}

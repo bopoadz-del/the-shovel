@@ -8,16 +8,16 @@ import os
 import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.core import features, users
+from app.core import deliveries, features, users
 from app.core.db import SessionLocal
 from app.core.models import WhatsAppInbound, WhatsAppLink, WhatsAppStranger
-from app.core.whatsapp import service
+from app.core.whatsapp import client, service
 from app.routers import whatsapp as door
 from tests import meta_on_this_machine as wa
 from tests._fixture_values import PASSWORD
 from tests._routes import served
 from tests.whatsapp_people import QUESTIONS, connected, kept, person, phone, rows_of  # noqa: F401 -- kept is a fixture
-from tests.whatsapp_steps import meta, on, signed_in, web, work  # noqa: F401 -- fixtures
+from tests.whatsapp_steps import delivery, meta, on, signed_in, web, work  # noqa: F401 -- fixtures
 
 pytestmark = pytest.mark.usefixtures("on")
 
@@ -31,7 +31,10 @@ pytestmark = pytest.mark.usefixtures("on")
     (door.allow_project, "PUT", "/v1/projects/{project_id}/whatsapp", door._connected),
     (door.begin, "POST", "/v1/whatsapp/link", door._connected),
     (door.finish, "POST", "/v1/whatsapp/link/confirm", door._connected),
-    (door.disconnect, "DELETE", "/v1/whatsapp/link", door._connected)])
+    (door.disconnect, "DELETE", "/v1/whatsapp/link", door._connected),
+    (door.list_deliveries, "GET", "/v1/deliveries", door._person),
+    (door.read_delivery, "GET", "/v1/deliveries/{delivery_id}", door._person),
+    (door.send_again, "POST", "/v1/deliveries/{delivery_id}/again", door._person)])
 def test_each_route_is_where_it_is_asked_for_and_asks_who_is_there(function, method, path, asks):
     from app.main import app
 
@@ -158,3 +161,17 @@ def test_a_failed_statement_prints_its_values_only_while_whatsapp_is_off(monkeyp
     with pytest.raises(SQLAlchemyError) as failed, SessionLocal() as s:
         s.execute(text("INSERT INTO no_such_table (words) VALUES (:words)"), {"words": words})
     assert (words in str(failed.value)) is not is_on and "no_such_table" in str(failed.value)
+
+
+@pytest.mark.parametrize("state,again", [(deliveries.SENT, 409), (deliveries.FAILED, 409)])
+def test_a_user_reads_their_own_deliveries_and_no_others(web, state, again):
+    user, chat = person(), f"c{os.urandom(4).hex()}"
+    row = delivery(state, user=user["id"], chat=chat, error_code=client.NO_PAYMENT if state == deliveries.FAILED else None)
+    at, theirs = f"/v1/deliveries/{row['id']}", signed_in(person())
+    shown = web.get(at, headers=signed_in(user)).json()
+    assert shown == deliveries.shown(deliveries.get(row["id"], user["id"])) and shown["state"] == state
+    listed = f"/v1/deliveries?conversation_id={chat}"
+    assert web.get(listed, headers=signed_in(user)).json() == {"deliveries": [shown]}
+    assert web.get(listed, headers=theirs).json() == {"deliveries": []}
+    assert web.get(at, headers=theirs).status_code == web.post(f"{at}/again", headers=theirs).status_code == 404
+    assert web.post(f"{at}/again", headers=signed_in(user)).status_code == again  # sent, or with no phone to go to

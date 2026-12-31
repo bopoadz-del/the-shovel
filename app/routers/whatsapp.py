@@ -3,10 +3,12 @@ which projects may go there. Every route answers 404 while the block is off.
 
 - ``GET``, ``POST /v1/whatsapp/webhook``: Meta's, with no sign-in; the
   signature over the raw bytes guards it. It stores and answers, and nothing
-  is asked of Meta inside the request.
+  is asked of the model or of Meta inside the request.
 - ``GET``, ``PATCH /v1/whatsapp``: the phone, and the project it asks in.
 - ``POST``, ``DELETE /v1/whatsapp/link`` and ``POST /v1/whatsapp/link/confirm``.
 - ``GET``, ``PUT /v1/projects/{id}/whatsapp``: its owner or an admin allows it.
+- ``GET /v1/deliveries``, ``GET /v1/deliveries/{id}``, ``POST .../again``: what
+  went out for the user (app/core/deliveries.py).
 """
 from __future__ import annotations
 
@@ -17,7 +19,7 @@ import logging
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
@@ -181,3 +183,22 @@ async def allow_project(project_id: str, allow: Allow, auth: dict = Depends(_con
         raise HTTPException(403, "Only the project's owner or an admin can change this.")
     await off_loop(store.allow_project, projects.storage_project_id(project_id), auth["user_id"], allow.allowed)
     return {"allowed": allow.allowed, "may_change": True}
+
+
+@router.get("/v1/deliveries")
+async def list_deliveries(conversation_id: str = Query(..., min_length=1), auth: dict = Depends(_person)):
+    found = await off_loop(deliveries.listing, auth["user_id"], conversation_id)
+    return {"deliveries": [deliveries.shown(r) for r in found]}
+
+
+@router.get("/v1/deliveries/{delivery_id}")
+async def read_delivery(delivery_id: str, auth: dict = Depends(_person)):
+    row = await off_loop(deliveries.get, delivery_id, auth["user_id"])
+    if row is None or not deliveries.on(row["kind"]):
+        raise HTTPException(404, "Not found")
+    return deliveries.shown(row)
+
+
+@router.post("/v1/deliveries/{delivery_id}/again")
+async def send_again(delivery_id: str, auth: dict = Depends(_person)):
+    return deliveries.shown(await deliveries.again(delivery_id, auth))

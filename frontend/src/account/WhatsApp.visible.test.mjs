@@ -42,7 +42,7 @@ const link = (more = {}) => ({ state: null, phone_ending: null, code_expires_at:
 
 let api
 beforeEach(() => {
-  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [], wait: {}, chats: {}, asked: [], refuse: null }
+  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [], wait: {}, sent: {}, chats: {}, asked: [], refuse: null }
   dom.window.localStorage.clear()
   dom.window.sessionStorage.clear()
   dom.window.localStorage.setItem('tf_token', 't')
@@ -73,6 +73,7 @@ globalThis.fetch = async (url, init = {}) => {
     case 'DELETE /v1/whatsapp/link': api.link = link(); return json({ status: 'ok' })
     case 'GET /v1/timed-actions': return json({ items: api.items })
     case 'POST /v1/timed-actions/preview': return json({ next: [], shown: [] })
+    case 'GET /v1/deliveries': return json({ deliveries: api.sent[u.searchParams.get('conversation_id')] ?? [] })
     case 'GET /v1/confirmations': return json({ confirmations: [] })
     case 'GET /v1/projects/p7/conversations': return json({ conversations: [] })
     case 'GET /v1/projects/p7':
@@ -87,6 +88,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (/\/runs$/.test(p)) return json({ runs: [] })
   if (p.startsWith('/v1/timed-actions')) return json({})
   if (/\/conversations\/[^/]+\/documents$/.test(p)) return json({ documents: [] })
+  const again = /^\/v1\/deliveries\/([^/]+)\/again$/.exec(p)
+  if (again) return json(sent(again[1], { state: 'writing', message_id: { d2: 'm2' }[again[1]] }))
   const chat = /^\/v1\/agents\/conversations\/([^/]+)\/messages$/.exec(p)
   if (chat) return api.chats[chat[1]] ? json({ messages: api.chats[chat[1]] }) : json({ detail: 'Not found' }, 404)
   return json({}, 404)
@@ -124,17 +127,20 @@ const fill = async (el, value) => {
 const newChat = (host) => [...host.querySelectorAll('button')].find((b) => /new chat/i.test(b.textContent + (b.getAttribute('aria-label') ?? '')))
 const asked = (what) => api.asked.filter((a) => a.what === what)
 const panel = (host) => host.querySelector('[role=dialog] .whatsapp')
+const sent = (id, more = {}) => ({ id, kind: 'whatsapp', state: 'delivered', reason: null, again: false, message_id: 'm1', ...more })
 const talk = (id, words) => [{ id: `${id}q`, role: 'user', content: 'Asked.' }, { id, role: 'assistant', content: words }]
 
 for (const on of [[], ['scheduler']]) {
-  test(`off (${JSON.stringify(on)}): no button, and nothing of it asked for`, async () => {
+  test(`off (${JSON.stringify(on)}): no button, nothing under an answer, and nothing of it asked for`, async () => {
     api.on = on
     api.chats = { [CHAT]: talk('m1', 'An answer.') }
+    api.sent = { [CHAT]: [sent('d1')] }
     const host = await open(`/projects/p7?chat=${CHAT}`)
     assert.ok(!button(host, 'WhatsApp'))
     await press(button(host, 'Calendar'))
     assert.ok(!host.querySelector('.whatsapp'))
-    assert.ok(!api.asked.some((a) => /whatsapp/.test(a.what)))
+    assert.ok(!host.querySelector('.deliveries'))
+    assert.ok(!api.asked.some((a) => /whatsapp|deliveries/.test(a.what)))
   })
 }
 
@@ -350,4 +356,78 @@ test('the calendar has nothing of WhatsApp when the server does not know it', as
   const host = await open()
   await press(button(host, 'Calendar'))
   assert.ok(!host.querySelector('.whatsapp'))
+})
+
+test('in the chat, each answer says where it went; it is read once on opening and once after a turn', async () => {
+  api.chats = { [CHAT]: [...talk('m0', 'The first.'), ...talk('m2', 'The second.')] }
+  api.sent = { [CHAT]: [sent('d0', { message_id: 'm0', state: 'read' }), sent('d2', { message_id: 'm2', state: 'unknown', again: true })] }
+  dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+  const host = await open()
+  const lines = () => [...host.querySelectorAll('.chat-list .deliveries')].map((l) => l.textContent)
+  assert.deepEqual(lines(), ['WhatsApp: read', 'WhatsApp: not known whether it arrivedSend again'])
+  assert.deepEqual(asked('GET /v1/deliveries').map((a) => a.query), [`?conversation_id=${CHAT}`])
+  api.refuse = { what: 'POST /v1/deliveries/d2/again', status: 409, words: 'This was already pressed.' }
+  await press(button(host, 'Send again'))
+  assert.match(lines()[1], /This was already pressed\./)
+  api.refuse = null
+  await press(button(host, 'Send again'))
+  assert.deepEqual(lines(), ['WhatsApp: read', 'WhatsApp: being sent'])
+  api.sent[CHAT].push(sent('d1', { message_id: 'm1' }))
+  await fill(host.querySelector('textarea[aria-label="Chat message"]'), 'And now?')
+  await press(host.querySelector('button[aria-label="Send message"]'))
+  assert.equal(asked('GET /v1/deliveries').length, 2)
+  assert.equal(lines().at(-1), 'WhatsApp: delivered')
+})
+
+for (const [first, last, words] of [['waiting', 'delivered', 'delivered'], ['writing', 'unknown', 'not known whether it arrived']]) {
+  test(`what is still going out (${first}) is read again until it settles, and then no more`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const beat = async () => { await act(async () => t.mock.timers.tick(10_000)); await settle() }
+    const reads = () => asked('GET /v1/deliveries').length
+    api.chats = { [CHAT]: talk('m1', 'An answer.') }
+    api.sent = { [CHAT]: [sent('d1', { state: first })] }
+    dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+    const host = await open()
+    assert.equal(reads(), 1)
+    await beat()
+    assert.equal(reads(), 2)
+    // A read that fails is not the end of it.
+    api.refuse = { what: 'GET /v1/deliveries', status: 502, words: 'broken' }
+    await beat()
+    api.refuse = null
+    api.sent = { [CHAT]: [sent('d1', { state: last })] }
+    await beat()
+    assert.equal(reads(), 4)
+    assert.equal(host.querySelector('.chat-list .deliveries').textContent, `WhatsApp: ${words}`)
+    await beat()
+    await beat()
+    assert.equal(reads(), 4)
+  })
+}
+
+for (const [end, state] of [['a 404', 'writing'], ['a 404', 'waiting'], ['another chat', 'writing'], ['leaving the page', 'waiting']]) {
+  test(`the reading again ends with ${end} (${state})`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const beat = async () => { await act(async () => t.mock.timers.tick(10_000)); await settle() }
+    api.chats = { [CHAT]: talk('m1', 'An answer.') }
+    api.sent = { [CHAT]: [sent('d1', { state })] }
+    dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+    const host = await open()
+    await beat()
+    if (end === 'a 404') { api.refuse = { what: 'GET /v1/deliveries', status: 404, words: 'Not found' }; await beat() }
+    if (end === 'another chat') await press(newChat(host))
+    if (end === 'leaving the page') { await act(async () => root.unmount()); root = { unmount() {} } }
+    const before = asked('GET /v1/deliveries').length
+    await beat()
+    await beat()
+    assert.equal(asked('GET /v1/deliveries').length, before)
+    assert.equal(asked('GET /v1/deliveries').filter((a) => a.query.includes(CHAT)).length, end === 'a 404' ? 3 : 2)
+  })
+}
+
+test('with nothing sent, nothing is shown under the answers', async () => {
+  api.chats = { [CHAT]: talk('m1', 'An answer.') }
+  const host = await open(`/projects/p7?chat=${CHAT}`)
+  assert.match(host.querySelector('.chat-list').textContent, /An answer\./)
+  assert.ok(!host.querySelector('.deliveries'))
 })

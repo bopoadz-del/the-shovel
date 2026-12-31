@@ -8,7 +8,7 @@ export const EARLIER_CHATS = 'earlier_chats'
 /** The block that asks the user's own questions again at set times. */
 export const SCHEDULER = 'scheduler'
 
-/** The block that connects the user's phone. */
+/** The block that takes questions and sends results on the user's phone. */
 export const WHATSAPP = 'whatsapp'
 
 /** Blocks whose cards wait for the user's press (GET /v1/confirmations). */
@@ -17,6 +17,14 @@ const HAVE_CARDS = [SCHEDULER]
 /** True when a block that puts up cards is on: only then are they read. */
 export function hasCards(blocksOn) {
   return HAVE_CARDS.some((name) => isOn(blocksOn, name))
+}
+
+/** Blocks that send answers out, each recorded (GET /v1/deliveries). */
+const SEND_OUT = [WHATSAPP]
+
+/** True when a block that sends answers out is on: only then is it read. */
+export function sendsOut(blocksOn) {
+  return SEND_OUT.some((name) => isOn(blocksOn, name))
 }
 
 /** Blocks that need the user's time zone on a turn: a date said in the
