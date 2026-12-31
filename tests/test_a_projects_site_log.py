@@ -262,7 +262,7 @@ def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, m
     work()
     asker = connected(owner, project)
     model.replies = [_call("read_site_log"), {"content": f"Ali Hassan reported from site: {report}"}]
-    wa.post(web, wa.message(asker, text="What came in from site today?", phone="971500001234"))
+    wa.post(web, wa.message(asker, text="What came in from site today?"))
     work(looks=3)
     read = [m for turn in model.sent for m in turn if m.get("role") == "tool"]
     assert read and report in read[-1]["content"] and "Not verified" in read[-1]["content"]
