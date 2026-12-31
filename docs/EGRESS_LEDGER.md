@@ -72,6 +72,7 @@ Central config: `app/agents/runtime.py:1606–1684` (base-URL constants + `_llm_
 | E-C1 | Google Drive + OAuth — `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com/drive/v3` | `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/ACCESS_TOKEN` | drive.py:71/88/466; drive_auth.py:86; gdrive_service.py:134/188/322; google_drive.py:24/128/175 | Request | **Disable cloud Drive** under the profile; ingestion via **upload / local_drive only**, with an honest "cloud Drive not available on-prem" message. |
 | E-C2 | Microsoft Graph / OneDrive — `graph.microsoft.com`, `login.microsoftonline.com` | `AZURE_CLIENT_ID/TENANT_ID/REDIRECT_URI/CLIENT_SECRET` | onedrive.py:106/143 | Request | Disable under the profile (same as Drive). |
 | E-C3 | Cloudflare R2 object storage (S3-compatible) | `R2_ENDPOINT_URL`, `R2_*` keys | `app/core/r2_storage.py` (boto3/S3 client) — **present but unwired: no `app/` module imports it; dormant** | Request (only if wired + configured) | Leave R2 env unset → local disk storage under `DATA_DIR`; profile asserts R2 is off. |
+| E-C4 | Meta's WhatsApp Cloud API — `graph.facebook.com` | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_GRAPH_VERSION` | `app/core/whatsapp/client.py` — **no `app/` module calls it yet; dormant** | None yet | Leave the settings unset. |
 
 ## 6. User-triggered arbitrary-URL tools (egress vectors, not fixed hosts)
 
