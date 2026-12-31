@@ -341,7 +341,6 @@ CREATE TABLE deliveries (
     worker          TEXT,
     beat_at         TEXT,
     outside_id      TEXT,
-    url             TEXT,
     error_code      TEXT,
     counts          TEXT,
     created_at      TEXT NOT NULL,

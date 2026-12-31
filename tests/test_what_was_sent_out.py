@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import update
 
-from app.core import agent_memory, cleanup, deliveries, features, users
+from app.core import agent_memory, cleanup, confirm, deliveries, features, users
 from app.core.db import SessionLocal
 from app.core.models import Delivery
 from tests._fixture_values import PASSWORD
@@ -314,18 +314,56 @@ def test_only_who_holds_a_delivery_writes_its_parts(out, names):
     assert [p["part"] for p in deliveries.split(row, names)] == list(names)
 
 
-@pytest.mark.parametrize("hours,parted,late", [(5, False, False), (7, False, True), (7, True, False)])
-def test_the_clean_up_closes_what_waited_too_long(out, hours, parted, late):
-    """deliveries.clean_up"""
-    at = _ago(hours=hours)
+@pytest.mark.parametrize("step", ["taken", "taken and split"])
+def test_an_answer_taken_while_its_chat_is_deleted_does_not_leave(out, monkeypatch, step):
+    row, close, calls = out.row(chat="gone"), deliveries._close, []
+
+    def meanwhile(found, state, code):
+        calls.append(len(found))
+        if len(calls) == 1:  # another process takes it after it was read as one that waits
+            assert deliveries.take(row)
+        if len(calls) == 2 and step == "taken and split":
+            deliveries.split(row, ("1", "2"))
+        return close(found, state, code)
+    monkeypatch.setattr(deliveries, "_close", meanwhile)
+    deliveries.forget_chat("gone")
+    monkeypatch.setattr(deliveries, "_close", close)
+    assert _now(row)["error_code"] == "chat_deleted"
+    assert {p["error_code"] for p in deliveries.parts(row)} == ({"chat_deleted"} if "split" in step else set())
+    assert deliveries.split(row, ("1", "2")) == deliveries.parts(row)
+
+
+@pytest.mark.parametrize("fails", ["confirm", "deliveries"])
+def test_a_fault_in_one_keeps_nothing_waiting_in_the_other(out, monkeypatch, fails):
+    """agent_memory._clear_chat_scratch"""
+    chat, asked = agent_memory.new_workspace_chat_id("p"), []
+    agent_memory.get_or_create_conversation(chat, "a", owner_id=out.user)
+
+    def broken(_chat):
+        raise RuntimeError("the database is away")
+    for name, module in (("confirm", confirm), ("deliveries", deliveries)):
+        monkeypatch.setattr(module, "forget_chat", broken if name == fails else lambda c, n=name: asked.append((n, c)))
+    assert agent_memory.delete_conversation(chat)
+    assert asked == [("deliveries" if fails == "confirm" else "confirm", chat)]
+
+
+@pytest.mark.parametrize("hours", [5, 7])
+@pytest.mark.parametrize("parted", [False, True])
+def test_the_clean_up_closes_what_waited_too_long(out, hours, parted):
+    """deliveries.clean_up: parts written late are as old as what they are parts of"""
+    at, late = _ago(hours=hours), hours == 7
     waiting = out.row(created_at=at)
-    bare = out.row(WRITING, created_at=at, beat_at=at)
+    held = out.row(WRITING, created_at=at, beat_at=at)
+    going = out.row(WRITING, created_at=at, beat_at=at)
+    assert deliveries.take(deliveries.split(going, ("1",))[0])  # on its way: its report decides
     if parted:
-        for row in (waiting, bare):
-            deliveries.split(row, ("1",))
-    assert cleanup.run()["deliveries"]["too_late"] >= (hours == 7) + late
-    assert [_now(r)["error_code"] for r in (waiting, bare)] == [
-        "too_late" if hours == 7 else None, "too_late" if late else None]
+        for row in (waiting, held):
+            deliveries.split(row, ("1", "2"))
+    assert cleanup.run()["deliveries"]["too_late"] >= 2 * late
+    of = [p for r in (waiting, held) for p in deliveries.parts(r)]
+    assert {p["error_code"] for p in of} == ({"too_late" if late else None} if parted else set())
+    assert [_now(r)["error_code"] for r in (waiting, held)] == ["too_late" if late else None] * 2
+    assert _now(going)["state"] == WRITING
 
 
 @pytest.mark.parametrize("minutes,ends", [(9, WRITING), (11, UNKNOWN)])

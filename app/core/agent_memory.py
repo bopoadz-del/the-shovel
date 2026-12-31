@@ -571,17 +571,16 @@ def _clear_chat_scratch(conversation_id: str) -> None:
             "could not clear chat scratch for conversation %s",
             conversation_id, exc_info=True,
         )
-    try:
-        from app.core import confirm, deliveries
-        confirm.forget_chat(conversation_id)
-        deliveries.forget_chat(conversation_id)
-        from app.core.whatsapp import store as whatsapp
-        whatsapp.forget_chat(conversation_id)
-    except Exception:
-        logger.warning(
-            "could not cancel what waited in conversation %s; the hourly clean-up closes it",
-            conversation_id, exc_info=True,
-        )
+    from app.core import confirm, deliveries
+    from app.core.whatsapp import store as whatsapp
+    for waits in (confirm, deliveries, whatsapp):  # each by itself: a fault in one keeps nothing waiting in the next
+        try:
+            waits.forget_chat(conversation_id)
+        except Exception:
+            logger.warning(
+                "could not cancel what waited in conversation %s (%s); the hourly clean-up closes it",
+                conversation_id, waits.__name__, exc_info=True,
+            )
 
 
 def delete_conversation(conversation_id: str) -> bool:

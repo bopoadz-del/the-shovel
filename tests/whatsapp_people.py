@@ -93,6 +93,7 @@ def arrived(held, words, state=store.NEW, **values):
     message_id = f"wamid.{os.urandom(6).hex()}"
     store.receive({"id": message_id, "sender": held["wa_user_id"], "kind": store.TEXT, "words": words, "moved": False},
                   "", "2026-03-02", 100)
+    message_id = store.about(message_id)
     if values or state != store.NEW:
         change(WhatsAppInbound, WhatsAppInbound.message_id == message_id, state=state, **values)
     return store.inbound(WhatsAppInbound.message_id == message_id)[0]
