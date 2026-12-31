@@ -24,10 +24,13 @@ What it runs, in this order, each reported on one line:
 3. the scans a pull request is blocked on (hardwiring, silent exceptions,
    hollow functions, repo hygiene);
 4. the pack check and the catalogue check;
-5. in both profiles, the tests that name what changed: every changed test
-   file, every test that names a changed module or a changed function (so a
-   test double of a function whose signature changed is run), and the tests
-   that a change under a watched path has always tripped (``ALWAYS_WITH``);
+5. in both profiles, the tests that import what changed: every changed test
+   file, every test that imports a changed file or opens it by its path,
+   itself or through a helper under ``tests/`` (so a test double of a
+   function whose signature changed is run: its test imports the module), and
+   the tests that a change under a watched path has always tripped
+   (``ALWAYS_WITH``). A word a test happens to share with a function's name
+   says nothing: for one change of ten files that picked 726 of 1586 files;
 6. the mutation gate on the changed functions, under a time limit: a gate
    that did not finish is NOT FINISHED, never a pass;
 7. the working tree is as it was before step 6: a gate that was stopped
@@ -39,6 +42,7 @@ It changes nothing and pushes nothing. Exit 0 only when every step passed.
 from __future__ import annotations
 
 import argparse
+import ast
 import os
 import re
 import subprocess
@@ -74,11 +78,6 @@ PINS_SHOWN = 10
 #: ``name==version``, with or without extras, a marker, a line continuation.
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)\s*(?:;\s*([^\\]+?))?\s*\\?$")
 _COMPILED_FOR = re.compile(r"pip-compile with Python (\d+\.\d+)")
-
-_DEF = re.compile(r"^\+\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(")
-_HUNK_DEF = re.compile(r"^@@.*@@\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(")
-#: Names too common to select a test by.
-_COMMON = frozenset({"main", "run", "get", "load", "read", "write", "check", "test", "setup", "handle"})
 
 
 @dataclass
@@ -168,27 +167,32 @@ def check_pins(text: str, *, python: str, installed: Callable[[str], str | None]
     return 1
 
 
-def changed_names(diff: str) -> set[str]:
-    """The functions a diff defines or changes inside: every ``def`` on an added
-    line, and the function each hunk header names. Short and common names are
-    left out: they would select every test."""
-    names: set[str] = set()
-    for line in diff.splitlines():
-        m = _DEF.match(line) or _HUNK_DEF.match(line)
-        if m:
-            names.add(m.group(1))
-    return {n for n in names if len(n) > 4 and n not in _COMMON}
+def dotted(path: str) -> str:
+    """The name a python file is imported by; a package's is its folder's."""
+    return path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
 
 
-def module_names(changed: Iterable[str]) -> set[str]:
-    """What a test would write to name a changed python file: its dotted
-    module (``app.core.projects``) and its path."""
-    out: set[str] = set()
-    for path in changed:
-        if path.endswith(".py") and not path.startswith("tests/"):
-            out.add(path)
-            out.add(path[:-3].replace("/", "."))
-    return out
+def imports_and_paths(path: str, text: str) -> tuple[set[str], set[str]]:
+    """What a python file stands on: every dotted name it imports, with the
+    packages above it, and every text in it that can name a file or a module
+    (``import_module``, ``setattr("app.core.x.f", ...)``, a script it starts).
+    A comment and a docstring name nothing. ``from a import b`` is both
+    ``a`` and ``a.b``: ``b`` may be a module."""
+    imported: set[str] = set()
+    texts: set[str] = set()
+    tree = ast.parse(text.removeprefix("\ufeff"), filename=path)
+    said = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}  # a text on its own: a docstring
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            above = path.split("/")[:-node.level] if node.level else []
+            of = ".".join([*above, *([node.module] if node.module else [])])
+            imported.add(of)
+            imported.update(f"{of}.{a.name}" for a in node.names)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in said:
+            texts.add(node.value)
+    return {".".join(name.split(".")[:n]) for name in imported for n in range(1, name.count(".") + 2)}, texts
 
 
 def always_with(changed: Iterable[str]) -> set[str]:
@@ -201,19 +205,35 @@ def always_with(changed: Iterable[str]) -> set[str]:
     return picked
 
 
-def tests_for(changed: Sequence[str], names: set[str], test_texts: dict[str, str]) -> list[str]:
+def tests_for(changed: Sequence[str], sources: dict[str, str]) -> list[str]:
     """The test files to run for a change: each changed test file, each test
-    that names a changed module or a changed function, and ``always_with``.
-    ``test_texts`` is every test file's path and text. Only files that exist
-    are returned, sorted."""
-    picked = {p for p in changed if p in test_texts}
-    modules = module_names(changed)
-    words = [re.compile(rf"(?<!\w){re.escape(n)}(?!\w)") for n in sorted(names)]
-    for path, text in test_texts.items():
-        if any(m in text for m in modules) or any(w.search(text) for w in words):
-            picked.add(path)
-    picked |= {t for t in always_with(changed) if t in test_texts}
-    return sorted(picked)
+    that imports a changed file or opens one by its path, and
+    ``always_with``. ``sources`` is every python file under ``tests`` and its
+    text: a test that imports a helper stands on what the helper imports.
+    A changed ``conftest.py`` brings every test beside and below it; one that
+    only imports what changed brings none, or a change to a store it opens
+    would be a run of the whole suite. Only test files that exist are
+    returned, sorted."""
+    names = {dotted(p) for p in changed if p.endswith(".py")}
+    alternatives = "|".join(re.escape(n) for n in sorted(names | set(changed), key=len, reverse=True))
+    opened = re.compile(rf"(?<![\w./]){'(?:' + alternatives + ')'}(?!\w)") if alternatives else None
+    imported: dict[str, set[str]] = {}
+    reached = {p for p in changed if p in sources}
+    for path, text in sources.items():
+        imported[path], texts = imports_and_paths(path, text)
+        if imported[path] & names or (opened and any(opened.search(t) for t in texts)):
+            reached.add(path)
+    helpers = {dotted(p): p for p in sources if not p.endswith("/conftest.py")}
+    grew = True
+    while grew:
+        through = {name for name, path in helpers.items() if path in reached}
+        more = {p for p in sources if p not in reached and imported[p] & through}
+        reached |= more
+        grew = bool(more)
+    folders = tuple(p.removesuffix("conftest.py") for p in changed if p.endswith("/conftest.py"))
+    picked = reached | {p for p in sources if folders and p.startswith(folders)}
+    picked |= {t for t in always_with(changed) if t in sources}
+    return sorted(p for p in picked if p.rpartition("/")[2].startswith("test_"))
 
 
 def _per_test_limit() -> list[str]:
@@ -240,7 +260,7 @@ def plan(base: str, changed: Sequence[str], tests: Sequence[str], *,
     ]
     for profile, env in PROFILES.items():
         if tests:
-            steps.append(Step(f"tests that name the change ({profile}, {len(tests)} files)",
+            steps.append(Step(f"tests that import the change ({profile}, {len(tests)} files)",
                               [python, "-m", "pytest", *tests, "-q", "-p", "no:cacheprovider", *_per_test_limit()],
                               env={**_TEST_ENV, **env}))
     if mutants and any(p.startswith("app/") and p.endswith(".py") for p in changed):
@@ -318,11 +338,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                           python=f"{sys.version_info.major}.{sys.version_info.minor}")
     changed = [p for p in _git("diff", "--name-only", f"{args.base}...HEAD").splitlines() if p]
     changed += [line[3:] for line in _git("status", "--porcelain").splitlines() if line[3:] not in changed]
-    names = changed_names(_git("diff", f"{args.base}...HEAD") + _git("diff"))
-    texts = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8", errors="replace")
-             for p in sorted((ROOT / "tests").rglob("test_*.py"))}
-    tests = tests_for(changed, names, texts)
-    print(f"{len(changed)} changed file(s) against {args.base}; {len(tests)} test file(s) name the change")
+    sources = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8", errors="replace")
+               for p in sorted((ROOT / "tests").rglob("*.py"))}
+    tests = tests_for(changed, sources)
+    print(f"{len(changed)} changed file(s) against {args.base}; {len(tests)} test file(s) import the change")
     return run(plan(args.base, changed, tests, mutants=not args.no_mutants, minutes=args.minutes))
 
 

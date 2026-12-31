@@ -1,4 +1,4 @@
-"""The one command run before a push picks the tests that name a change, runs
+"""The one command run before a push picks the tests that import a change, runs
 the checks a pull request is blocked on in one order, and never reports a
 stopped mutation gate, or a tree it left rewritten, as a pass."""
 from __future__ import annotations
@@ -8,56 +8,114 @@ import pytest
 from scripts import before_push as bp
 
 
-# --- which functions a diff changes ----------------------------------------------
+# --- what a test file stands on ----------------------------------------------------
 
-@pytest.mark.parametrize("diff,names", [
-    ("+def materialize_document_file(doc):\n+    return 1\n", {"materialize_document_file"}),
-    ("+    async def handle_look_at_page(call):\n@@ -10,3 +10,4 @@ def with_defaults(entry):\n+    x = 1\n",
-     {"handle_look_at_page", "with_defaults"}),
-    ("-def removed_function(a):\n context\n", set()),                 # a removed line names nothing
-    ("+def run(x):\n+def main():\n+def load(y):\n", set()),          # too common to select a test by
+@pytest.mark.parametrize("path,name", [
+    ("app/core/projects.py", "app.core.projects"), ("app/core/rag/__init__.py", "app.core.rag"),
 ])
-def test_changed_names_are_the_functions_a_diff_defines_or_changes_inside(diff, names):
-    assert bp.changed_names(diff) == names
+def test_a_file_is_imported_by_its_dotted_name_and_a_package_by_its_folders(path, name):
+    assert bp.dotted(path) == name
 
 
-@pytest.mark.parametrize("changed,expected", [
-    (["app/core/projects.py"], {"app/core/projects.py", "app.core.projects"}),
-    (["app/agents/driver/tools.py", "tests/test_x.py", "config/a.yaml"],
-     {"app/agents/driver/tools.py", "app.agents.driver.tools"}),
+@pytest.mark.parametrize("text,imported", [
+    ("import app.core.x\n", {"app", "app.core", "app.core.x"}),
+    ("def f():\n    from app.core import x as y\n", {"app", "app.core", "app.core.x"}),
+    ("from . import people\nfrom .meta import Phone\n",
+     {"tests", "tests.sub", "tests.sub.people", "tests.sub.meta", "tests.sub.meta.Phone"}),
+    ("\ufeffimport os\n", {"os"}),                 # a file saved with a byte order mark
+    ("# import app.core.x\nx = 1\n", set()),
 ])
-def test_module_names_are_how_a_test_names_a_changed_file(changed, expected):
-    assert bp.module_names(changed) == expected
+def test_what_a_file_imports_is_read_wherever_the_import_stands(text, imported):
+    assert bp.imports_and_paths("tests/sub/test_a.py", text)[0] == imported
+
+
+@pytest.mark.parametrize("text,texts", [
+    ('"""About app.core.x."""\nrun("scripts/x.py")\n', {"scripts/x.py"}),
+    ('def f():\n    """app/core/x.py"""\n    return ["a", f"{b}/c.sql"]\n', {"a", "/c.sql"}),
+])
+def test_a_text_in_the_code_is_kept_and_a_docstring_is_not(text, texts):
+    assert bp.imports_and_paths("tests/test_a.py", text)[1] == texts
+
+
+@pytest.mark.parametrize("path", ["tests/test_broken.py", "tests/people.py"])
+def test_a_file_that_is_not_python_is_named(path):
+    with pytest.raises(SyntaxError) as stopped:
+        bp.imports_and_paths(path, "def (:\n")
+    assert stopped.value.filename == path
 
 
 # --- which tests are run ---------------------------------------------------------
 
-TESTS = {
-    "tests/test_finder.py": "from app.core import projects\nprojects.materialize_document_file(doc)\n",
-    "tests/test_double.py": 'monkeypatch.setattr(store, "with_defaults", lambda e: e)\n',
-    "tests/test_other.py": "from app.core.projects_old import thing\n",
-    "tests/test_driver_catalogue.py": "the catalogue\n",
-    "tests/test_kernel_packs.py": "the packs\n",
-    "tests/test_changed.py": "nothing of the above\n",
+SOURCES = {
+    "tests/conftest.py": "from app.core import store\n",
+    "tests/people.py": "from app.core import store\n",
+    "tests/meta.py": "from tests.people import Person\n",
+    "tests/test_direct.py": "def test_a():\n    from app.core.store import about\n",
+    "tests/test_double.py": 'from app.core import store\nmonkeypatch.setattr(store, "about", None)\n',
+    "tests/test_by_text.py": 'monkeypatch.setattr("app.core.store.about", None)\n',
+    "tests/test_starts_it.py": 'run(["python", "app/core/store.py"])\n',
+    "tests/test_through.py": "from tests import meta\n",
+    "tests/test_word.py": '"""app.core.store"""\n# app/core/store.py\nsay = "about the store"\nabout = 1\n',
+    "tests/test_longer.py": 'from app.core.store_old import a\nopen("app/core/store.pyc")\nopen("my/app/core/store.py")\n',
+    "tests/test_schema.py": 'ROOT.joinpath("schema.sql")\n',
+    "tests/test_uses_conftest.py": "from tests.conftest import client\n",
+    "tests/sub/conftest.py": "import os\n",
+    "tests/sub/test_below.py": "import os\n",
+    "tests/test_driver_catalogue.py": "import os\n",
+    "tests/test_kernel_packs.py": "import os\n",
 }
+OF_THE_STORE = ["tests/test_by_text.py", "tests/test_direct.py", "tests/test_double.py",
+                "tests/test_starts_it.py", "tests/test_through.py"]
 
 
-@pytest.mark.parametrize("changed,names,picked", [
-    # a test that names the changed function is run: the double of a changed signature is found
-    (["app/core/x.py"], {"with_defaults"}, ["tests/test_double.py"]),
-    (["app/core/x.py"], {"materialize_document_file"}, ["tests/test_finder.py"]),
-    # a changed test file is run itself
-    (["tests/test_changed.py"], set(), ["tests/test_changed.py"]),
+@pytest.mark.parametrize("changed,picked", [
+    # imported, replaced by a text, started as a script, or reached through two
+    # helpers; not a word, a comment, a longer name, or a conftest every test has
+    (["app/core/store.py"], OF_THE_STORE),
+    (["app/core/other.py"], []),
+    # what is not python is found by its path
+    (["schema.sql"], ["tests/test_schema.py"]),
+    (["docs/readme.md"], []),
+    # a changed test, a changed helper, a deleted test
+    (["tests/test_word.py"], ["tests/test_word.py"]),
+    (["tests/people.py"], ["tests/test_through.py"]),
+    (["tests/test_gone.py"], []),
+    # a changed conftest brings what is beside and below it
+    (["tests/sub/conftest.py"], ["tests/sub/test_below.py"]),
+    (["tests/conftest.py"], sorted(p for p in SOURCES if "/test_" in p)),
     # a change under a watched path brings the tests it has always tripped
-    (["app/agents/driver/catalogue.py"], set(),
-     ["tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
-    (["catalogue_packs/commercial.json", "tests/test_changed.py"], {"with_defaults"},
-     ["tests/test_changed.py", "tests/test_double.py", "tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
-    # a name that only begins another is not that name
-    (["app/core/x.py"], {"with_default"}, []),
+    (["app/agents/driver/catalogue.py"], ["tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
+    (["catalogue_packs/commercial.json", "app/core/store.py"],
+     sorted([*OF_THE_STORE, "tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"])),
+    ([], []),
 ])
-def test_tests_for_a_change(changed, names, picked):
-    assert bp.tests_for(changed, names, TESTS) == picked
+def test_tests_for_a_change(changed, picked):
+    assert bp.tests_for(changed, SOURCES) == picked
+
+
+@pytest.mark.parametrize("module,test", [
+    ("scripts/before_push.py", "tests/test_before_push.py"),
+    ("scripts/affected_tests_pick.py", "tests/test_affected_tests_pick.py"),
+])
+def test_a_module_of_this_repository_brings_its_own_test(module, test):
+    sources = {p.relative_to(bp.ROOT).as_posix(): p.read_text(encoding="utf-8")
+               for p in (bp.ROOT / "tests").glob("test_*_p*.py")}
+    assert test in bp.tests_for([module], sources)
+
+
+@pytest.mark.parametrize("changed", [["app/core/store.py"], ["app/core/store.py", "config/a.yaml"]])
+def test_the_command_runs_the_tests_of_what_git_says_changed(changed, monkeypatch, capsys):
+    asked, planned = [], []
+    monkeypatch.setattr(bp, "_git", lambda *args: "\n".join(changed) if args[0] == "diff" else " M tests/x.py\n")
+    monkeypatch.setattr(bp, "tests_for", lambda paths, sources: asked.append((paths, sources)) or ["tests/test_a.py"])
+    monkeypatch.setattr(bp, "run", lambda steps: planned.extend(steps) or 0)
+
+    assert bp.main(["--base", "origin/work", "--no-mutants"]) == 0
+
+    paths, sources = asked[0]
+    assert paths == [*changed, "tests/x.py"] and {"tests/conftest.py", "tests/test_before_push.py"} <= set(sources)
+    assert sum("tests/test_a.py" in s.command for s in planned) == 2
+    assert f"{len(changed) + 1} changed file(s) against origin/work; 1 test file(s) import the change" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("changed,brings", [
@@ -223,7 +281,7 @@ def test_the_plan_runs_the_lint_the_scans_both_profiles_and_the_gate_last(change
     assert [s.command[1] for s in steps[2:8]] == [
         "scripts/scan_hardwiring.py", "scripts/scan_exception_pass.py", "scripts/audit_stubs.py",
         "scripts/scan_repo_hygiene.py", "scripts/check_kernel_packs.py", "scripts/build_catalogue_json.py"]
-    profiles = [s for s in steps if s.name.startswith("tests that name the change")]
+    profiles = [s for s in steps if s.name.startswith("tests that import the change")]
     assert [s.env["CEREBRUM_VIRGIN"] for s in profiles] == ["true", "false"]
     assert all(tests[0] in s.command for s in profiles)
     last = steps[-1]
@@ -235,7 +293,7 @@ def test_the_plan_runs_the_lint_the_scans_both_profiles_and_the_gate_last(change
 @pytest.mark.parametrize("tests", [[], ["tests/test_finder.py", "tests/test_double.py"]])
 def test_with_no_test_to_run_no_test_step_is_planned(tests):
     steps = bp.plan("origin/main", ["config/a.yaml"], tests, python="py")
-    assert bool([s for s in steps if s.name.startswith("tests that name")]) is bool(tests)
+    assert bool([s for s in steps if s.name.startswith("tests that import")]) is bool(tests)
 
 
 # --- the verdicts ----------------------------------------------------------------
