@@ -4,6 +4,7 @@ what became of it only ever moves forward."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -351,8 +352,7 @@ def test_an_answer_taken_while_its_chat_is_deleted_does_not_leave(out, step, fir
 @pytest.mark.parametrize("holder", ["the first process", "one that took it over"])
 @pytest.mark.parametrize("call", ["clear", "delete"])
 def test_a_cleared_or_deleted_chat_takes_back_an_answer_whoever_holds_it(out, holder, call):
-    chat = agent_memory.new_workspace_chat_id("p")
-    agent_memory.get_or_create_conversation(chat, "a", owner_id=out.user)
+    chat = _chat(out)
     row = out.row(chat=chat)
     assert deliveries.take(row, NOW - timedelta(minutes=5))
     if "over" in holder:
@@ -360,6 +360,78 @@ def test_a_cleared_or_deleted_chat_takes_back_an_answer_whoever_holds_it(out, ho
     getattr(agent_memory, f"{call}_conversation")(chat)
     assert (_now(row)["state"], _now(row)["error_code"]) == (FAILED, "chat_deleted")
     assert deliveries.split(row, ("1",)) == [] and deliveries.to_send("test", datetime.now(timezone.utc)) == []
+
+
+@pytest.mark.parametrize("names", [("1",), ("1", "2")])
+@pytest.mark.parametrize("state", [WAITING, WRITING, FAILED])
+def test_parts_are_written_only_of_an_answer(out, state, names):
+    """A message of the service itself is one message: it has no parts."""
+    alone, answer = out.row(state, worker="w", message=None), out.row(state, worker="w")
+    assert deliveries.split(alone, names) == [] and deliveries.split({**alone, "message_id": "m"}, names) == []
+    assert [p["part"] for p in deliveries.split(answer, names)] == list(names)
+
+
+def _chat(out):
+    chat = agent_memory.new_workspace_chat_id("p")
+    agent_memory.get_or_create_conversation(chat, "a", owner_id=out.user)
+    return chat
+
+
+@pytest.mark.parametrize("holder", ["the first process", "one that took it over"])
+@pytest.mark.parametrize("call", ["clear", "delete"])
+def test_a_part_on_its_way_when_the_chat_goes_is_the_last_of_that_answer(out, holder, call):
+    """The process that holds the answer may not put a new part in the place
+    of one that was taken back."""
+    chat = _chat(out)
+    whole = out.row(chat=chat)
+    assert deliveries.take(whole)
+    one, two = deliveries.split(whole, ("1", "2"))
+    assert deliveries.take(one)  # on its way
+    if "over" in holder:
+        _set(whole, beat_at=_ago(minutes=5))
+        whole = _now(whole)
+        assert deliveries.take(whole)
+    late = {**whole, "beat_at": _ago(minutes=5)}  # as another process read it, to take it over
+    _set(whole, beat_at=late["beat_at"])
+    getattr(agent_memory, f"{call}_conversation")(chat)
+    assert not deliveries.take(late) and not deliveries.take(dict(two))
+    assert not deliveries.take(dict(one))  # nor is the part that left started a second time
+    assert [p["part"] for p in deliveries.split(whole, ("a",), instead_of=[two])] == ["1", "2"]
+    for read in (_now(whole), {**_now(whole), "message_id": "m"}, {**late, "worker": _now(whole)["worker"]}):
+        assert [p["part"] for p in deliveries.split(read, ("b",))] == ["1", "2"]  # however it is read after that
+    assert deliveries.rows(Delivery.conversation_id == chat, Delivery.state == WAITING) == []
+    assert (_now(one)["state"], _now(two)["state"], _now(two)["error_code"]) == (WRITING, FAILED, "chat_deleted")
+    assert deliveries.report(one["id"], 1, SENT) and (_now(whole)["state"], _now(whole)["error_code"]) == (FAILED, "chat_deleted")
+    assert deliveries.to_send("test", datetime.now(timezone.utc) + timedelta(hours=1)) == []
+
+
+@pytest.mark.parametrize("state", [FAILED, UNKNOWN])
+@pytest.mark.parametrize("call", ["clear", "delete"])
+def test_what_did_not_arrive_is_not_sent_again_once_its_chat_is_gone(out, state, call):
+    chat = _chat(out)
+    row = out.row(state, chat=chat)
+    assert deliveries.shown(row)["again"]
+    getattr(agent_memory, f"{call}_conversation")(chat)
+    assert not deliveries.shown(_now(row))["again"]
+    with pytest.raises(HTTPException) as no:
+        asyncio.run(deliveries.again(row["id"], {"user_id": out.user}))
+    assert (no.value.status_code, no.value.detail, out.sent) == (409, "Prepare it again.", [])
+
+
+@pytest.mark.parametrize("state", [FAILED, UNKNOWN])
+@pytest.mark.parametrize("call", ["clear", "delete"])
+def test_a_chat_that_goes_while_one_is_pressed_again_sends_nothing(out, monkeypatch, state, call):
+    """Between the sender's check and the take."""
+    chat = _chat(out)
+    row = out.row(state, chat=chat)
+
+    async def meanwhile(_row, _auth):
+        getattr(agent_memory, f"{call}_conversation")(chat)
+    monkeypatch.setitem(deliveries._SENDERS, "test", dataclasses.replace(deliveries._SENDERS["test"], check=meanwhile))
+    with pytest.raises(HTTPException) as no:
+        asyncio.run(deliveries.again(row["id"], {"user_id": out.user}))
+    assert (no.value.status_code, no.value.detail, out.sent) == (409, "Prepare it again.", [])
+    assert (_now(row)["state"], _now(row)["attempt"]) == (state, 1)
 
 
 @pytest.mark.parametrize("last", [SENT, DELIVERED])
