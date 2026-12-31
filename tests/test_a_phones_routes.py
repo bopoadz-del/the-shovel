@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from app.core import features, users
 from app.core.db import SessionLocal
 from app.core.models import WhatsAppInbound, WhatsAppLink, WhatsAppStranger
-from app.core.whatsapp import service
+from app.core.whatsapp import service, store
 from app.routers import whatsapp as door
 from tests import meta_on_this_machine as wa
 from tests._dev_key import DEV_KEY
@@ -154,6 +154,7 @@ def test_metas_address_is_not_counted_against_a_visitors_limit(monkeypatch, web,
 def test_a_failed_statement_prints_its_values_only_while_whatsapp_is_off(monkeypatch, words, is_on):
     """store._no_words_in_an_error"""
     monkeypatch.setenv("WHATSAPP_ENABLED", str(is_on).lower())
+    assert features.on(store.FEATURE.name) is is_on
     from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 
