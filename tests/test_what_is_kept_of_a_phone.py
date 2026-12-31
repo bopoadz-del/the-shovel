@@ -6,10 +6,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from app.core import agent_memory, cleanup, deliveries, project_purge, projects, users
 from app.core.confirm import utc
-from app.core.db import SessionLocal, engine
+from app.core.db import SessionLocal
 from app.core.models import Delivery, WhatsAppInbound, WhatsAppLink, WhatsAppStranger
 from app.core.whatsapp import store
 from tests._db_watch import RecordedSession, statements
@@ -385,12 +386,12 @@ def test_a_message_that_comes_while_its_project_is_purged_leaves_no_words(words)
             came.append(1)  # what was being stored until now is there when the next statement looks
             _conn.exec_driver_sql("UPDATE whatsapp_inbound SET project_id = '%s'" % project)
     row = arrived(held, words, project_id="not seen yet")
-    event.listen(engine, "after_cursor_execute", purge_statement)
+    event.listen(Engine, "after_cursor_execute", purge_statement)
     try:
         with SessionLocal() as s:
             project_purge.delete_project_rows(s, project, [])
             s.commit()
     finally:
-        event.remove(engine, "after_cursor_execute", purge_statement)
+        event.remove(Engine, "after_cursor_execute", purge_statement)
     (after,) = store.inbound(WhatsAppInbound.message_id == row["message_id"])
     assert came and (after["state"], after["body_enc"], after["project_id"]) == (store.DONE, None, None)
