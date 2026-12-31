@@ -151,9 +151,20 @@ def reason(row: Dict[str, Any]) -> Optional[str]:
 
 
 def shown(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {**{k: row[k] for k in ("id", "kind", "conversation_id", "message_id", "state", "url",
+    return {**{k: row[k] for k in ("id", "kind", "conversation_id", "message_id", "state",
                                    "error_code", "counts", "created_at", "updated_at")},
             "reason": reason(row), "again": _may_go_again(row)}
+
+
+async def shown_to(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
+    """``shown``, with ``again`` only where the press would be taken now."""
+    out = shown(row)
+    if out["again"]:
+        try:
+            await _SENDERS[row["kind"]].check(row, auth)
+        except HTTPException:
+            out["again"] = False
+    return out
 
 
 def _may_go_again(row: Dict[str, Any]) -> bool:
@@ -241,10 +252,12 @@ def split(whole: Dict[str, Any], names: Sequence[str], now: Optional[datetime] =
                 return parts(whole)
             session.execute(delete(Delivery).where(
                 Delivery.id.in_([p["id"] for p in instead_of]), Delivery.state == WAITING))
-            session.add_all(row_of(
-                f"{whole['key']}:{name}", whole["kind"], whole["user_id"], project_id=whole["project_id"],
-                conversation_id=whole["conversation_id"], message_id=whole["message_id"],
-                target=whole["target"], part=name, now=now) for name in names)
+            for name in names:
+                part = row_of(f"{whole['key']}:{name}", whole["kind"], whole["user_id"], project_id=whole["project_id"],
+                              conversation_id=whole["conversation_id"], message_id=whole["message_id"],
+                              target=whole["target"], part=name, now=now)
+                part.created_at = whole["created_at"]  # agreed when the whole was: ``TOO_LATE`` does not start again
+                session.add(part)
             session.commit()
     except IntegrityError:  # a process that died after this step wrote them
         logger.info("the parts of delivery %s are there already", whole["id"])
@@ -394,13 +407,16 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 def forget_chat(conversation_id: str) -> int:
     """The chat was cleared or deleted: what has not left yet does not leave.
-    First those that are held with no part written, then what waits: parts
-    written in between are among those."""
+    A process may take one, and write its parts, while this runs: so first
+    what waits, then what is held with no part written, then what waits now."""
+    def waiting() -> int:
+        return _close(rows(Delivery.conversation_id == conversation_id, Delivery.state == WAITING),
+                      FAILED, CHAT_DELETED)
+
+    closed = waiting()
     held = [r for r in rows(Delivery.conversation_id == conversation_id, Delivery.state == WRITING,
                             Delivery.part == "", Delivery.message_id.is_not(None)) if not parts(r)]
-    closed = _close(held, FAILED, CHAT_DELETED)
-    return closed + _close(rows(Delivery.conversation_id == conversation_id, Delivery.state == WAITING),
-                           FAILED, CHAT_DELETED)
+    return closed + _close(held, FAILED, CHAT_DELETED) + waiting()
 
 
 def give_up_waiting(now: Optional[datetime] = None) -> int:

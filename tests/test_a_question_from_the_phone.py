@@ -3,11 +3,13 @@ place, by one process, and answered or closed in words."""
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from sqlalchemy import delete
+from sqlalchemy.exc import OperationalError
 
 from app.core import agent_memory, ask, deliveries, privileges, turn_facts, turn_gate, users
 from app.agents.driver import llm
@@ -17,7 +19,7 @@ from app.core.whatsapp import service, store
 from app.routers import chat as chat_door
 from tests import meta_on_this_machine as wa
 from tests._fixture_values import PASSWORD
-from tests.whatsapp_people import NOW, QUESTIONS, arrived, change, chat_of, connected, person, phone, project_of, rows_of
+from tests.whatsapp_people import NOW, QUESTIONS, arrived, change, chat_of, connected, person, phone, place, project_of, rows_of
 from tests.whatsapp_steps import signed_in, to_deliver, wholes, work
 from tests.whatsapp_people import kept  # noqa: F401 -- a fixture
 from tests.whatsapp_steps import meta, model, on, web  # noqa: F401 -- fixtures
@@ -73,7 +75,7 @@ def test_the_same_message_three_times_is_one_question_and_one_answer(web, meta, 
     assert [m["role"] for m in kept] == ["user", "assistant"] and kept[0]["content"] == question
     said = [wa.words(m) for m in meta.to(sender)]
     assert [f"Answer for {user['id']}." in s for s in said] == [False, True, False] and "Synthetic" in said[-1]
-    (row,) = [r for r in rows_of(WhatsAppInbound) if r["message_id"] == message["id"]]
+    (row,) = [r for r in rows_of(WhatsAppInbound) if r["message_id"] == store.about(message["id"])]
     assert (row["state"], row["body_enc"], row["said_id"]) == ("done", None, kept[0]["id"])
 
 
@@ -315,15 +317,48 @@ def test_the_chat_says_whether_a_question_was_answered(answered, known):
     assert service._asked_and_answered({**row, "said_id": None}) == (None, None)
 
 
-@pytest.mark.parametrize("running,most,here,busy", [(0, 1, False, False), (1, 1, False, True), (1, 2, False, False),
-                                                    (0, 1, True, True)])
-def test_there_is_room_for_so_many_turns_and_one_in_a_chat(monkeypatch, running, most, here, busy):
-    monkeypatch.setenv("WHATSAPP_MAX_TURNS", str(most))
-    monkeypatch.setattr(service, "_turns", {str(n): "m" for n in range(running)})
+@pytest.mark.parametrize("here", [True, False])
+def test_one_turn_at_a_time_in_a_chat(monkeypatch, here):
     key = turn_gate.turn_key("u", "c")
     monkeypatch.setattr(turn_gate, "at_door", lambda asked: object() if here and asked == key else None)
-    assert service._busy({"id": "l", "user_id": "u"}, {"conversation_id": "c"}) is busy
     assert service._in_a_turn({"user_id": "u"}, {"conversation_id": "c"}) is here
+
+
+@pytest.mark.parametrize("running,most,alive,room", [(0, 1, True, True), (1, 1, True, False), (1, 2, True, True), (1, 1, False, True)])
+def test_there_is_room_for_so_many_questions_whichever_process_asks_them(running, most, alive, room):
+    """store.begin"""
+    for n in range(running):
+        _u, _p, other = phone()
+        arrived(other, QUESTIONS[0], store.RUNNING)
+        assert store.take_lease(other["id"], f"process {n}", NOW if alive else NOW - 2 * store.LEASE)
+    _user, _project, held = phone()
+    row = arrived(held, QUESTIONS[1])
+    if not room:
+        with pytest.raises(store.NoRoom):
+            store.begin(row["message_id"], most, NOW)
+        assert _row(row["message_id"])["state"] == store.NEW
+        return
+    assert store.begin(row["message_id"], most, NOW) == {**row, "state": store.RUNNING}
+    assert store.begin(row["message_id"], most + 1, NOW) is None
+
+
+@pytest.mark.parametrize("processes", [2, 4])
+def test_many_that_begin_at_once_never_pass_the_limit(processes):
+    """store.begin, also on a database with more than one writer"""
+    rows = []
+    for n in range(processes):
+        _u, _p, held = phone()
+        store.take_lease(held["id"], str(n), NOW)
+        rows.append(arrived(held, QUESTIONS[0]))
+
+    def one(row):
+        try:
+            return store.begin(row["message_id"], 1, NOW) is not None
+        except (store.NoRoom, OperationalError):
+            return False
+    with ThreadPoolExecutor(processes) as pool:
+        list(pool.map(one, rows))
+    assert [_row(r["message_id"])["state"] for r in rows].count(store.RUNNING) == 1
 
 
 @pytest.mark.parametrize("fault", [RuntimeError("one"), ValueError("two")])
@@ -343,7 +378,6 @@ def test_a_look_that_fails_with_no_question_running_ends_and_frees_the_phone(mon
 def test_a_question_does_not_run_on_when_the_phone_or_its_lease_is_gone(monkeypatch, ends):
     user, _project, held = phone()
     row, seen, looks = arrived(held, QUESTIONS[0], conversation_id="c-" + held["id"]), [], []
-    key = turn_gate.turn_key(user["id"], row["conversation_id"])
 
     async def turn(*_):
         try:
@@ -364,22 +398,96 @@ def test_a_question_does_not_run_on_when_the_phone_or_its_lease_is_gone(monkeypa
     async def go():
         await asyncio.wait_for(service._serve(held["id"], service._clock), 10)
         await asyncio.sleep(0)
-        assert seen == ["runs", key, "stopped"] and key is not None
+        assert seen == ["runs", "its turn", "stopped"]
     monkeypatch.setattr(service, "PRESS_S", 0.01)
     monkeypatch.setattr(service, "_turn", turn)
     monkeypatch.setattr(service, "_waiting", waiting)
     monkeypatch.setattr(service, "_keep_lease", lease)
-    monkeypatch.setattr(turn_gate, "stop", lambda key: seen.append(key))
+    monkeypatch.setattr(turn_gate.Mine, "stop", lambda _self: seen.append("its turn"))
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("kinds,asked", [([store.TEXT], 0), ([store.TEXT, store.TEXT], 0), ([store.TEXT, store.BUTTON], None),
-                                         ([store.BUTTON, store.TEXT], None)])
-def test_the_next_question_waits_until_the_buttons_are_taken(kinds, asked):
+@pytest.mark.parametrize("then", ["another project", "not me"])
+def test_what_waits_is_read_again_after_each_button(meta, then):
+    """service._waiting"""
     user, _project, held = phone()
-    rows = [{**arrived(held, words, store.NEW), "kind": kind} for words, kind in zip(QUESTIONS, kinds)]
-    found = asyncio.run(service._next_question(held, rows, {"user_id": user["id"]}, service._clock))
-    assert found is (None if asked is None else rows[asked])
+    other = project_of(user, "Another")
+    pressed = f"project:{other}" if then == "another project" else f"notme:{held['id']}"
+    arrived(held, pressed, kind=store.BUTTON)
+    arrived(held, QUESTIONS[0])
+    rows, auth = asyncio.run(service._waiting(held, service._clock))
+    if then == "not me":
+        assert (rows, auth) == ([], {})
+        return
+    assert [(r["kind"], r["project_id"]) for r in rows] == [(store.TEXT, other)] and auth["user_id"] == user["id"]
+
+
+@pytest.mark.parametrize("ends", ["deleted", "cleared"])
+@pytest.mark.parametrize("stored", [True, False])
+def test_a_question_whose_chat_goes_is_stopped_and_sends_nothing_of_it(monkeypatch, meta, ends, stored):
+    """service._serve: also while the turn waits for its place, when nothing is stored yet"""
+    user, project, held = phone()
+    agent_memory.get_or_create_conversation(held["conversation_id"], "project-assistant", project, owner_id=user["id"])
+    came, ran_on = arrived(held, QUESTIONS[0]), []
+
+    async def put(auth, words, project, chat, _history, _each):
+        door_key = turn_gate.turn_key(auth["user_id"], chat)
+        leave = turn_gate.arrive(door_key, words)
+        if stored:
+            agent_memory.append_message(chat, "user", words)
+        (agent_memory.delete_conversation if ends == "deleted" else agent_memory.clear_conversation)(chat)
+        try:
+            for _ in range(200):
+                if turn_gate.at_door(door_key).stopped:
+                    return "", True
+                await asyncio.sleep(0.02)
+            ran_on.append(1)
+            return "", False
+        finally:
+            leave()
+    monkeypatch.setattr(ask, "put", put)
+    monkeypatch.setattr(service, "PRESS_S", 0.02)
+    work()
+    assert not ran_on and _row(came["message_id"])["state"] == store.DONE and wholes(user) == []
+    assert ["was cleared or deleted" in wa.words(m) for m in meta.sent] == [False, True]
+
+
+@pytest.mark.parametrize("deleted", [True, False])
+def test_the_question_after_one_that_broke_off_is_asked_where_it_belongs_by_then(monkeypatch, meta, answers, deleted):
+    """service._next_question: the rows are read again after a recovery"""
+    user, project, held = phone()
+    chat, _ids = chat_of(user, project)
+    place(held["id"], project, chat)
+    held = store.link(held["id"])
+    arrived(held, "The one before.", store.RUNNING)
+    arrived(held, QUESTIONS[1])
+    if deleted:
+        def reply(_message):
+            meta.reply = None
+            agent_memory.delete_conversation(chat)
+        meta.reply = reply
+    work()
+    ((words, _project, asked_in),) = answers
+    assert words == QUESTIONS[1] and (asked_in == chat) is not deleted
+    assert (agent_memory.get_conversation(chat) is None) is deleted
+
+
+@pytest.mark.parametrize("channel,kept", [(turn_facts.WHATSAPP, 0), (None, 1)])
+def test_a_calculation_nobody_has_leaves_no_words_of_a_phone(monkeypatch, channel, kept):
+    """runtime._nudge_for_failed_tool"""
+    from types import SimpleNamespace
+
+    from app.agents import runtime
+    from app.lib import new_domain_candidates
+
+    seen = []
+    monkeypatch.setattr(new_domain_candidates, "log_new_domain_candidate", lambda *a, **_k: seen.append(a))
+    if channel:
+        monkeypatch.setattr(turn_facts, "may_teach", lambda: turn_facts.Facts(channel=channel).channel != channel)
+    said = runtime._nudge_for_failed_tool(
+        {"name": "construction_calc", "result": {"status": "error", "error": "Unknown calculation"}},
+        SimpleNamespace(can_delegate=True, name="a"), "p", [{"role": "user", "content": QUESTIONS[0]}])
+    assert said and len(seen) == kept
 
 
 @pytest.mark.parametrize("beats", [1, 3])
@@ -608,10 +716,7 @@ def test_a_chat_cleared_while_its_question_runs_leaves_no_silence(monkeypatch, m
     else:
         work()
     said = [wa.words(m) for m in meta.sent][1:]
-    if when == "before it is stored":
-        assert "It is 42 days." in said
-    else:
-        assert ["was cleared or deleted" in s for s in said] == [True] * (when != "with the phone")
+    assert ["was cleared or deleted" in s for s in said] == [True] * (when != "with the phone")
 
 
 @pytest.mark.parametrize("state", [store.INTERRUPTED, store.DONE])
@@ -633,13 +738,15 @@ def test_an_answer_another_process_has_taken_over_is_left_to_it(monkeypatch, met
 
 @pytest.mark.parametrize("most,people", [(1, 4), (2, 6)])
 def test_no_more_turns_run_at_once_than_the_limit(monkeypatch, meta, most, people):
-    """service._serve, service._busy, service._turn"""
+    """service._serve, service._question, store.begin"""
     monkeypatch.setenv("WHATSAPP_MAX_TURNS", str(most))
-    peak = []
+    peak, here = [], []
 
     async def put(_auth, _words, _project, _chat, _history, _each):
-        peak.append(len(service._turns))
+        here.append(1)
+        peak.append(len(here))
         await asyncio.sleep(0.2)
+        here.pop()
         return "none", False
     monkeypatch.setattr(ask, "put", put)
     waits = [arrived(phone()[2], QUESTIONS[0]) for _ in range(people)]
@@ -712,3 +819,41 @@ def test_a_question_put_with_no_page_there_says_how_it_ended(monkeypatch, frames
     assert asyncio.run(ask.put({"user_id": "u-1"}, QUESTIONS[0], "p-1", "c-1", None, look)) == (reason, stopped)
     assert len(looked) == len(frames) and asked[0][1] == {
         "message": QUESTIONS[0], "project_id": "p-1", "conversation_id": "c-1", "history": []}
+
+
+@pytest.mark.parametrize("when", ["before it arrives", "while it waits", "while it runs"])
+def test_one_turn_is_stopped_and_not_the_other_of_its_chat(when):
+    """turn_gate.Mine"""
+    key, ran = turn_gate.turn_key("u-9", "c-9"), []
+
+    async def frames(name):
+        ran.append(name)
+        await asyncio.sleep(0.05)
+        yield name
+
+    async def page():
+        leave = turn_gate.arrive(key, "On the page?")
+        return [f async for f in turn_gate.hold_until_done(frames("page"), lambda: None, key, leave)]
+
+    async def go():
+        mine = turn_gate.Mine()
+        turn_gate.MINE.set(mine)
+        if when == "before it arrives":
+            mine.stop()
+        leave = turn_gate.arrive(key, QUESTIONS[0])
+        if when == "while it waits":
+            mine.stop()
+        if when != "while it runs":
+            leave()
+            turn_gate.MINE.set(None)
+            return mine, await page()
+        reader = turn_gate.hold_until_done(frames("phone"), lambda: None, key, leave)
+        await asyncio.sleep(0.01)
+        turn_gate.MINE.set(None)
+        other = asyncio.create_task(page())
+        await asyncio.sleep(0.01)
+        mine.stop()
+        assert [f async for f in reader] == []
+        return mine, await other
+    mine, seen = asyncio.run(go())
+    assert mine.door.stopped and seen == ["page"] and ran == (["phone", "page"] if when == "while it runs" else ["page"])

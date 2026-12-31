@@ -41,7 +41,10 @@ export declare function placesGone(
   deliverTo: readonly Place[] | null | undefined, places: readonly Place[]): Place[]
 export declare function goneWords(place: Pick<Place, 'shown'>): string
 export declare function withPlaces<T extends object>(
-  fields: T, places: readonly Place[], ticked: readonly string[]): T & { deliver_to?: readonly string[] }
+  fields: T, places: readonly Place[], ticked: readonly string[], promised?: readonly Place[], read?: boolean,
+): T & { deliver_to?: readonly string[] }
+export declare function startOf<T extends { replaces?: string; deliver_to?: readonly Place[] }>(
+  start: T, items: readonly TimedItem[] | null): T
 export declare function itemWords(item: { state: string }): string
 export declare function runWords(run: { state: string }): string
 export declare function isOpen(run: { state: string } | null | undefined): boolean

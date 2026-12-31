@@ -9,7 +9,7 @@ import pytest
 
 from fastapi import HTTPException
 
-from app.core import agent_memory, ask, confirm, deliveries, timed_actions, users
+from app.core import agent_memory, ask, confirm, deliveries, timed_actions, turn_gate, users
 from app.core.models import Project, WhatsAppInbound
 from app.core.whatsapp import client, service, store
 from app.routers import chat as chat_door
@@ -247,9 +247,9 @@ def test_a_card_is_shown_whole_or_said_to_wait_on_the_page(monkeypatch, told, qu
         return arrives
     monkeypatch.setattr(service, "_tell", lost)
     monkeypatch.setattr(service.render, "card", lambda card: [question[:900]] if not pieces else [question[:900], question[900:]])
-    asyncio.run(service._show_card(row, held["id"], user["id"]))
-    if pieces and not arrives:
-        assert [t[0].split(":")[-1] for t in told] == ["1", "page"]
+    assert asyncio.run(service._show_card(row, held["id"], user["id"]))
+    if not arrives:
+        assert [t[0].split(":")[-1] for t in told] == (["1", "page"] if pieces else ["v" * 12, "page"])
         return
     assert len(told) == pieces + 1 and told[-1][2] == [(f"card:yes:c1:{'v' * 20}", "Start"), ("card:no:c1", "Cancel")]
     assert ("The buttons are for: Late" == told[-1][1]) is bool(pieces)
@@ -287,6 +287,7 @@ def test_only_what_still_waits_is_shown_and_a_refusal_ends_it(monkeypatch, state
         seen.append(card["id"])
         if len(seen) == 2:
             raise deliveries.NotNow("whatsapp", "not now")
+        return True
     monkeypatch.setattr(confirm, "listing", lambda _user, _chat: [{"id": n, "state": s} for n, s in enumerate(states)])
     monkeypatch.setattr(service, "_show_card", show)
     asyncio.run(service._show_cards("l", "u", "c"))
@@ -298,16 +299,17 @@ def test_a_turn_ends_with_what_waits_for_the_users_press(monkeypatch, room, chat
     seen, held = [], {"id": "l", "user_id": "u"}
 
     async def question(_held, _row, _auth, _clock):
-        seen.append(dict(service._turns))
+        seen.append(list(service._turns))
         return room
 
     async def show(*at):
         seen.append(at)
     monkeypatch.setattr(service, "_question", question)
     monkeypatch.setattr(service, "_show_cards", show)
-    monkeypatch.setattr(service, "_turns", {"l": "m"})
-    assert asyncio.run(service._turn(held, {"message_id": "m", "conversation_id": chat}, {}, service._clock)) is room
-    assert seen == [{"l": "m"}] + [("l", "u", "c-1")] * (room and chat is not None) and service._turns == {}
+    row = {"message_id": "m", "conversation_id": chat}
+    monkeypatch.setattr(service, "_turns", {"l": row})
+    assert asyncio.run(service._turn(held, row, {}, service._clock)) is room
+    assert seen == [["l"]] + [("l", "u", "c-1")] * (room and chat is not None) and service._turns == {}
 
 
 @pytest.mark.parametrize("has", [True, False])
@@ -336,46 +338,37 @@ def test_a_question_written_after_a_press_goes_where_the_press_leads(meta, answe
 
 @pytest.mark.parametrize("when", ["before the turn", "before its first word", "the page's own"])
 def test_a_stop_counts_from_the_moment_the_phone_can_press_it(monkeypatch, meta, when):
-    """service._question, its each_frame, service._stop_turn"""
+    """service._question, service._stop_turn"""
     user, _project, held = phone()
     row, asked, stops = arrived(held, QUESTIONS[0]), [], []
-
-    async def stop_turn(auth, chat):
-        stops.append((auth["user_id"], chat))
-        return {"stopped": len(stops) > 1}  # the first time the turn is not there yet
 
     async def put(_auth, _words, _project, _chat, _history, each):
         asked.append(when)
         if when == "the page's own":
             return "", True
-        service._stops.add(row["message_id"])
-        for _ in range(4):
-            await each()
-        return "The turn was cancelled.", False
-    monkeypatch.setattr(chat_door, "stop_turn", stop_turn)
+        turn_gate.arrive(turn_gate.turn_key(user["id"], _chat), _words)
+        await service._stop_turn(row)
+        await each()
+        return "The turn was cancelled.", turn_gate.MINE.get().door.stopped
+    monkeypatch.setattr(chat_door, "_keep_stopped_answer", lambda door, chat, words: stops.append((door.stopped, chat)))
     monkeypatch.setattr(ask, "put", put)
-    monkeypatch.setattr(service, "_stops", {row["message_id"]} if when == "before the turn" else set())
-    assert asyncio.run(service._question(held, dict(row), {"user_id": user["id"]}, service._clock))
+    row["turn"] = turn_gate.Mine(stopped=when == "before the turn")
+    assert asyncio.run(service._question(held, row, {"user_id": user["id"]}, service._clock))
     assert [wa.words(m) for m in meta.sent] == ["Working on it.", "Stopped."] and _row(row["message_id"])["state"] == store.DONE
     assert asked == ([] if when == "before the turn" else [when])
-    assert stops == ([(user["id"], row["conversation_id"])] * 2 if when == "before its first word" else [])
+    assert stops == ([(True, row["conversation_id"])] if when == "before its first word" else [])
 
 
-@pytest.mark.parametrize("runs", [True, False])
-def test_a_stop_is_kept_for_the_question_that_runs_and_ends_one_that_waits(monkeypatch, meta, runs):
+@pytest.mark.parametrize("runs,waits", [(True, None), (False, store.NEW), (False, store.HELD)])
+def test_a_stop_is_kept_for_the_question_that_runs_and_ends_one_that_waits(monkeypatch, meta, runs, waits):
     """service._press"""
     user, _project, held = phone()
-    row = arrived(held, QUESTIONS[0], store.RUNNING if runs else store.NEW)
-
-    async def none_yet(_auth, _chat):
-        raise HTTPException(404, "no such chat")
-    monkeypatch.setattr(chat_door, "stop_turn", none_yet)
-    monkeypatch.setattr(service, "_stops", set())
-    monkeypatch.setattr(service, "_turns", {held["id"]: row["message_id"]} if runs else {})
+    row = {**arrived(held, QUESTIONS[0], store.RUNNING if runs else waits), "turn": turn_gate.Mine()}
+    monkeypatch.setattr(service, "_turns", {held["id"]: row} if runs else {})
     press = {"message_id": "m." + held["id"], "body_enc": store.seal(f"stop:{row['message_id']}")}
     for _ in range(2):
         asyncio.run(service._press(held, press, {"user_id": user["id"]}, datetime.now(timezone.utc)))
-    assert service._stops == ({row["message_id"]} if runs else set())
+    assert row["turn"].stopped is runs
     assert [wa.words(m) for m in meta.sent] == ([] if runs else ["Stopped."])
     assert _row(row["message_id"])["state"] == (store.RUNNING if runs else store.DONE)
 
@@ -392,12 +385,12 @@ def test_a_stop_as_the_wait_for_room_ends_is_kept(monkeypatch, meta, pressed):
     def moved(message_id, was, **values):
         done = move(message_id, was, **values)
         if pressed and was == store.RUNNING and values["state"] == store.NEW:
-            service._stops.add(message_id)  # the press comes while the row goes back
+            row["turn"].stop()  # the press comes while the row goes back
         return done
     monkeypatch.setattr(ask, "put", full)
     monkeypatch.setattr(store, "move", moved)
-    monkeypatch.setattr(service, "_stops", set())
-    assert asyncio.run(service._question(held, dict(row), {"user_id": user["id"]}, service._clock)) is pressed
+    row["turn"] = turn_gate.Mine()
+    assert asyncio.run(service._question(held, row, {"user_id": user["id"]}, service._clock)) is pressed
     assert _row(row["message_id"])["state"] == (store.DONE if pressed else store.NEW)
     assert [wa.words(m) for m in meta.sent] == ["Working on it.", "Stopped."][:1 + pressed]
 
@@ -414,3 +407,129 @@ def test_not_me_takes_the_phone_off_at_any_time(meta, state):
         work()
         assert (store.link_of(user["id"]) is None) is (pressed == held["id"])
     assert service._fixed_reply() in [wa.words(m) for m in meta.to(held["wa_user_id"])]
+
+
+@pytest.mark.parametrize("page_asks", ["before", "after"])
+def test_stop_leaves_the_pages_own_question_in_the_same_chat_alone(monkeypatch, meta, page_asks):
+    """service._press, turn_gate.Mine"""
+    user, project, held = phone()
+    came, ended = arrived(held, QUESTIONS[0]), {}
+    key = turn_gate.turn_key(user["id"], held["conversation_id"])
+
+    async def frames(name):
+        try:
+            await asyncio.sleep(0.6)
+            ended[name] = "answered"
+        except asyncio.CancelledError:
+            ended[name] = "stopped"
+            raise
+        yield name
+
+    async def page():
+        turn_gate.MINE.set(None)
+        async for _ in turn_gate.hold_until_done(frames("page"), lambda: None, key, turn_gate.arrive(key, "On the page?")):
+            pass
+
+    async def put(_auth, words, _project, _chat, _history, _each):
+        other = asyncio.create_task(page()) if page_asks == "before" else None
+        await asyncio.sleep(0.02)
+        monkeypatch.setattr(service, "_in_a_turn", lambda *_: False)
+        reader = turn_gate.hold_until_done(frames("phone"), lambda: None, key, turn_gate.arrive(key, words))
+        other = other or asyncio.create_task(page())
+        await asyncio.sleep(0.02)
+        await asyncio.to_thread(_button, held, f"stop:{came['message_id']}")
+        async for _ in reader:
+            pass
+        await other
+        return "", turn_gate.MINE.get().door.stopped
+    monkeypatch.setattr(ask, "put", put)
+    monkeypatch.setattr(service, "PRESS_S", 0.02)
+    work()
+    assert ended == {"phone": "stopped", "page": "answered"}
+    assert [wa.words(m) for m in meta.sent] == ["Working on it.", "Stopped."]
+
+
+@pytest.mark.parametrize("question", ["List the late submittals.", "List each late submittal. " * 80])
+@pytest.mark.parametrize("how", ["refused", "lost"])
+def test_a_card_whose_buttons_did_not_go_is_said_to_wait_on_the_page(meta, question, how):
+    """service._show_card: the last message counts like the others"""
+    user = person()
+    project = project_of(user)
+    sender = connected(user, project)
+    card = prepared(user, project, question)
+    meta.reply = lambda m: (wa.refusal(5) if how == "refused" else "lost") if wa.buttons(m) else None
+    show(user, card)
+    assert "waits for you on the page" in wa.words(meta.to(sender)[-1])
+    before = len(meta.sent)
+    meta.reply = None
+    show(user, card)
+    assert len(meta.sent) == before
+
+
+@pytest.mark.parametrize("both", ["one process", "another process"])
+def test_two_that_show_a_card_at_once_show_it_once(monkeypatch, meta, both):
+    """service._show_cards, service._tell"""
+    user = person()
+    project = project_of(user)
+    sender = connected(user, project)
+    card = prepared(user, project, "List each late submittal. " * 80)
+    real = client.send_text
+
+    async def slow(*args):
+        await asyncio.sleep(0.1)
+        return await real(*args)
+    monkeypatch.setattr(client, "send_text", slow)
+
+    async def go():
+        link = store.link_of(user["id"])["id"]
+
+        async def one(after):
+            await asyncio.sleep(after)
+            if both == "another process":
+                service._locks.clear()  # it knows nothing of this one's locks
+            await service._show_cards(link, user["id"], card["conversation_id"])
+        await asyncio.gather(one(0), one(0.05))
+    asyncio.run(go())
+    said = [wa.words(m) for m in meta.to(sender)]
+    assert not any("on the page" in s for s in said) and len(said) == len(set(said)) and "Start" in wa.buttons(meta.to(sender)[-1])
+
+
+@pytest.mark.parametrize("asked_by,died", [
+    ("the phone", "before the card"), ("the phone", "between its pieces"), ("the page", "before the card")])
+def test_a_card_is_shown_by_the_next_process_when_the_first_one_died(monkeypatch, meta, asked_by, died):
+    """service._cards_owed, service.look"""
+    user = person()
+    project = project_of(user)
+    sender = connected(user, project)
+    card = prepared(user, project, "List each late submittal. " * 80)
+    held, answer = store.link_of(user["id"]), agent_memory.get_messages(card["conversation_id"], limit=None)[-1]["id"]
+    if asked_by == "the phone":
+        whole = deliveries.add(deliveries.row_of(f"{answer}:whatsapp:{held['id']}", "whatsapp", user["id"], project_id=project,
+                                                 conversation_id=card["conversation_id"], message_id=answer, target=held["id"]))
+        assert deliveries.take(whole) and service._cards_owed(service._clock()) == []  # its answer goes first
+        deliveries.split(whole, ["1"])
+        assert service._cards_owed(service._clock()) == []
+        for part in deliveries.parts(whole):
+            deliveries.take(part), deliveries.change(part, state=deliveries.READ)
+        deliveries.settle(whole["key"])
+    if died == "between its pieces":
+        real = service._tell
+
+        async def dies(*args):
+            await real(*args)
+            raise SystemExit
+        monkeypatch.setattr(service, "_tell", dies)
+        with pytest.raises(SystemExit):
+            show(user, card)
+        monkeypatch.setattr(service, "_tell", real)
+    service._locks.clear()
+    work(looks=3)
+    said = meta.to(sender)
+    if asked_by == "the page":
+        assert said == []
+        return
+    assert [bool(wa.buttons(m)) for m in said].count(True) == 1 and "Start" in wa.buttons(said[-1])
+    assert len({wa.words(m) for m in said}) == len(said)
+    service._shown.clear()  # one more process: Meta has it already
+    work()
+    assert len(meta.to(sender)) == len(said)
