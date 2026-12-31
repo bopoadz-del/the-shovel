@@ -23,7 +23,7 @@ from app.core import ask, audit, confirm, deliveries, features, turn_facts, turn
 from app.core.confirm import utc
 from app.core.models import Delivery, WhatsAppInbound as Inbound
 from app.core.offload import off_loop
-from app.core.whatsapp import FEATURE, client, render, store
+from app.core.whatsapp import FEATURE, client, render, site_log, store
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +109,10 @@ def _message(raw: Dict[str, Any], people: Dict[str, Dict[str, Any]]) -> Tuple[Di
     except (ValueError, OverflowError, OSError):
         sent = None
     moved = raw.get("type") == "system" and str(_part(raw, "system").get("type") or "").startswith("user_changed")
+    who = people.get(phone) or next((c for c in people.values() if sender and str(c.get("user_id") or "") == sender), {})
+    name = str(_part(who, "profile").get("name") or "").replace("\0", "").strip()
     return {"id": str(raw["id"]), "sender": sender, "kind": kind if words else store.OTHER, "words": words,
-            "moved": moved, "sent": sent}, phone
+            "moved": moved, "sent": sent, "name": name}, phone
 
 
 def take_in(payload: Dict[str, Any], now: Optional[datetime] = None) -> None:
@@ -373,11 +375,33 @@ def _fixed_reply() -> str:
 
 
 async def _reply_to_stranger(row: Dict[str, Any]) -> None:
-    """The one fixed reply. A process that dies here sends no second one."""
+    """The one fixed reply, or what the site log says to its phone. A process
+    that dies here sends no second one."""
     if not await off_loop(store.move, row["message_id"], store.NEW, state=store.RUNNING):
         return
-    await _send_fixed(store.unseal(row["reply_to_enc"]))
+    to = store.unseal(row["reply_to_enc"])
+    if row["kind"] == store.STRANGER:
+        await _send_fixed(to)
+    else:
+        await _send_from_site_log(row, to)
     await off_loop(store.move, row["message_id"], store.RUNNING, state=store.DONE, reply_to_enc=None)
+
+
+async def _reply_in_order(rows: List[Dict[str, Any]]) -> None:
+    for row in rows:
+        await _reply_to_stranger(row)
+
+
+async def _send_from_site_log(row: Dict[str, Any], to: str) -> None:
+    said, outcome = await off_loop(site_log.reply, row, to), "sent"
+    try:
+        if said["buttons"]:
+            await client.send_buttons(to, said["words"], said["buttons"])
+        else:
+            await client.send_text(to, said["words"])
+    except (client.Refused, client.Lost) as exc:
+        outcome = type(exc).__name__.lower()
+    await audit.arecord("whatsapp_site_log_reply", outcome=outcome, kind=row["kind"], project_id=row["project_id"])
 
 
 async def _send_fixed(to: str) -> None:
@@ -797,6 +821,8 @@ async def _quick(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any]
         await _connecting(held, row, now)
     elif row["kind"] == store.BUTTON:
         await _press(held, row, auth, now)
+    elif row["kind"] == site_log.CONNECTED:
+        await _tell(held, store.about(row["message_id"]), _text(site_log.WORDS[site_log.CONNECTED]))
     else:
         await _tell(held, store.about(row["message_id"]), _text("I can read text here, nothing else yet."))
 
@@ -857,11 +883,15 @@ async def look(clock=_clock) -> None:
     """One look: close what is too old, then take what waits."""
     now = clock()
     await off_loop(deliveries.clean_up, now)
-    for row in await off_loop(store.inbound, Inbound.kind == store.STRANGER, Inbound.state.in_((store.NEW, store.RUNNING))):
+    to_tell: Dict[str, List[Dict[str, Any]]] = {}
+    for row in await off_loop(store.inbound, Inbound.kind.in_((store.STRANGER, *site_log.REPLIED)),
+                              Inbound.state.in_((store.NEW, store.RUNNING))):
         if row["state"] == store.NEW:
-            _start(_replying, store.about(row["message_id"]), _reply_to_stranger(row))
+            to_tell.setdefault(store.mark_of(store.unseal(row["reply_to_enc"])), []).append(row)
         elif row["received_at"] < utc(now - store.LEASE):  # its process died: no second reply
             await off_loop(store.move, row["message_id"], store.RUNNING, state=store.DONE, reply_to_enc=None)
+    for who, rows in to_tell.items():  # one phone is told one thing at a time, in the order it wrote
+        _start(_replying, who, _reply_in_order(rows))
     await _held_no_more(now)
     open_rows = await off_loop(store.inbound, Inbound.link_id.is_not(None),
                                Inbound.state.in_((store.NEW, store.RUNNING)))
