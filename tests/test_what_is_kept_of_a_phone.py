@@ -348,7 +348,7 @@ def test_a_deleted_chat_moves_what_was_still_to_be_asked_to_a_new_one(state, sai
     fresh = store.link(held["id"])["conversation_id"]
     assert fresh != chat and fresh.startswith(f"ws-{project}-")
     assert (after["state"], store.unseal(after["body_enc"])) == ((state, QUESTIONS[0]) if goes_on else (store.DONE, ""))
-    assert after["conversation_id"] == (fresh if goes_on else chat)
+    assert after["conversation_id"] == (fresh if goes_on else None)
 
 
 @pytest.mark.parametrize("on", ["true", "false"])
