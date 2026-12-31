@@ -683,7 +683,7 @@ def outcome(turn_end: Optional[Dict[str, Any]]) -> str:
     """How a run ended, from how its turn ended: the one rule, for a turn that
     just ended and for one found after a crash. An answer stored with no
     ending was stopped, or its ending is not known."""
-    if turn_end is None:
+    if turn_end is None or "complete" not in turn_end:
         return STOPPED
     if turn_end.get("ended") == "asked_input":
         return NEEDS_YOU
