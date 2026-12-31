@@ -1,7 +1,7 @@
 """A stored answer as phone messages.
 
-Nothing is dropped or reworded: a table row becomes "head: column: value", and
-marks a phone does not show are taken off. An answer longer than ``MOST``
+Nothing is dropped or reworded: a table row becomes "column: value; column:
+value", and marks a phone does not show are taken off. An answer longer than ``MOST``
 messages goes as its opening and the whole of it in a file.
 """
 from __future__ import annotations
@@ -22,9 +22,12 @@ _BLOCK = re.compile(r"^\s{0,3}(?:#{1,6}\s|>|[-*+]\s|\d{1,9}[.)]\s|```|~~~)")
 _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"), re.compile(r" "))
 #: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
 _BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
+_QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
+#: The mark of a list's point. What belongs to the point stands below its words.
+_POINT = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s+")
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
-_LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+_LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:\"([^\"]*)\"|'([^']*)'))?\s*\)")
 #: What stands as it is, whatever marks are in it: code, and an address.
 _CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)|[\ue000\ue001]")
 _ADDRESS = re.compile(r"https?://[^\s<>*\ue000]+")
@@ -47,7 +50,7 @@ def _is_table(line: str, below: Optional[str]) -> bool:
 
 def _plain(line: str, mark: str = "*") -> str:
     """One line as a phone shows it: its bold in ``mark``, and the address of a
-    link after its words. What stands in code, and an address, is as it was."""
+    link, with its name where it has one, after its words. What stands in code, and an address, is as it was."""
     kept: List[str] = []
 
     def keep(words: str) -> str:
@@ -55,7 +58,9 @@ def _plain(line: str, mark: str = "*") -> str:
         return f"\ue000{len(kept) - 1}\ue001"
 
     def link(m: "re.Match[str]") -> str:
-        words, address = m.group(1), m.group(2)
+        words, address, name = m.group(1), m.group(2), m.group(3) or m.group(4)
+        if name:
+            return f"{words} ({name}: {keep(address)})"
         return words if back(words) == back(address) else f"{words} ({keep(address)})"
 
     def back(words: str) -> str:
@@ -73,27 +78,23 @@ def _named(head: str, cell: str) -> str:
 
 
 def _table(rows: List[List[str]]) -> List[str]:
-    """The name of the first column, then each row on its own: its first cell,
-    and every other cell under the name of its column. A name that no row
-    needed stands beside the first, and a table of its heads alone is written
-    out: nothing of a table is left out."""
+    """Each row on its own, every cell under the name of its column. The names
+    that no row needed stand before them: nothing of a table is left out."""
     heads, body = rows[0], rows[1:]
-    out, told = [], set()
-    for row in body:
-        named = [_named(heads[i], cell) if i < len(heads) else cell
-                 for i, cell in enumerate(row) if cell and i]
-        told |= {i for i, cell in enumerate(row) if cell and i}
-        if named and not row[0]:
-            told.add(0)
-        first = row[0] or (heads[0] if named else "")
-        out.append(f"{first}: {'; '.join(named)}" if named and first else "; ".join(named) or first)
+    told = {i for row in body for i, cell in enumerate(row) if cell}
+    out = ["; ".join(_named(heads[i] if i < len(heads) else "", cell) for i, cell in enumerate(row) if cell) for row in body]
     return [line for line in [" | ".join(h for i, h in enumerate(heads) if h and i not in told), *out] if line]
+
+
+def _written(table: List[List[str]], point: str) -> List[str]:
+    """A table's lines, the first after the mark of the point it stands in."""
+    return [f"{' ' * len(point) if n else point}{_plain(row)}" for n, row in enumerate(_table(table))]
 
 
 def as_text(markdown: str) -> str:
     out: List[str] = []
     table: List[List[str]] = []
-    fence, lines, at = "", (markdown or "").splitlines(), 0
+    fence, point, lines, at = "", "", (markdown or "").splitlines(), 0
     while at < len(lines):
         line, below = lines[at], lines[at + 1] if at + 1 < len(lines) else None
         at += 1
@@ -106,10 +107,19 @@ def as_text(markdown: str) -> str:
         if table and line.strip() and not _BLOCK.match(line):
             table.append(_cells(line))
             continue
-        out += [_plain(row) for row in _table(table)] if table else []
+        out += _written(table, point) if table else []
         table = []
-        if _is_table(line, below):
-            table = [_cells(line)]
+        if _QUOTE.match(line):  # read as what it would be with no mark before it
+            said = [_QUOTE.sub("", line)]
+            while at < len(lines) and _QUOTE.match(lines[at]):
+                said.append(_QUOTE.sub("", lines[at]))
+                at += 1
+            out += [f"> {told}" for told in as_text("\n".join(said)).split("\n")]
+            continue
+        found = _POINT.match(line)
+        point = found.group(0) if found and below is not None and below.startswith(" " * found.end()) else ""
+        if _is_table(line[len(point):], below):
+            table = [_cells(line[len(point):])]
             at += 1  # the line of rules says nothing
             continue
         if mark:
@@ -118,7 +128,7 @@ def as_text(markdown: str) -> str:
             continue
         heading = _HEADING.match(line)
         out.append(f"*{_plain(heading.group(1), '')}*" if heading and heading.group(1) else _plain(line))
-    out += [_plain(row) for row in _table(table)] if table else []
+    out += _written(table, point) if table else []
     return "\n".join(out).strip()
 
 
@@ -149,16 +159,17 @@ def answer(markdown: str) -> Tuple[List[str], bool]:
     return [f"{pieces[0]}\n\nThis is the opening. The whole answer is in the file below."], True
 
 
-def foot(sources: Sequence[str], project: str, url: str) -> str:
-    """The last message: the documents and pages, the project, and the chat."""
+def foot(sources: Sequence[str], project: str, url: str, size: int = SIZE) -> List[str]:
+    """What ends an answer: the documents and pages, the project, and the chat.
+    One message, or more of at most ``size`` where the documents are many."""
     lines = ["*Sources*", *(f"• {s}" for s in sources), ""] if sources else []
-    return "\n".join([*lines, f"Project: {project}", *([url] if url else [])])
+    return cut("\n".join([*lines, f"Project: {project}", *([url] if url else [])]), size)
 
 
-def card(card: dict) -> List[str]:
-    """A card, whole: its title, rows and note."""
+def card(card: dict, size: int = SIZE) -> List[str]:
+    """A card, whole: its title, rows and note, in pieces of at most ``size``."""
     rows = [f"*{head}:* {value}" for head, value in card.get("rows") or []]
-    return cut("\n".join(filter(None, [f"*{card.get('title') or ''}*", *rows, card.get("note")])))
+    return cut("\n".join(filter(None, [f"*{card.get('title') or ''}*", *rows, card.get("note")])), size)
 
 
 def hidden(address: Optional[str]) -> str:
