@@ -157,7 +157,7 @@ def build(*, turn: str, question: str, rounds: List[Dict[str, Any]], final_answe
           messages: Optional[List[Dict[str, Any]]] = None,
           target_calls: Optional[List[Dict[str, Any]]] = None,
           private_tools: Iterable[str] = (),
-          private_messages: Iterable[str] = ()) -> Dict[str, Any]:
+          private_messages: Iterable[str] = (), channel: str = "") -> Dict[str, Any]:
     """The record of one answered turn. Raises ``ValueError`` on an unknown
     ending or question set -- a record whose set is unknown could leak a
     held-back question. ``system``, ``tools_offered``, ``messages`` and
@@ -166,7 +166,8 @@ def build(*, turn: str, question: str, rounds: List[Dict[str, Any]], final_answe
     arguments and results are the user's own, and ``private_messages`` the
     texts the platform told the model about the user's own things: neither is
     kept (``without_private``), and the record is marked ``private``, so it
-    never becomes a training row."""
+    never becomes a training row. ``channel`` is given when the turn, or
+    an earlier one of its chat, came over one nothing may be learned from."""
     private_tools, private_messages = sorted(set(private_tools)), [m for m in private_messages if m]
     is_private = bool(private_messages) or any(
         call.get("tool") in private_tools for call in target_calls or [])
@@ -194,6 +195,7 @@ def build(*, turn: str, question: str, rounds: List[Dict[str, Any]], final_answe
         # The turn used the user's own things (an earlier chat): what they
         # held is not in this record, and the record is never a training row.
         **({"private": True} if is_private else {}),
+        **({"channel": channel} if channel else {}),
         "full": full_turn(system=system, tools=tools_offered or [], messages=messages or [],
                           target_calls=target_calls or [], final_answer=final_answer),
     }
@@ -231,6 +233,8 @@ def gate_failures(record: Dict[str, Any]) -> List[str]:
         fails.append("question_set")
     if record.get("private"):
         fails.append("private")
+    if record.get("channel"):
+        fails.append("channel")
     return fails
 
 

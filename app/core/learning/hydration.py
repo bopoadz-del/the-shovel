@@ -455,12 +455,15 @@ def _collect_project_messages(
     project_id: str, window_start: str, window_end: str
 ) -> List[Dict[str, Any]]:
     """All messages across the project's conversations whose timestamp falls
-    inside the window. Returned in oldest-first order across conversations."""
+    inside the window. Returned in oldest-first order across conversations. A
+    chat nothing may be learned from is left out."""
     from app.core import agent_memory
 
     convs = agent_memory.list_conversations(project_id=project_id)
     out: List[Dict[str, Any]] = []
     for c in convs:
+        if agent_memory.taught_nothing(c["id"]):
+            continue
         msgs = agent_memory.get_messages(c["id"], limit=500)
         for m in msgs:
             ts = m.get("created_at") or ""

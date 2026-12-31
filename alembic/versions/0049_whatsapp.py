@@ -43,7 +43,6 @@ def upgrade() -> None:
             *_must("password_mark"),
             sa.Column("time_zone", sa.String(), nullable=False, server_default=""),
             *_maybe("project_id", "conversation_id"),
-            sa.Column("colleagues_may_write", sa.Boolean(), nullable=False, server_default=sa.text("false")),
             *_maybe("last_inbound_at", "turn_owner", "turn_lease_until"), *_must("created_at"),
         )
         op.create_index("ix_whatsapp_links_code_hash", "whatsapp_links", ["code_hash"])
