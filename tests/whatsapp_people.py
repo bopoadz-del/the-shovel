@@ -1,7 +1,6 @@
 """People and their connected phones, for the tests of WhatsApp."""
 from __future__ import annotations
 
-import hashlib
 import os
 from datetime import datetime, timezone
 from unittest import mock
@@ -14,7 +13,7 @@ from app.core.db import SessionLocal
 from app.core.models import WhatsAppInbound, WhatsAppLink, WhatsAppStranger
 from app.core.whatsapp import store
 from tests._fixture_values import PASSWORD
-from tests.meta_on_this_machine import SETTINGS
+from tests.meta_on_this_machine import SETTINGS, number_of
 
 NOW = datetime(2026, 3, 2, 6, 0, tzinfo=timezone.utc)
 QUESTIONS = ["List the late submittals.", "ما هي المستندات المتأخرة؟"]
@@ -32,11 +31,6 @@ def project_of(user, name="Synthetic", allowed=True):
     if allowed:
         store.allow_project(made, user["id"], True)
     return made
-
-
-def number_of(sender):
-    """Each person has a number of their own, as on WhatsApp."""
-    return f"971{int(hashlib.sha256(sender.encode()).hexdigest()[:8], 16) % 10 ** 8:08d}1234"
 
 
 def connected(user, project=None, phone=None, now=None):
