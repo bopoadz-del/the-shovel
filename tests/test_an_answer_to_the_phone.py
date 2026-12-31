@@ -16,9 +16,10 @@ from app.core.db import SessionLocal
 from app.core.models import Delivery, Project, WhatsAppLink
 from app.core.whatsapp import client, render, service, store
 from app.routers import exports
+from app.routers import whatsapp as door
 from tests import meta_on_this_machine as wa
 from tests.whatsapp_people import QUESTIONS, change, chat_of, connected, person, phone, project_of
-from tests.whatsapp_steps import delivery, marks, to_deliver, wholes, work
+from tests.whatsapp_steps import delivery, marks, signed_in, to_deliver, wholes, work
 from tests.whatsapp_people import kept  # noqa: F401 -- a fixture
 from tests.whatsapp_steps import meta, on, web  # noqa: F401 -- fixtures
 
@@ -586,13 +587,14 @@ def test_an_answers_document_and_its_sources_are_the_pages_own(name, words):
 
 @pytest.mark.parametrize("name,offer", [("Spec.pdf", "Would you like me to price the 45 m2 slab?"), ("مواصفات.pdf", "هل أسعّر البلاطة ٤٥ م٢؟")])
 def test_the_file_of_a_long_answer_leaves_no_line_and_no_number_out(name, offer):
-    """exports.answer_as_word, markdown_docx.render_markdown_into_docx"""
+    """exports.answer_as_word, app.lib.markdown_docx.render_markdown_into_docx"""
     from docx import Document
 
     lines = ["Order of work:", "1. Dig.", "2. Blind.", f"The cover is 50 mm [{name}, p. 12].", "5. Pour.", "6. Cure.", f"Source: {name} p. 77", offer]
-    data, _file = exports.answer_as_word("Synthetic", "\n\n".join(lines), [{"document": name, "section": "p. 4", "marker": 1}], "c-1")
-    held = [p.text for p in Document(io.BytesIO(data)).paragraphs]
-    assert [line for line in held if line in lines] == lines and any(name in h and "p. 4" in h for h in held)
+    data, _file = exports.answer_as_word("Synthetic", "\n\n".join(["## Slab", *lines]), [{"document": name, "section": "p. 4", "marker": 1}], "c-1")
+    of = Document(io.BytesIO(data)).paragraphs
+    held = [p.text for p in of]
+    assert ("Slab", "Heading 2") in [(p.text, p.style.name) for p in of] and [line for line in held if line in lines] == lines and any(name in h and "p. 4" in h for h in held)
 
 
 @pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])
@@ -619,3 +621,27 @@ def test_an_answer_of_which_only_the_notice_arrived_did_not_arrive(monkeypatch, 
     for part in deliveries.parts(row):
         deliveries.report(part["id"], part["attempt"], deliveries.READ)
     assert deliveries.get(row["id"], user["id"])["state"] == deliveries.READ
+
+
+@pytest.mark.parametrize("tail,shown", [("1234", "WhatsApp, the phone ending 1234"), (None, "WhatsApp")])
+def test_the_place_an_answer_goes_to_is_the_phone_in_use(tail, shown):
+    """service._place"""
+    user, _project, held = phone()
+    change(WhatsAppLink, WhatsAppLink.id == held["id"], shown_tail=tail)
+    assert service._place(user["id"]) == deliveries.Place("whatsapp", held["id"], shown, "WhatsApp")
+    change(WhatsAppLink, WhatsAppLink.id == held["id"], state=store.PENDING)
+    assert service._place(user["id"]) is None is service._place(person()["id"])
+
+
+@pytest.mark.parametrize("code,told", [(client.NO_TOKEN, True), (client.NO_PAYMENT, True), (client.WINDOW_CLOSED, False)])
+def test_an_admin_is_told_what_whatsapp_refused_last(web, code, told):
+    """whatsapp._trouble: what only the owner of the number can put right"""
+    admin, user = person("admin"), person()
+    project = project_of(user)
+    connected(user, project)
+    row = to_deliver(user, project, "It is 42 days.")
+    at = "2099-01-01T00:00:00+00:00"
+    change(Delivery, Delivery.id == row["id"], state=deliveries.FAILED, error_code=code, updated_at=at)
+    said = web.get("/v1/whatsapp", headers=signed_in(admin)).json()["trouble"]
+    assert (said == {"reason": service.WORDS[code], "at": at}) is told
+    assert "trouble" not in web.get("/v1/whatsapp", headers=signed_in(user)).json() and (door._trouble() == said)
