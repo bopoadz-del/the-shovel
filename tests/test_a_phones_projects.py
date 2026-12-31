@@ -19,6 +19,7 @@ pytestmark = pytest.mark.usefixtures("on")
 @pytest.mark.parametrize("role,shared,status", [("user", False, 404), ("admin", False, 404), ("user", True, 403),
                                                ("admin", True, 200)])
 def test_the_owner_or_an_admin_who_can_open_it_allows_a_project(web, role, shared, status):
+    """app.routers.whatsapp: read_project, allow_project"""
     owner, other = person(), person(role)
     project = project_of(owner, allowed=False)
     if shared:  # a project every user may open
@@ -37,6 +38,7 @@ def test_the_owner_or_an_admin_who_can_open_it_allows_a_project(web, role, share
 
 @pytest.mark.parametrize("known", [True, False])
 def test_the_page_chooses_the_project_the_phone_asks_in(web, known):
+    """app.routers.whatsapp: choose_project"""
     user, project, held = phone()
     other = project_of(user, "Another", allowed=known)
     place(held["id"], project, "chat-1")
