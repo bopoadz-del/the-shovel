@@ -8,7 +8,9 @@ holds ids, counts and a state, never contents. A reply that was lost is
 sends, and only the process that holds the row (``worker`` and ``attempt``)
 may go on with it. A delivery of several messages is one row that stands for
 the whole (``part`` "") and one row for each part, whose key begins with the
-whole's. The parts are what goes out; the whole shows the weakest of them.
+whole's. The parts are what goes out; the whole shows the weakest of them. A
+stored answer always goes as parts, also when it is one message: while none is
+written, nothing of it has left.
 """
 from __future__ import annotations
 
@@ -226,9 +228,17 @@ def split(whole: Dict[str, Any], names: Sequence[str], now: Optional[datetime] =
           instead_of: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
     """The rows of the parts of these names, all written at once before the
     first one goes, in the place of those (``instead_of``) that still wait but
-    are not what goes out now."""
+    are not what goes out now. None are written once the whole was closed or
+    another process has it."""
     try:
         with SessionLocal() as session:
+            # Written first, so it is held until the parts are there: ``forget_chat`` comes before or after.
+            if not session.execute(update(Delivery).where(
+                    Delivery.id == whole["id"], Delivery.state == whole["state"], Delivery.attempt == whole["attempt"],
+                    Delivery.worker.is_(None) if whole["worker"] is None else Delivery.worker == whole["worker"],
+            ).values(updated_at=utc())).rowcount:
+                logger.info("delivery %s is no longer held here; no part is written", whole["id"])
+                return parts(whole)
             session.execute(delete(Delivery).where(
                 Delivery.id.in_([p["id"] for p in instead_of]), Delivery.state == WAITING))
             session.add_all(row_of(
@@ -383,9 +393,14 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 
 def forget_chat(conversation_id: str) -> int:
-    """The chat was cleared or deleted: what has not left yet does not leave."""
-    return _close(rows(Delivery.conversation_id == conversation_id, Delivery.state == WAITING),
-                  FAILED, CHAT_DELETED)
+    """The chat was cleared or deleted: what has not left yet does not leave.
+    First those that are held with no part written, then what waits: parts
+    written in between are among those."""
+    held = [r for r in rows(Delivery.conversation_id == conversation_id, Delivery.state == WRITING,
+                            Delivery.part == "", Delivery.message_id.is_not(None)) if not parts(r)]
+    closed = _close(held, FAILED, CHAT_DELETED)
+    return closed + _close(rows(Delivery.conversation_id == conversation_id, Delivery.state == WAITING),
+                           FAILED, CHAT_DELETED)
 
 
 def give_up_waiting(now: Optional[datetime] = None) -> int:
