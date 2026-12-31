@@ -62,6 +62,15 @@ async def _connected(_is_on: None = Depends(_on), auth: Dict[str, Any] = Depends
     return auth
 
 
+def _something_sends() -> None:
+    if not deliveries.any_on():
+        raise HTTPException(404, "Not found")
+
+
+async def _of_deliveries(_is_on: None = Depends(_something_sends), auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
+    return auth
+
+
 router = APIRouter()
 
 
@@ -196,19 +205,19 @@ async def allow_project(project_id: str, allow: Allow, auth: dict = Depends(_con
 
 
 @router.get("/v1/deliveries")
-async def list_deliveries(conversation_id: str = Query(..., min_length=1), auth: dict = Depends(_person)):
+async def list_deliveries(conversation_id: str = Query(..., min_length=1), auth: dict = Depends(_of_deliveries)):
     found = await off_loop(deliveries.listing, auth["user_id"], conversation_id)
-    return {"deliveries": [deliveries.shown(r) for r in found]}
+    return {"deliveries": [await deliveries.shown_to(r, auth) for r in found]}
 
 
 @router.get("/v1/deliveries/{delivery_id}")
-async def read_delivery(delivery_id: str, auth: dict = Depends(_person)):
+async def read_delivery(delivery_id: str, auth: dict = Depends(_of_deliveries)):
     row = await off_loop(deliveries.get, delivery_id, auth["user_id"])
     if row is None or not deliveries.on(row["kind"]):
         raise HTTPException(404, "Not found")
-    return deliveries.shown(row)
+    return await deliveries.shown_to(row, auth)
 
 
 @router.post("/v1/deliveries/{delivery_id}/again")
-async def send_again(delivery_id: str, auth: dict = Depends(_person)):
-    return deliveries.shown(await deliveries.again(delivery_id, auth))
+async def send_again(delivery_id: str, auth: dict = Depends(_of_deliveries)):
+    return await deliveries.shown_to(await deliveries.again(delivery_id, auth), auth)

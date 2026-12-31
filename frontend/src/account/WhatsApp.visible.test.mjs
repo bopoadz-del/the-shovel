@@ -379,7 +379,7 @@ test('in the chat, each answer says where it went; it is read once on opening an
   assert.equal(lines().at(-1), 'WhatsApp: delivered')
 })
 
-for (const [first, last, words] of [['waiting', 'delivered', 'delivered'], ['writing', 'unknown', 'not known whether it arrived']]) {
+for (const [first, last, words] of [['waiting', 'read', 'read'], ['writing', 'failed', 'could not be sent in full']]) {
   test(`what is still going out (${first}) is read again until it settles, and then no more`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const beat = async () => { await act(async () => t.mock.timers.tick(10_000)); await settle() }
@@ -430,4 +430,73 @@ test('with nothing sent, nothing is shown under the answers', async () => {
   const host = await open(`/projects/p7?chat=${CHAT}`)
   assert.match(host.querySelector('.chat-list').textContent, /An answer\./)
   assert.ok(!host.querySelector('.deliveries'))
+})
+
+for (const [last, words, more] of [['read', 'WhatsApp: read', {}], ['failed', 'WhatsApp: could not be sent in fullSend again', { again: true }]]) {
+  test(`one that went is read again, slower, until the phone says more (${last})`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const beat = async (ms) => { await act(async () => t.mock.timers.tick(ms)); await settle() }
+    const reads = () => asked('GET /v1/deliveries').length
+    api.chats = { [CHAT]: talk('m1', 'An answer.') }
+    api.sent = { [CHAT]: [sent('d1', { state: 'sent' })] }
+    dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+    const host = await open()
+    await beat(30_000)
+    await beat(30_000)
+    assert.equal(reads(), 2)
+    api.sent = { [CHAT]: [sent('d1', { state: last, ...more })] }
+    await beat(30_000)
+    assert.equal(reads(), 3)
+    assert.equal(host.querySelector('.chat-list .deliveries').textContent, words)
+    await beat(3_600_000)
+    assert.equal(reads(), 3)
+  })
+}
+
+test('one the phone never reports on is not read for ever', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  api.chats = { [CHAT]: talk('m1', 'An answer.') }
+  api.sent = { [CHAT]: [sent('d1', { state: 'delivered' })] }
+  dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+  await open()
+  for (let i = 0; i < 12; i++) { await act(async () => t.mock.timers.tick(3_600_000)); await settle() }
+  assert.equal(asked('GET /v1/deliveries').length, 7)
+})
+
+for (const written of ['with the answer', 'just after it']) {
+  test(`an answer asked for on the phone that lands on the open page says where it went (its row ${written})`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const beat = async (ms) => { await act(async () => t.mock.timers.tick(ms)); await settle() }
+    const [question, answer] = talk('m1', 'It is 42 days.')
+    api.chats = { [CHAT]: [question] }
+    dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+    const host = await open()
+    assert.ok(!host.querySelector('.deliveries'))
+    api.chats = { [CHAT]: [question, answer] }
+    if (written === 'with the answer') api.sent = { [CHAT]: [sent('d1', { state: 'read' })] }
+    for (let i = 0; i < 20 && !/42 days/.test(host.textContent); i++) await beat(1_000)
+    assert.match(host.textContent, /42 days/)
+    if (written !== 'with the answer') {
+      api.sent = { [CHAT]: [sent('d1', { state: 'read' })] }
+      await beat(5_000)
+    }
+    assert.equal(host.querySelector('.chat-list .deliveries').textContent, 'WhatsApp: read')
+  })
+}
+
+test('a press does not lose what a read under way was to say', async () => {
+  api.chats = { [CHAT]: [...talk('m1', 'The first.'), ...talk('m2', 'The second.')] }
+  api.sent = { [CHAT]: [sent('d2', { message_id: 'm2', state: 'failed', again: true })] }
+  dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+  const host = await open()
+  let free
+  api.wait['GET /v1/deliveries'] = new Promise((resolve) => { free = resolve })
+  await fill(host.querySelector('textarea[aria-label="Chat message"]'), 'And now?')
+  await press(host.querySelector('button[aria-label="Send message"]'))
+  await press(button(host, 'Send again'))
+  api.sent = { [CHAT]: [sent('d1', { message_id: 'm1' }), sent('d2', { message_id: 'm2', state: 'read' })] }
+  free()
+  await settle()
+  assert.deepEqual([...host.querySelectorAll('.chat-list .deliveries')].map((l) => l.textContent).slice(0, 2),
+    ['WhatsApp: delivered', 'WhatsApp: read'])
 })
