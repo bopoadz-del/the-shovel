@@ -321,8 +321,10 @@ async def _send_parts(row: Dict[str, Any]) -> None:
     answer. The parts of the answer are written down beside the notice and end
     as not sent, so that the whole never shows as arrived when only the notice
     did, and a later press sends them."""
-    auth = await _user_of(row["user_id"])
-    held = await _may_go(row, auth)
+    async def may() -> Dict[str, Any]:  # the user is read anew each time: a role may be taken away too
+        return await _may_go(row, await _user_of(row["user_id"]))
+
+    held = await may()
     in_time = _window_open(held, _clock())
     messages: Dict[str, Message] = {str(n): m for n, m in enumerate(await _messages(row), 1)}
     answer = list(messages)
@@ -330,7 +332,7 @@ async def _send_parts(row: Dict[str, Any]) -> None:
         messages = {NOTICE: lambda to, mark: client.send_notice(to, client.setting("WHATSAPP_READY_TEMPLATE"), mark)}
 
     async def still() -> None:
-        now_held = await _may_go(row, auth)
+        now_held = await may()
         if in_time and not _window_open(now_held, _clock()):
             raise deliveries.NotNow(KIND, client.WINDOW_CLOSED)
     parts = await off_loop(deliveries.parts, row)
@@ -346,7 +348,7 @@ async def _send_parts(row: Dict[str, Any]) -> None:
             continue
         if not await off_loop(deliveries.change, row, beat_at=utc()):
             return  # another process has it
-        held = await _may_go(row, auth)  # each part is asked anew: much can change between two
+        held = await may()  # each part is asked anew: much can change between two
         if in_time and not _window_open(held, _clock()):
             await _send_parts(row)  # the 24 hours ended between two parts: the notice goes now
             return

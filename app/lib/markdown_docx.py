@@ -40,18 +40,20 @@ __all__ = [
     "render_markdown_into_docx",
     "strip_inline_markdown",
     "split_blocks",
+    "cells_of",
 ]
 
-# Inline spans, longest delimiter first so ** wins over *.
-# Each alternative demands a non-space just inside the delimiters, so "2 * 3 *
-# 4" and a bare asterisk are left alone.
+# Inline spans: code as it stands, else one, two or three "*" on both sides.
+# A mark opens and closes only at the edge of a word, with no space inside it:
+# "13*20*1.5", "(a)**2**(b)" and "2 * 3 * 4" are figures, not emphasis, and
+# without its marks 13`20` would read as one figure.
 _INLINE_RE = re.compile(
-    r"(?P<code>`(?P<code_t>[^`\n]+?)`)"
-    r"|(?P<bold>\*\*(?P<bold_t>[^\s*](?:[^*]*[^\s*])?)\*\*)"
-    r"|(?P<ital>\*(?P<ital_t>[^\s*](?:[^*]*[^\s*])?)\*)"
+    r"(?P<code>(?<![\w`])`(?P<code_t>[^`\n]+?)`(?![\w`]))"
+    r"|(?<![\w*)\]\\])(?P<mark>\*{1,3})(?=[^\s*])(?P<marked>.+?)(?<=[^\s*\\])(?P=mark)(?![\w*(\[])"
 )
+_STYLES = {"*": "italic", "**": "bold", "***": "bold"}
 
-_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<text>.+?)\s*#*$")
+_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<text>.+?)(?:\s+#+)?\s*$")
 _BULLET_RE = re.compile(r"^\s{0,6}[-*•]\s+(?P<text>.+)$")
 _NUMBER_RE = re.compile(r"^\s{0,6}(?P<no>\d+[.)])\s+(?P<text>.+)$")
 _QUOTE_RE = re.compile(r"^\s{0,3}>\s?(?P<text>.*)$")
@@ -60,19 +62,31 @@ _FENCE_RE = re.compile(r"^\s{0,3}(?:```|~~~)(?P<lang>[A-Za-z0-9+#-]*)\s*$")
 _TABLE_SEP_CELL_RE = re.compile(r"^:?-{1,}:?$")
 
 
+#: A bar that divides two cells. One after a backslash stands in its cell, and two backslashes are a backslash.
+_BAR = re.compile(r"\\[\\|]|(\|)")
+
+
+def cells_of(line: str) -> List[str]:
+    """The cells of one row, divided as the page divides them. What stands
+    before the first bar or after the last is a cell only when it says something."""
+    bars = [found.start(1) for found in _BAR.finditer(line) if found.group(1)]
+    cells = [line[a:b] for a, b in zip([0, *(bar + 1 for bar in bars)], [*bars, len(line)])]
+    if not cells[0].strip(" \t"):
+        cells = cells[1:]
+    if cells and not cells[-1].strip(" \t"):
+        cells = cells[:-1]
+    return [cell.strip().replace("\\|", "|") for cell in cells]
+
+
 def _is_table_row(line: str) -> bool:
     s = line.strip()
     return s.startswith("|") and s.endswith("|") and s.count("|") >= 2
 
 
-def _table_cells(line: str) -> List[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
-
-
 def _is_table_separator(line: str) -> bool:
     if not _is_table_row(line):
         return False
-    cells = _table_cells(line)
+    cells = cells_of(line)
     return bool(cells) and all(_TABLE_SEP_CELL_RE.match(c.replace(" ", "")) for c in cells)
 
 
@@ -84,10 +98,8 @@ def iter_inline(text: str) -> Iterable[Tuple[str, str]]:
             yield ("", text[pos:m.start()])
         if m.group("code"):
             yield ("code", m.group("code_t"))
-        elif m.group("bold"):
-            yield ("bold", m.group("bold_t"))
-        else:
-            yield ("italic", m.group("ital_t"))
+        else:  # what stands inside may hold marks of its own; they come off, its words stay
+            yield (_STYLES[m.group("mark")], strip_inline_markdown(m.group("marked")))
         pos = m.end()
     if pos < len(text or ""):
         yield ("", text[pos:])
@@ -140,7 +152,7 @@ def split_blocks(text: str) -> List[dict]:
             rows: List[List[str]] = []
             while i < len(lines) and _is_table_row(lines[i]):
                 if not _is_table_separator(lines[i]):
-                    rows.append(_table_cells(lines[i]))
+                    rows.append(cells_of(lines[i]))
                 i += 1
             if rows:
                 blocks.append({"kind": "table", "rows": rows})

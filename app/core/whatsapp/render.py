@@ -14,23 +14,27 @@ from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock, blockquote, fence, heading, hr, html_block, list_block
 from markdown_it.rules_block.html_block import HTML_SEQUENCES
 
+from app.lib.markdown_docx import cells_of
+
 logger = logging.getLogger(__name__)
 
 MOST = 4
 SIZE = 3500
 
-#: A bar that divides two cells. One after a backslash stands in its cell, and two backslashes are a backslash.
-_BAR = re.compile(r"\\[\\|]|(\|)")
 #: The line of rules under a table's head: for each column a run of "-", with ":" at its ends or not.
 _RULES = re.compile(r"(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?")
 #: What the page reads a line as before it reads it as a table's.
 _SOONER = (fence, blockquote, hr, list_block, html_block, heading)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 #: Where a piece may end, the best first. A space between two digits is inside
-#: a figure, and is taken only where nothing else is left.
-_ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"), re.compile(r" "))
+#: a figure, and is taken only where no mark that no figure holds is left; then
+#: come a comma that parts no thousands, a mark that may join two figures, and a
+#: place between two letters. Only a run longer than a piece is cut as it stands.
+_ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"),
+         re.compile(r"[;؛،|)\]}]|,(?!\d{3}(?!\d))"), re.compile(r" "), re.compile(r"[^\w\s.٫٬+−±$€£¥%°#(\[{-]"),
+         re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])"))
 #: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
-_BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
+_BOLD = re.compile(r"(?<![\w*)\]])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*(\[])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
 _LINES = re.compile(r"\r\n|\r|\n")
 _QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
@@ -39,18 +43,6 @@ _LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:
 _CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)|[\ue000\ue001]")
 _ADDRESS = re.compile(r"https?://[^\s<>*\ue000]+")
 _KEPT = re.compile("\ue000(\\d+)\ue001")
-
-
-def _cells(line: str) -> List[str]:
-    """The cells of one row, divided as the page divides them. What stands
-    before the first bar or after the last is a cell only when it says something."""
-    bars = [found.start(1) for found in _BAR.finditer(line) if found.group(1)]
-    cells = [line[a:b] for a, b in zip([0, *(bar + 1 for bar in bars)], [*bars, len(line)])]
-    if not cells[0].strip(" \t"):
-        cells = cells[1:]
-    if cells and not cells[-1].strip(" \t"):
-        cells = cells[:-1]
-    return [cell.strip().replace("\\|", "|") for cell in cells]
 
 
 def _line(state: StateBlock, at: int) -> str:
@@ -105,7 +97,7 @@ def _page_table(state: StateBlock, start: int, end: int, silent: bool) -> bool:
     rules = _line(state, under)
     if not _RULES.fullmatch(rules) or not ("|" in rules or ":" in rules):
         return False
-    if len(_cells(_line(state, start))) != len(re.findall(r"-+", rules)):
+    if len(cells_of(_line(state, start))) != len(re.findall(r"-+", rules)):
         return False
     last, depth, tokens = state.env.get(_AFTER, (None, 0, 0))
     if last == start and state.level < depth and not any(token.nesting == 1 for token in state.tokens[tokens:]):
@@ -256,7 +248,7 @@ def _read(lines: Sequence[str]) -> Tuple[Dict[int, int], Dict[int, Tuple[int, st
             code.update(dict.fromkeys(range(*token.map), quotes))
         elif token.type == "table_open":
             rows = token.meta["rows"]
-            tables[token.map[0]] = (token.map[1], lines[rows[0][0]][:rows[0][1]], [_cells(lines[n][at:]) for n, at in rows])
+            tables[token.map[0]] = (token.map[1], lines[rows[0][0]][:rows[0][1]], [cells_of(lines[n][at:]) for n, at in rows])
     return code, tables
 
 
