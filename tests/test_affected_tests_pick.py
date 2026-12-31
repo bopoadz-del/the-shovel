@@ -165,6 +165,8 @@ def test_a_migration_that_does_anything_else_runs_everything(small, up):
 @pytest.mark.parametrize("path, status, text", [
     ("alembic/versions/0001_first.py", "M", _migration(TABLE)), ("alembic/versions/0001_first.py", "D", None),
     ("alembic/env.py", "A", _migration(TABLE)), ("alembic/versions/notes.sql", "A", "x"),
+    ("alembic/versions/2.py", "A", _migration(TABLE + "\ncontext.execute('DELETE FROM people')", "from alembic import context, op")),
+    ("alembic/versions/2.py", "A", _migration(TABLE + "\nalembic.op.execute('DELETE FROM people')", "import alembic\nfrom alembic import op")),
     ("alembic/versions/2.py", "A", _migration(TABLE + "\no.drop_table('people')", "from alembic import op as o")),
     ("alembic/versions/2.py", "A", _migration(TABLE + "\ndrop_table('people')", "from alembic.op import drop_table")),
     ("alembic/versions/2.py", "A", _migration(TABLE, "from app.core import models")),

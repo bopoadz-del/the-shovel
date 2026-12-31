@@ -132,9 +132,14 @@ def only_adds(path: str, status: str, new: str | None) -> bool:
     return all(_adds_safely(name, call, made) for name, call in calls)
 
 
+RUNS_SQL = {"execute", "executemany", "exec_driver_sql", "scalar", "scalars", "connection", "cursor"}
+
+
 def _only_looks(nodes: Sequence[ast.AST]) -> bool:
     """Whether the connection is asked only what is there: it goes to
-    ``inspect`` and nowhere else, so nothing but ``op`` can write."""
+    ``inspect`` and nowhere else, and nothing by another road runs SQL."""
+    if any(isinstance(n, ast.Attribute) and n.attr in RUNS_SQL for n in nodes):
+        return False
     looked = {id(a) for n in nodes if isinstance(n, ast.Call) and ast.unparse(n.func).rpartition(".")[2] == "inspect" for a in n.args}
     binds = {id(n) for n in nodes if isinstance(n, ast.Call) and ast.unparse(n.func) == "op.get_bind"}
     held = [n for n in nodes if isinstance(n, ast.Assign) and id(n.value) in binds]
