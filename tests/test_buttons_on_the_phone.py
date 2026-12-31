@@ -111,7 +111,7 @@ def test_stop_stops_the_turn_it_names_and_no_other(web, meta, model, stale):
         starts = [m for m in meta.to(sender) if "Stop" in wa.buttons(m)]
         button = old or wa.buttons(starts[-1])["Stop"]
         await asyncio.to_thread(service.take_in, wa.payload([wa.message(sender, button=button)]))
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(1.5 if stale else 60)  # Stop ends this wait, however late a busy machine reads it
     model.hold = press
     wa.post(web, wa.message(sender, text=QUESTIONS[0]))
     work()
