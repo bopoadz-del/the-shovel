@@ -95,7 +95,7 @@ def test_a_project_is_chosen_on_the_phone_while_it_is_allowed(meta, open_still):
     service.take_in(wa.payload([wa.message(held["wa_user_id"], button=f"project:{other}")]))
     work()
     assert store.link(held["id"])["project_id"] == (other if open_still else project)
-    assert [wa.words(m) for m in meta.sent] == ["This phone asks in Another now." if open_still else service.NOT_ALLOWED]
+    assert [wa.words(m) for m in meta.sent] == ["This phone asks in Another now." if open_still else service.WORDS[service.NOT_ALLOWED]]
 
 
 @pytest.mark.parametrize("pressed,connected", [("notme:", False), ("notme:another", True), ("card:yes", True)])
@@ -109,7 +109,7 @@ def test_a_phone_is_taken_off_by_its_own_not_me_alone(meta, pressed, connected):
 
 
 @pytest.mark.parametrize("ends", ["allowance", "access", None])
-def test_a_project_that_closed_is_not_asked_in(meta, ends):
+def test_a_project_that_closed_is_not_asked_in(monkeypatch, meta, ends):
     """service._in_an_open_project"""
     user, project, held = phone()
     if ends == "allowance":
@@ -118,6 +118,14 @@ def test_a_project_that_closed_is_not_asked_in(meta, ends):
         change(Project, Project.id == project, user_id=person()["id"])
     assert asyncio.run(service._in_an_open_project(project, user["id"])) is (ends is None)
     assert not asyncio.run(service._in_an_open_project(None, user["id"]))
-    service.take_in(wa.payload([wa.message(held["wa_user_id"], text=QUESTIONS[1])]))
+    asked = []
+
+    async def turn(*args):
+        asked.append(args[1]["message_id"])
+        store.move(asked[0], store.NEW, state=store.DONE)
+        return True
+    monkeypatch.setattr(service, "_turn", turn)
+    came = wa.message(held["wa_user_id"], text=QUESTIONS[1])
+    service.take_in(wa.payload([came]))
     work()
-    assert ("answered on the page" in wa.words(meta.sent[0])) is (ends is None)
+    assert (asked == [came["id"]]) is (ends is None) and len(meta.sent) == (ends is not None)

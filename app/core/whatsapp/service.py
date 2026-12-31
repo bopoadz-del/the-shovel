@@ -460,10 +460,11 @@ async def _press(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any]
         if not await off_loop(_again, held, rest):
             said = "That question was already asked again."
     elif what == "project":
-        if any(p["id"] == rest for p in await off_loop(open_projects, held["user_id"])):
-            await off_loop(store.choose_project, held["id"], rest, row["received_at"])
-        else:
+        found = next((p for p in await off_loop(open_projects, held["user_id"]) if p["id"] == rest), None)
+        if found is None:
             said = WORDS[NOT_ALLOWED]
+        elif not await off_loop(store.choose_project, held["id"], rest, row["received_at"]):
+            said = f"This phone asks in {found['name']} now."
     elif what == "projects":
         await _offer_projects(held, about)
     elif what == "chat":
