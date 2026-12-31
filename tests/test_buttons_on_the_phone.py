@@ -3,7 +3,7 @@ and the confirm step a turn prepared."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -61,7 +61,7 @@ def prepared(user, project, question="List the late submittals."):
     from app.agents.base.timed_action_tools import card_for
 
     chat, _answer = stored_answer(user, project, "Press Start.")
-    fields = {"title": "Late", "question": question.strip(), "first_local": f"{datetime.now():%Y}-12-31T08:00",
+    fields = {"title": "Late", "question": question.strip(), "first_local": f"{datetime.now() + timedelta(days=30):%Y-%m-%d}T08:00",
               "repeat_rule": "FREQ=DAILY", "time_zone": "Asia/Dubai"}
     return confirm.propose("timed_action", user["id"], project, chat, {
         "project_id": project, "fields": fields, "replaces": "", "deliver_to": []}, card_for(fields, [], ""))
