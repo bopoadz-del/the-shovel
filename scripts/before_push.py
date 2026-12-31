@@ -25,8 +25,8 @@ What it runs, in this order, each reported on one line:
    hollow functions, repo hygiene);
 4. the pack check and the catalogue check;
 5. in both profiles, the tests that import what changed: every changed test
-   file, every test that imports a changed file or opens it by its path,
-   itself or through a helper under ``tests/`` (so a test double of a
+   file, every test that imports a changed file or names its path or its
+   module in its code, itself or through a helper under ``tests/`` (so a test double of a
    function whose signature changed is run: its test imports the module), and
    the tests that a change under a watched path has always tripped
    (``ALWAYS_WITH``). A word a test happens to share with a function's name
@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import ast
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -172,16 +173,138 @@ def dotted(path: str) -> str:
     return path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
 
 
-def imports_and_paths(path: str, text: str) -> tuple[set[str], set[str]]:
-    """What a python file stands on: every dotted name it imports, with the
-    packages above it, and every text in it that can name a file or a module
-    (``import_module``, ``setattr("app.core.x.f", ...)``, a script it starts).
-    A comment and a docstring name nothing. ``from a import b`` is both
-    ``a`` and ``a.b``: ``b`` may be a module."""
-    imported: set[str] = set()
-    texts: set[str] = set()
+#: What stands for a part of a text or a path that is not known here.
+_UNKNOWN = "\0"
+_NOT_IN_A_PATH = re.compile(r"[^\w./@+~\0-]+")
+#: Calls that give the path they are given, and those that join their parts.
+_SAME = frozenset({"Path", "PurePath", "PurePosixPath", "str", "fspath", "abspath", "realpath", "normpath", "resolve",
+                   "absolute", "as_posix"})
+_JOINS = frozenset({"Path", "PurePath", "PurePosixPath", "join", "joinpath"})
+
+
+class _Texts:
+    """The texts of one python file, each as it is when the file runs: a path
+    or a text put together from pieces is one text, a name that is given its
+    value once stands for that value, and ``__file__`` is the file. What is
+    not known (an argument, an imported name) is ``_UNKNOWN`` in its place.
+    A docstring is not a text of the code."""
+
+    def __init__(self, path: str, tree: ast.AST) -> None:
+        self.path = path
+        nodes = list(ast.walk(tree))
+        given: dict[str, list[ast.AST]] = {}
+        for node in nodes:
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                given.setdefault(node.id, [])
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if isinstance(target, ast.Name):
+                        given.setdefault(target.id, []).append(node.value)
+        stored = [n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+        stored += [n.arg for n in nodes if isinstance(n, ast.arg)]
+        self.values = {name: v[0] for name, v in given.items() if len(v) == 1 and stored.count(name) == 1}
+        self.used: set[int] = {id(n.value) for n in nodes if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+        self.found: set[str] = set()
+        for node in nodes:  # the outer ones first: a piece of a text is not a text of its own
+            if id(node) not in self.used and isinstance(node, (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call)):
+                text = self.read(node)
+                if text.strip(_UNKNOWN + "/."):
+                    self.found.add(text)
+
+    def read(self, node: ast.AST, within: tuple[str, ...] = ()) -> str:
+        """The text ``node`` gives. ``within``: the names being read, for one
+        that is made from itself."""
+        if not within:
+            self.used.add(id(node))
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else _UNKNOWN
+        if isinstance(node, ast.Name):
+            if node.id == "__file__":
+                return self.path
+            value = None if node.id in within else self.values.get(node.id)
+            return self.read(value, (*within, node.id)) if value is not None else _UNKNOWN
+        if isinstance(node, ast.JoinedStr):
+            return "".join(self.read(v.value if isinstance(v, ast.FormattedValue) else v, within) for v in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
+            between = "/" if isinstance(node.op, ast.Div) else ""
+            return self.read(node.left, within) + between + self.read(node.right, within)
+        if isinstance(node, ast.Attribute) and node.attr == "parent":
+            return _above(self.read(node.value, within), 1)
+        if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents"
+                and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int)):
+            return _above(self.read(node.value.value, within), node.slice.value + 1)
+        return self._called(node, within) if isinstance(node, ast.Call) else _UNKNOWN
+
+    def _called(self, node: ast.Call, within: tuple[str, ...]) -> str:
+        of = node.func.value if isinstance(node.func, ast.Attribute) else None
+        name = node.func.attr if of is not None else getattr(node.func, "id", "")
+        if name == "join" and isinstance(of, ast.Constant):
+            return _UNKNOWN  # ", ".join(...)
+        if name in _JOINS and (len(node.args) > 1 or name == "joinpath"):
+            parts = [*([of] if name == "joinpath" else []), *node.args]
+            return "/".join(self.read(p, within) for p in parts)
+        if name == "dirname" and len(node.args) == 1:
+            return _above(self.read(node.args[0], within), 1)
+        if name in _SAME and len(node.args) == 1:
+            return self.read(node.args[0], within)
+        if name in _SAME and not node.args and of is not None:
+            return self.read(of, within)
+        return _UNKNOWN
+
+
+def _above(path: str, steps: int) -> str:
+    """The folder ``steps`` above; the root of the repository is ``.``, and
+    what is above that is not known."""
+    for _ in range(steps):
+        if path in (".", _UNKNOWN):
+            return _UNKNOWN
+        path = posixpath.dirname(path) or "."
+    return path
+
+
+@dataclass
+class Names:
+    """What one python file names: the modules it imports, the paths and
+    modules its texts hold whole, those with a part that is not known, and
+    its texts."""
+
+    path: str
+    imported: set[str]
+    whole: set[str]
+    #: Paths whose beginning is not known, from there on.
+    ends: set[str]
+    partly: list[re.Pattern[str]]
+    texts: set[str]
+
+    def names(self, target: str) -> bool:
+        """Whether this file imports ``target``, or names it: by its whole
+        path from the root of the repository, or, after a beginning that is
+        not known, by its last part or more; or by its dotted name."""
+        parts = target.split("/")
+        if target in self.whole or any("/".join(parts[n:]) in self.ends for n in range(len(parts))):
+            return True
+        module = dotted(target) if target.endswith(".py") else ""
+        if module:
+            folder, _, last = module.rpartition(".")
+            above = "/".join(parts[:-1])  # a folder put on the path: what is in it is imported by its bare name
+            if module in self.imported or (last in self.imported and (
+                    above == posixpath.dirname(self.path) or above in self.whole or above in self.ends)):
+                return True
+            if folder and any(t == module or t.startswith(module + ".") for t in self.whole):
+                return True
+        for one in self.partly:
+            for text in (target, module if "." in module else ""):
+                m = one.fullmatch(text) if text else None
+                if m and all(not part or part in self.texts for part in m.groups()):
+                    return True
+        return False
+
+
+def names_in(path: str, text: str) -> Names:
+    """Read ``Names`` from a file. A comment and a docstring name nothing.
+    ``from a import b`` is both ``a`` and ``a.b``: ``b`` may be a module."""
     tree = ast.parse(text.removeprefix("\ufeff"), filename=path)
-    said = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}  # a text on its own: a docstring
+    imported: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imported.update(a.name for a in node.names)
@@ -190,9 +313,22 @@ def imports_and_paths(path: str, text: str) -> tuple[set[str], set[str]]:
             of = ".".join([*above, *([node.module] if node.module else [])])
             imported.add(of)
             imported.update(f"{of}.{a.name}" for a in node.names)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in said:
-            texts.add(node.value)
-    return {".".join(name.split(".")[:n]) for name in imported for n in range(1, name.count(".") + 2)}, texts
+    imported = {".".join(name.split(".")[:n]) for name in imported for n in range(1, name.count(".") + 2)}
+    texts = _Texts(path, tree).found
+    out = Names(path, imported, set(), set(), [], texts)
+    for token in {t for text in texts for t in (*_NOT_IN_A_PATH.split(text), text)}:
+        token = posixpath.normpath(token.rstrip(".")) if token.rstrip(".") else ""
+        rest = re.sub(rf"^(?:{_UNKNOWN}*/|\.\./)+", "", token)
+        if not rest.strip(_UNKNOWN + "/."):
+            continue
+        if _UNKNOWN in rest:
+            start = "(?:.*/)?" if rest != token and "/" in rest else ""
+            out.partly.append(re.compile(start + "([^/]*)".join(map(re.escape, re.split(f"{_UNKNOWN}+", rest)))))
+        else:
+            out.whole.add(rest)
+            if rest != token:
+                out.ends.add(rest)
+    return out
 
 
 def always_with(changed: Iterable[str]) -> set[str]:
@@ -207,29 +343,20 @@ def always_with(changed: Iterable[str]) -> set[str]:
 
 def tests_for(changed: Sequence[str], sources: dict[str, str]) -> list[str]:
     """The test files to run for a change: each changed test file, each test
-    that imports a changed file or opens one by its path, and
+    that imports or names a changed file (``Names.names``), and
     ``always_with``. ``sources`` is every python file under ``tests`` and its
-    text: a test that imports a helper stands on what the helper imports.
-    A changed ``conftest.py`` brings every test beside and below it; one that
-    only imports what changed brings none, or a change to a store it opens
-    would be a run of the whole suite. Only test files that exist are
-    returned, sorted."""
-    names = {dotted(p) for p in changed if p.endswith(".py")}
-    alternatives = "|".join(re.escape(n) for n in sorted(names | set(changed), key=len, reverse=True))
-    opened = re.compile(rf"(?<![\w./]){'(?:' + alternatives + ')'}(?!\w)") if alternatives else None
-    imported: dict[str, set[str]] = {}
+    text: a test that uses a helper stands on what the helper names. A changed
+    ``conftest.py`` brings every test beside and below it; one that only
+    imports what changed brings none, or a change to a store it opens would be
+    a run of the whole suite. Only test files that exist are returned, sorted."""
+    read = {path: names_in(path, text) for path, text in sources.items()}
     reached = {p for p in changed if p in sources}
-    for path, text in sources.items():
-        imported[path], texts = imports_and_paths(path, text)
-        if imported[path] & names or (opened and any(opened.search(t) for t in texts)):
-            reached.add(path)
-    helpers = {dotted(p): p for p in sources if not p.endswith("/conftest.py")}
-    grew = True
-    while grew:
-        through = {name for name, path in helpers.items() if path in reached}
-        more = {p for p in sources if p not in reached and imported[p] & through}
+    todo = list(changed)
+    while todo:
+        target = todo.pop()
+        more = {p for p, one in read.items() if p not in reached and one.names(target)}
         reached |= more
-        grew = bool(more)
+        todo += [p for p in more if not p.endswith("conftest.py")]
     folders = tuple(p.removesuffix("conftest.py") for p in changed if p.endswith("/conftest.py"))
     picked = reached | {p for p in sources if folders and p.startswith(folders)}
     picked |= {t for t in always_with(changed) if t in sources}

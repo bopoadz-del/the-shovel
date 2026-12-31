@@ -26,22 +26,68 @@ def test_a_file_is_imported_by_its_dotted_name_and_a_package_by_its_folders(path
     ("# import app.core.x\nx = 1\n", set()),
 ])
 def test_what_a_file_imports_is_read_wherever_the_import_stands(text, imported):
-    assert bp.imports_and_paths("tests/sub/test_a.py", text)[0] == imported
-
-
-@pytest.mark.parametrize("text,texts", [
-    ('"""About app.core.x."""\nrun("scripts/x.py")\n', {"scripts/x.py"}),
-    ('def f():\n    """app/core/x.py"""\n    return ["a", f"{b}/c.sql"]\n', {"a", "/c.sql"}),
-])
-def test_a_text_in_the_code_is_kept_and_a_docstring_is_not(text, texts):
-    assert bp.imports_and_paths("tests/test_a.py", text)[1] == texts
+    assert bp.names_in("tests/sub/test_a.py", text).imported == imported
 
 
 @pytest.mark.parametrize("path", ["tests/test_broken.py", "tests/people.py"])
 def test_a_file_that_is_not_python_is_named(path):
     with pytest.raises(SyntaxError) as stopped:
-        bp.imports_and_paths(path, "def (:\n")
+        bp.names_in(path, "def (:\n")
     assert stopped.value.filename == path
+
+
+HERE = "HERE = Path(__file__).resolve().parent\nROOT = HERE.parents[1]\n"
+
+
+@pytest.mark.parametrize("text", [
+    'run("scripts/x.py")', 'run("python ./scripts/x.py --fast")', 'open("../scripts/x.py")', 'say("see scripts/x.py.")',
+    HERE + 'load(ROOT / "scripts" / "x.py")', HERE + 'S = ROOT / "scripts"\nload(str(S / "x.py"))',
+    'open(Path(__file__).parents[2].joinpath("scripts", "x.py"))',
+    'open(os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "x.py"))',
+    'def f(root):\n    open(root / "scripts/x.py")', 'def f(root):\n    open(f"{root}/scripts/x.py")',
+    'def f(root):\n    open(root + "/scripts/x.py")', 'open(scripts_dir() / "x.py")',
+    # the name is put in later, and stands elsewhere in the file
+    'def load(name):\n    return spec(ROOT / "scripts" / f"{name}.py")\nload("x")',
+    'for n in ["x.py", "y.py"]:\n    open(f"scripts/{n}")',
+    # by module
+    'setattr("scripts.x.f", None)', 'M = "scripts.x"\nsetattr(f"{M}.f", None)', 'import_module("scripts." + "x")',
+    "from scripts import x", 'sys.path.insert(0, "scripts")\nimport x',
+])
+def test_a_file_named_in_the_code_is_named_however_its_path_is_put_together(text):
+    one = bp.names_in("tests/sub/test_a.py", text)
+    assert one.names("scripts/x.py") and not one.names("scripts/z.py")
+
+
+@pytest.mark.parametrize("text", [
+    '"""scripts/x.py and scripts.x"""', "# scripts/x.py\ny = 1", "def f():\n    'scripts/x.py'",
+    'run("scripts/x.pyc")', 'run("scripts/x.py.bak")', 'run("old-scripts/x.py")', 'run("scripts/x.py-old")',
+    'run("my/scripts/x.py")', 'run("scripts/ax.py")', 'open(f"{root}/other/x.py")', 'open("x.py")',
+    'setattr("scripts.x_old.f", None)', 'setattr("my.scripts.x.f", None)', 'say("x")', "import x", "from other import x",
+    'S = "scripts"\nS = "other"\nopen(S + "/x.py.bak")', 'def load(name):\n    return ROOT / "scripts" / f"{name}.py"\nload("y")',
+    ", ".join(['A = A + "scripts"', "B = Path(__file__).parents[9]"]).replace(", ", "\n"),
+])
+def test_a_word_a_comment_or_a_longer_name_names_nothing(text):
+    one = bp.names_in("tests/sub/test_a.py", text)
+    assert not one.names("scripts/x.py") and not one.names("other/scripts/x.py")
+
+
+@pytest.mark.parametrize("text,target,named", [
+    ('open(ROOT / "schema.sql")', "schema.sql", True), ('open("schema.sql.bak")', "schema.sql", False),
+    ('open("old-schema.sql")', "schema.sql", False), ('build("Dockerfile.worker")', "Dockerfile", False),
+    ('build("Dockerfile")', "Dockerfile", True), ('open(Path(__file__).with_name("a") / "fixtures" / "a.json")', "tests/fixtures/a.json", True),
+    ('open(Path(__file__).parent / "fixtures" / "a.json")', "tests/sub/fixtures/a.json", True),
+    ('open(Path(__file__).parent / "fixtures" / "a.json")', "tests/fixtures/a.json", False),
+    ('open("docs/a plan (new).md")', "docs/a plan (new).md", True), ("import app.core.x", "app/core/__init__.py", True),
+])
+def test_a_file_that_is_not_a_module_is_named_by_its_path(text, target, named):
+    assert bp.names_in("tests/sub/test_a.py", text).names(target) is named
+
+
+@pytest.mark.parametrize("path,steps,above", [
+    ("tests/sub/a.py", 1, "tests/sub"), ("tests/a.py", 2, "."), ("tests/a.py", 3, bp._UNKNOWN), (bp._UNKNOWN, 1, bp._UNKNOWN),
+])
+def test_above_the_root_of_the_repository_nothing_is_known(path, steps, above):
+    assert bp._above(path, steps) == above
 
 
 # --- which tests are run ---------------------------------------------------------
@@ -58,6 +104,7 @@ SOURCES = {
     "tests/test_word.py": '"""app.core.store"""\n# app/core/store.py\nsay = "about the store"\nabout = 1\n',
     "tests/test_longer.py": 'from app.core.store_old import a\nopen("app/core/store.pyc")\nopen("my/app/core/store.py")\n',
     "tests/test_schema.py": 'ROOT.joinpath("schema.sql")\n',
+    "tests/test_starts_a_helper.py": 'run(["python", "tests/people.py"])\n',
     "tests/test_uses_conftest.py": "from tests.conftest import client\n",
     "tests/sub/conftest.py": "import os\n",
     "tests/sub/test_below.py": "import os\n",
@@ -65,7 +112,7 @@ SOURCES = {
     "tests/test_kernel_packs.py": "import os\n",
 }
 OF_THE_STORE = ["tests/test_by_text.py", "tests/test_direct.py", "tests/test_double.py",
-                "tests/test_starts_it.py", "tests/test_through.py"]
+                "tests/test_starts_a_helper.py", "tests/test_starts_it.py", "tests/test_through.py"]
 
 
 @pytest.mark.parametrize("changed,picked", [
@@ -78,7 +125,7 @@ OF_THE_STORE = ["tests/test_by_text.py", "tests/test_direct.py", "tests/test_dou
     (["docs/readme.md"], []),
     # a changed test, a changed helper, a deleted test
     (["tests/test_word.py"], ["tests/test_word.py"]),
-    (["tests/people.py"], ["tests/test_through.py"]),
+    (["tests/people.py"], ["tests/test_starts_a_helper.py", "tests/test_through.py"]),
     (["tests/test_gone.py"], []),
     # a changed conftest brings what is beside and below it
     (["tests/sub/conftest.py"], ["tests/sub/test_below.py"]),
