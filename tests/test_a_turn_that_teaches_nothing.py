@@ -179,3 +179,11 @@ def test_the_nightly_pass_leaves_out_a_chat_that_teaches_nothing(channel, teache
         _over(asked_over, agent_memory.append_message, chat, "user", f"Asked over {asked_over}.")
     read = [m["content"] for m in hydration._collect_project_messages(project, "2000", "2999")]
     assert sorted(read) == sorted(["Asked over page."] + ([f"Asked over {channel}."] if teaches else []))
+
+
+@pytest.mark.parametrize("chat", [None, ""])
+def test_a_turn_with_no_chat_is_not_looked_up(monkeypatch, chat):
+    """agent_memory.taught_nothing"""
+    looked = []
+    monkeypatch.setattr(agent_memory, "SessionLocal", lambda: looked.append(1))
+    assert agent_memory.taught_nothing(chat) == "" and not looked
