@@ -11,16 +11,15 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import json
 import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, Optional, Set
 
 from fastapi import HTTPException
 
-from app.core import features, timed_actions as store, turn_facts
+from app.core import ask, features, timed_actions as store, turn_facts
 from app.core.offload import off_loop
 
 logger = logging.getLogger(__name__)
@@ -137,7 +136,7 @@ async def _do(run: Dict[str, Any], clock) -> None:
     planned = store.in_zone(store.moment(run["due_at"]), item["time_zone"])
     turn_facts.set(turn_facts.Facts(channel=turn_facts.TIMED, zone=item["time_zone"],
                                     planned_at=planned, present=False))
-    asking = asyncio.create_task(_ask(auth, item, chat))
+    asking = asyncio.create_task(ask.put(auth, item["question"], item["project_id"], chat))
     beating = asyncio.create_task(_beat(run, clock))
     try:
         await asyncio.wait({asking, beating}, return_when=asyncio.FIRST_COMPLETED)
@@ -167,28 +166,6 @@ async def _do(run: Dict[str, Any], clock) -> None:
             # stored: whoever has the run now finds no half answer.
             turn_gate.stop(turn_gate.turn_key(run["user_id"], chat))
             asking.cancel()
-
-
-async def _ask(auth: Dict[str, Any], item: Dict[str, Any], chat: str) -> Tuple[str, bool]:
-    """Put the question and read the turn to its end: the turn's own words for
-    an error, else "", and whether the user stopped it."""
-    from app.core import turn_gate
-    from app.routers.chat import open_turn
-
-    reason = ""
-    frames = await open_turn(auth, {
-        "message": item["question"], "project_id": item["project_id"], "conversation_id": chat,
-        "history": []}, headers={"X-Fork-Driver": "sheet"})
-    door = turn_gate.at_door(turn_gate.turn_key(auth["user_id"], chat))
-    async for frame in frames:
-        if isinstance(frame, str) and frame.startswith("data: "):
-            try:
-                event = json.loads(frame[6:])
-            except ValueError:
-                continue  # not an event of the turn: a keep-alive or a closing mark
-            if isinstance(event, dict) and event.get("type") == "error":
-                reason = str(event.get("message") or event.get("error") or "")
-    return reason, door is not None and door.stopped
 
 
 async def _beat(run: Dict[str, Any], clock) -> None:

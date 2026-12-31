@@ -5,20 +5,26 @@
  * chat bubbles/composer/sources) come from layout/, chat/, and documents/.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, hasCards, isOn, SCHEDULER, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, hasCards, isOn, SCHEDULER, sendsOut, WHATSAPP, zoneToSend } from '../chat/blocks'
 import ConfirmCards from '../chat/ConfirmCard'
 import type { WaitingCard } from '../chat/confirmations.js'
 import { useConfirmations } from '../chat/useConfirmations'
+import Deliveries from '../chat/Deliveries'
+import { deliveriesOf } from '../chat/deliveries.js'
+import { useDeliveries } from '../chat/useDeliveries'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
 import LeftPanel from '../layout/LeftPanel'
 import CalendarPanel from '../project/CalendarPanel'
+import Modal from '../components/Modal'
+import WhatsAppAllowance from '../project/WhatsAppAllowance'
+import WhatsAppPanel from '../account/WhatsAppPanel'
 import TimedActionsPanel from '../project/TimedActionsPanel'
 import { useTimedActions } from '../project/useTimedActions'
 import RightPanel from '../layout/RightPanel'
@@ -36,6 +42,7 @@ import {
   orderSessionsNewestFirst,
   readRememberedSession,
   rememberSession,
+  restorableSessionId,
   renameTitleError,
 } from '../chat/session'
 import { addStep, closeSteps } from '../chat/stepRows'
@@ -1046,6 +1053,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const [rightExpanded, setRightExpanded] = useState(false)
   const [driveModalOpen, setDriveModalOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [whatsappOpen, setWhatsappOpen] = useState(false)
   // The Scheduler, open on the list or on a card of the chat being edited.
   const [scheduler, setScheduler] = useState<{ card: WaitingCard | null } | null>(null)
   const [previewRequest, setPreviewRequest] = useState<{ docId: string; nonce: number } | null>(null)
@@ -1392,9 +1400,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     }
   }, [])
   const confirmations = useConfirmations(conversationId, hasCards(blocksOn), streaming)
+  const deliveries = useDeliveries(conversationId, sendsOut(blocksOn), streaming)
   const timed = useTimedActions(id, isOn(blocksOn, SCHEDULER))
 
-  const handleSelectConversation = useCallback((convId: string) => {
+  const openConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
     abortRef.current?.abort()
@@ -1404,13 +1413,53 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     loadSessionHistory(convId)
   }, [loadSessionHistory])
 
+  // How often the user has gone on to something themselves: picked a chat,
+  // begun one, asked. The page opens chats too (a link's, a fresh one for a
+  // remembered chat that is gone), and those are not counted.
+  const userMovesRef = useRef(0)
+  const handleSelectConversation = useCallback((convId: string) => {
+    userMovesRef.current += 1
+    openConversation(convId)
+  }, [openConversation])
+
   // Reopen the remembered session once, when the workspace mounts.
   useEffect(() => {
     if (restoredConversationId) loadSessionHistory(restoredConversationId)
   }, [restoredConversationId, loadSessionHistory])
 
+  // A link to one chat (?chat=, as the phone gets it). The chat is asked for
+  // first, under the server's own access check, and then opened as from the
+  // list; one that cannot be opened leaves the page as it was. The link is
+  // read once, so a reload stays on the chat the user is in by then.
+  const [params, setParams] = useSearchParams()
+  const askedChat = params.get('chat')
+  const [linkProblem, setLinkProblem] = useState('')
+  useEffect(() => {
+    if (askedChat === null) return
+    setParams((was) => {
+      const rest = new URLSearchParams(was)
+      rest.delete('chat')
+      return rest
+    }, { replace: true })
+    const chat = restorableSessionId(id, askedChat)
+    const before = userMovesRef.current
+    void (chat ? fetchSessionRows(chat) : Promise.resolve([]))
+      .then((rows) => (rows.length > 0 || (chat && turnInFlight(chat)?.running)
+        ? '' : 'The chat in this link could not be opened. It may have been deleted, or it is not yours.'))
+      .catch((err: unknown) => (err instanceof ApiError && (err.status === 403 || err.status === 404)
+        ? 'The chat in this link could not be opened. It may have been deleted, or it is not yours.'
+        : 'The chat in this link could not be opened just now. Open the link again in a moment.'))
+      .then((problem) => {
+        if (!mountedRef.current) return
+        setLinkProblem(problem)
+        // Not when the user has gone on to something else meanwhile.
+        if (!problem && chat && userMovesRef.current === before && !streamingRef.current) openConversation(chat)
+      })
+  }, [id, askedChat, setParams, fetchSessionRows, turnInFlight, openConversation])
+
   const handleNewConversation = useCallback(() => {
     if (!id) return
+    userMovesRef.current += 1
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
     abortRef.current?.abort()
@@ -1506,6 +1555,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const handleSend = useCallback(async (userText: string) => {
     if (streamingRef.current || streaming) return
     streamingRef.current = true
+    userMovesRef.current += 1
     storedAnswerWaitRef.current++
     // The session this question belongs to: the ref is set at once by
     // "New chat" and by picking a session, the state only after a render.
@@ -2129,6 +2179,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           activeProjectName={projectName}
           onOpenCalendar={() => setCalendarOpen(true)}
           onOpenScheduler={isOn(blocksOn, SCHEDULER) ? () => setScheduler({ card: null }) : undefined}
+          onOpenWhatsApp={isOn(blocksOn, WHATSAPP) ? () => setWhatsappOpen(true) : undefined}
           newResults={timed.newResults}
           messageCount={messages.length}
           onExportConversation={exportConversation}
@@ -2162,6 +2213,12 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       }
       main={
         <div className="workspace-main">
+          {linkProblem && (
+            <p className="workspace-main__notice" role="alert">
+              {linkProblem}
+              <button type="button" onClick={() => setLinkProblem('')}>Close</button>
+            </p>
+          )}
           <ChatList
             messages={messages}
             heldDocumentCount={docTotals.held}
@@ -2203,6 +2260,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 onEdit={(card) => setScheduler({ card })}
               />
             ) : undefined}
+            deliveriesOf={(storedId) => {
+              const rows = deliveriesOf(deliveries.rows, storedId)
+              return rows.length ? <Deliveries rows={rows} onChanged={deliveries.changed} /> : null
+            }}
             onExport={(descriptor) => {
               // Data-backed download offer (e.g. cost BOQ / A1–A9 Word). The
               // descriptor's endpoint is server-relative; generation happens
@@ -2334,52 +2395,32 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           </div>
           <div className="ws-modal__body">
             <CalendarPanel projectId={id ?? ''} />
+            {isOn(blocksOn, WHATSAPP) && <WhatsAppAllowance projectId={id ?? ''} />}
           </div>
         </div>
       </div>
     )}
     {scheduler && (
-      <div
-        className="ws-modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Scheduler"
-        onClick={(ev) => {
-          if (ev.target === ev.currentTarget) setScheduler(null)
-        }}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Escape') setScheduler(null)
-        }}
-      >
-        <div className="ws-modal">
-          <div className="ws-modal__head">
-            <span className="ws-modal__title">Scheduler</span>
-            <button
-              type="button"
-              className="ws-modal__close"
-              onClick={() => setScheduler(null)}
-              aria-label="Close"
-            >
-              ×
-            </button>
-          </div>
-          <div className="ws-modal__body">
-            <TimedActionsPanel
-              projectId={id ?? ''}
-              held={timed}
-              start={scheduler.card?.card?.edit}
-              onSaved={() => {
-                // Saved here, so the card it came from has nothing left to start.
-                if (scheduler.card) void confirmations.remove(scheduler.card)
-              }}
-              onOpenChat={(chat) => {
-                setScheduler(null)
-                handleSelectConversation(chat)
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      <Modal title="Scheduler" onClose={() => setScheduler(null)}>
+        <TimedActionsPanel
+          projectId={id ?? ''}
+          held={timed}
+          start={scheduler.card?.card?.edit}
+          onSaved={() => {
+            // Saved here, so the card it came from has nothing left to start.
+            if (scheduler.card) void confirmations.remove(scheduler.card)
+          }}
+          onOpenChat={(chat) => {
+            setScheduler(null)
+            handleSelectConversation(chat)
+          }}
+        />
+      </Modal>
+    )}
+    {whatsappOpen && (
+      <Modal title="WhatsApp" onClose={() => setWhatsappOpen(false)}>
+        <WhatsAppPanel onChanged={() => void timed.reload()} />
+      </Modal>
     )}
     {driveModalOpen && (
       <div

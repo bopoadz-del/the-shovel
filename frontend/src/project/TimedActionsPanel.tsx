@@ -4,25 +4,32 @@
 import { useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api'
 import { browserZone } from '../chat/blocks'
+import Deliveries from '../chat/Deliveries'
+import { isGoingOut, withRow } from '../chat/deliveries.js'
 import {
-  REPEATS, WEEKDAYS, isOpen, itemWords, repeatOf, ruleOf, runWords, type TimedItem, type TimedRun,
+  REPEATS, WEEKDAYS, goneWords, isOpen, itemWords, placesGone, placesTicked, repeatOf, ruleOf, runWords, withPlaces,
+  type Place, type TimedItem, type TimedRun,
 } from './timedActions.js'
 import type { TimedActions } from './useTimedActions'
 import './timedActions.css'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const PREVIEW_AFTER_MS = 300
+const WHILE_ONE_GOES_OUT_MS = 10_000
 
 interface Fields { title: string; question: string; first_local: string; repeat_rule: string; time_zone: string }
-type Start = Partial<Fields> & { replaces?: string }
+type Start = Partial<Fields> & { replaces?: string; deliver_to?: readonly Place[] }
 
 interface FormProps {
   projectId: string
   start: Start
+  places: readonly Place[]
+  /** The places were read: before that, none of them says nothing. */
+  placesRead: boolean
   onDone: (saved: boolean) => void
 }
 
-function Form({ projectId, start, onDone }: FormProps) {
+function Form({ projectId, start, places, placesRead, onDone }: FormProps) {
   const [fields, setFields] = useState<Fields>({
     title: start.title ?? '', question: start.question ?? '', first_local: start.first_local ?? '',
     repeat_rule: start.repeat_rule ?? '', time_zone: start.time_zone || browserZone(),
@@ -31,6 +38,9 @@ function Form({ projectId, start, onDone }: FormProps) {
   const [upcoming, setUpcoming] = useState<{ times: string[]; problem: string }>({ times: [], problem: '' })
   const [problem, setProblem] = useState('')
   const [saving, setSaving] = useState(false)
+  // Null until the user ticks one: the places may be read after the form opens.
+  const [chosen, setChosen] = useState<string[] | null>(null)
+  const ticked = chosen ?? placesTicked(start.deliver_to, places)
   const item = start.replaces || null
 
   const change = (next: Partial<Fields>) => setFields((was) => ({ ...was, ...next }))
@@ -54,9 +64,10 @@ function Form({ projectId, start, onDone }: FormProps) {
   const save = async () => {
     setSaving(true)
     setProblem('')
+    const saved = withPlaces(fields, places, ticked)
     try {
-      if (item) await apiPut(`/v1/timed-actions/${encodeURIComponent(item)}`, fields)
-      else await apiPost('/v1/timed-actions', { ...fields, project_id: projectId })
+      if (item) await apiPut(`/v1/timed-actions/${encodeURIComponent(item)}`, saved)
+      else await apiPost('/v1/timed-actions', { ...saved, project_id: projectId })
       onDone(true)
     } catch (err) {
       setProblem(message(err))
@@ -115,6 +126,22 @@ function Form({ projectId, start, onDone }: FormProps) {
         {!first_local ? 'Choose the first time.'
           : upcoming.problem || (upcoming.times.length ? `Next: ${upcoming.times.join(' · ')}` : '')}
       </p>
+      {places.length > 0 && (
+        <fieldset className="timed__days">
+          <legend>Also send each result to</legend>
+          {places.map((place) => (
+            <label key={place.kind}>
+              <input type="checkbox" checked={ticked.includes(place.kind)}
+                onChange={() => setChosen(ticked.includes(place.kind)
+                  ? ticked.filter((kind) => kind !== place.kind) : [...ticked, place.kind])} />
+              {place.shown}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {placesRead && placesGone(start.deliver_to, places).map((place) => (
+        <p key={`${place.kind}:${place.target}`} className="timed__note timed__gone">Results are {goneWords(place)}.</p>
+      ))}
       <div className="timed__actions">
         <button type="submit" disabled={saving}>Save and start</button>
         <button type="button" disabled={saving} onClick={() => onDone(false)}>Cancel</button>
@@ -127,6 +154,7 @@ function Form({ projectId, start, onDone }: FormProps) {
 function Results({ item, onOpenChat }: { item: TimedItem; onOpenChat: (chat: string) => void }) {
   const [runs, setRuns] = useState<TimedRun[] | null>(null)
   const [problem, setProblem] = useState('')
+  const [turn, setTurn] = useState(0)
   const latest = `${item.last_run?.id}:${item.last_run?.state}`
   useEffect(() => {
     let live = true
@@ -134,7 +162,13 @@ function Results({ item, onOpenChat }: { item: TimedItem; onOpenChat: (chat: str
       .then((got) => { if (live) setRuns(got.runs) })
       .catch((err) => { if (live) setProblem(message(err)) })
     return () => { live = false }
-  }, [item.id, latest])
+  }, [item.id, latest, turn])
+  const goingOut = (runs ?? []).some((run) => (run.deliveries ?? []).some(isGoingOut))
+  useEffect(() => {
+    if (!goingOut) return
+    const timer = setInterval(() => setTurn((n) => n + 1), WHILE_ONE_GOES_OUT_MS)
+    return () => clearInterval(timer)
+  }, [goingOut])
   if (!runs) return <p className="timed__note">{problem || 'Loading…'}</p>
   if (!runs.length) return <p className="timed__note">It has not run yet.</p>
   return (
@@ -146,6 +180,8 @@ function Results({ item, onOpenChat }: { item: TimedItem; onOpenChat: (chat: str
           {run.conversation_id && !isOpen(run) ? (
             <button type="button" onClick={() => onOpenChat(run.conversation_id ?? '')}>Open</button>
           ) : null}
+          <Deliveries rows={run.deliveries ?? []} onChanged={(row) => setRuns((was) => (was ?? []).map((r) => (
+            r.id === run.id ? { ...r, deliveries: withRow(r.deliveries ?? [], row) } : r)))} />
         </li>
       ))}
     </ul>
@@ -187,6 +223,8 @@ export default function TimedActionsPanel({ projectId, held, start, onSaved, onO
       <Form
         projectId={projectId}
         start={form.start}
+        places={held.places}
+        placesRead={held.items !== null}
         onDone={(saved) => {
           setForm(null)
           if (saved) {
@@ -202,7 +240,10 @@ export default function TimedActionsPanel({ projectId, held, start, onSaved, onO
     <div className="timed">
       {held.items.length ? (
         <ul className="timed__items">
-          {held.items.map((item) => (
+          {held.items.map((item) => {
+            const gone = placesGone(item.deliver_to, held.places)
+            const going = (item.deliver_to ?? []).filter((p) => !gone.includes(p))
+            return (
             <li key={item.id}>
               <p className="timed__title" dir="auto">
                 {item.title}{item.new_results ? <span className="timed__new">{item.new_results} new</span> : null}
@@ -211,6 +252,8 @@ export default function TimedActionsPanel({ projectId, held, start, onSaved, onO
               <p className="timed__note">
                 {itemWords(item)}{item.reason ? `: ${item.reason}` : ''} · {item.repeats}
                 {item.next_shown ? ` · next ${item.next_shown} (${item.time_zone})` : ''}
+                {going.length ? ` · also sent to ${going.map((p) => p.shown).join(' and ')}` : ''}
+                {gone.map((p) => ` · ${goneWords(p)}`)}
                 {isOpen(item.last_run) && item.last_run ? ` · ${runWords(item.last_run)}` : ''}
               </p>
               <div className="timed__actions">
@@ -238,7 +281,8 @@ export default function TimedActionsPanel({ projectId, held, start, onSaved, onO
               </div>
               {results === item.id && <Results item={item} onOpenChat={onOpenChat} />}
             </li>
-          ))}
+            )
+          })}
         </ul>
       ) : (
         <p className="timed__note">Nothing is set. Add a question here, or ask for one in the chat.</p>

@@ -66,6 +66,7 @@ from app.routers import (
     timed_actions as timed_actions_router,
     upload,
     users,
+    whatsapp as whatsapp_router,
     workflows,
 )
 from app.agents import load_agents
@@ -249,7 +250,9 @@ async def lifespan(app: FastAPI):
     from app.core import hydration_scheduler
     hydration_scheduler.start()
     from app.core import timed_runner
+    from app.core.whatsapp import service as whatsapp_service
     timed_runner.start()
+    whatsapp_service.start()
     from app.core.cde.poll import start_event_poller
     start_event_poller()
 
@@ -317,6 +320,7 @@ async def lifespan(app: FastAPI):
         # loop: stop() joins the monitor's threads.
         await asyncio.to_thread(loop_watchdog.stop)
         await timed_runner.stop()
+        await whatsapp_service.stop()
         await hydration_scheduler.stop()
         from app.core.cde.poll import stop_event_poller
         await stop_event_poller()
@@ -669,6 +673,8 @@ _RATE_LIMIT_EXEMPT_EXACT = {
     # the counter set there is intentionally limited to non-sensitive
     # request/response totals.
     "/", "/health", "/ready", "/v1/health", "/metrics", "/docs", "/redoc", "/openapi.json",
+    # Meta calls it from a few addresses for every user; its signature guards it.
+    "/v1/whatsapp/webhook",
 }
 
 
@@ -990,6 +996,7 @@ app.include_router(hydration_router.router)
 app.include_router(features_router.router)
 app.include_router(confirmations_router.router)
 app.include_router(timed_actions_router.router)
+app.include_router(whatsapp_router.router)
 # Debug routes — only in non-production environments. The allow-list lives
 # in app.routers.debug beside the endpoint's own gate, so the mount decision
 # and the payload gate cannot drift apart again.

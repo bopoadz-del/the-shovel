@@ -39,7 +39,7 @@ def tool_definitions(self, project_id: str | None = None) -> list[dict[str, Any]
         from app.agents.core import tool_registry as _tool_registry
         _spec = _tool_registry.get(block_name)
         if _spec is not None and _spec.schema:
-            tools.append(_spec.schema)
+            tools.append(_tool_registry.schema_of(_spec))
             continue
         # File-consuming blocks get a typed schema with required file_path.
         override = _FILE_TOOL_SCHEMAS.get(block_name)

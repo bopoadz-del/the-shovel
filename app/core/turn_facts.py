@@ -53,6 +53,12 @@ def current() -> Facts:
     return _CURRENT.get()
 
 
+def may_teach() -> bool:
+    """Whether anything of this turn may be kept to learn from. What came over
+    WhatsApp may not."""
+    return current().channel != WHATSAPP
+
+
 def dated_by(feature: str) -> None:
     """While ``feature`` is on, a page turn carries the date and time."""
     _DATED_BY.add(feature)

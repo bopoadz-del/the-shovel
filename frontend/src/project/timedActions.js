@@ -33,6 +33,24 @@ const RUN = {
   failed: 'Did not work', skipped: 'Skipped', missed: 'Missed', stopped: 'Stopped',
 }
 
+/** The same phone, not one that only reads the same: two can end alike. */
+const samePlace = (a) => (b) => a.kind === b.kind && a.target === b.target
+
+/** The kinds of connected places ticked when the form opens: those the item
+ *  or the card already has. A phone connected since is another place. */
+export function placesTicked(deliverTo, places) {
+  return places.filter((place) => (deliverTo ?? []).some(samePlace(place))).map((place) => place.kind)
+}
+
+/** The places an item or a card has that are not connected any more. */
+export const placesGone = (deliverTo, places) => (deliverTo ?? []).filter((had) => !places.some(samePlace(had)))
+
+export const goneWords = (place) => `not sent to ${place.shown}: that one is not connected any more`
+
+/** What is saved: the ticks only while there is something to tick, so an
+ *  item keeps its own when nothing is connected now. */
+export const withPlaces = (fields, places, ticked) => (places.length ? { ...fields, deliver_to: ticked } : fields)
+
 export const itemWords = (item) => ITEM[item.state] ?? item.state
 export const runWords = (run) => RUN[run.state] ?? run.state
 export const isOpen = (run) => run?.state === 'waiting' || run?.state === 'running'

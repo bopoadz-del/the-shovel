@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { isOpen, itemWords, newResults, repeatOf, ruleOf, runWords } from './timedActions.js'
+import { isOpen, itemWords, newResults, placesGone, placesTicked, repeatOf, ruleOf, runWords, withPlaces } from './timedActions.js'
 
 for (const [rule, repeat, days] of [
   ['', 'once', []], [null, 'once', []], ['FREQ=DAILY', 'daily', []], ['FREQ=MONTHLY', 'monthly', []],
@@ -38,4 +38,29 @@ test('states are said in words, an unknown one as it is, and new results are add
   assert.equal(isOpen(null), false)
   assert.equal(newResults([{ new_results: 2 }, {}, { new_results: 3 }]), 5)
   assert.equal(newResults([]), 0)
+})
+
+const PHONE = { kind: 'whatsapp', target: 'k1', shown: 'WhatsApp, the phone ending 1234' }
+const DESK = { kind: 'desk', target: 'k1', shown: 'The desk' }
+for (const [what, had, places, ticked, gone] of [
+  ['a new item', undefined, [PHONE, DESK], [], []],
+  ['an item with one', [PHONE], [PHONE, DESK], ['whatsapp'], []],
+  ['an item with the other', [DESK], [PHONE, DESK], ['desk'], []],
+  ['an item whose phone was changed', [{ ...PHONE, target: 'k0', shown: 'WhatsApp, the phone ending 9999' }], [PHONE], [], [0]],
+  ['an item whose other phone ends alike', [{ ...PHONE, target: 'k0' }], [PHONE], [], [0]],
+  ['an item whose phone is only shown in other words', [{ ...PHONE, shown: 'WhatsApp' }], [PHONE], ['whatsapp'], []],
+  ['one for a phone and a place, the phone gone', [PHONE, DESK], [DESK], ['desk'], [0]],
+  ['one with nothing connected now', [PHONE, DESK], [], [], [0, 1]],
+]) {
+  test(`${what} opens with its own places ticked, and no other`, () => {
+    assert.deepEqual(placesTicked(had, places), ticked)
+    assert.deepEqual(placesGone(had, places), gone.map((i) => had[i]))
+  })
+}
+
+test('places are saved only when there is one to choose', () => {
+  for (const ticked of [[], ['whatsapp']]) {
+    assert.deepEqual(withPlaces({ title: 't' }, [PHONE], ticked), { title: 't', deliver_to: ticked })
+    assert.deepEqual(withPlaces({ title: 't' }, [], ticked), { title: 't' })
+  }
 })

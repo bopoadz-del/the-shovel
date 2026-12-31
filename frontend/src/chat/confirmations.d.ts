@@ -1,3 +1,5 @@
+import type { Place } from '../project/timedActions.js'
+
 export interface WaitingCard {
   id: string
   kind: string
@@ -11,7 +13,8 @@ export interface WaitingCard {
     note?: string
     button?: string
     /** The fields the panel's form opens with, when the card can be edited. */
-    edit?: Record<string, string>
+    edit?: Partial<Record<'title' | 'question' | 'first_local' | 'repeat_rule' | 'time_zone' | 'replaces', string>>
+      & { deliver_to?: Place[] }
   } | null
   result?: { reason?: string; said?: string } | null
 }

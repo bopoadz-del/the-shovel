@@ -1254,6 +1254,26 @@ button.doc-row__name:hover {
   align-items: center;
 }
 
+.workspace-main__notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 760px;
+  margin: 8px auto 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.workspace-main__notice button {
+  padding: 3px 8px;
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
 .workspace-main > .chat-list,
 .workspace-main > .chat-list__empty {
   /* chat-list explicitly grows so the composer is pushed to the

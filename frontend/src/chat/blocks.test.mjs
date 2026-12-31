@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import {
-  DELETE_ALSO, EARLIER_CHATS, SCHEDULER, chatDay, fetchBlocksOn, hasCards, isOn, saidInAnswerWords,
-  saidInChat, saidInInputWords, zoneToSend,
+  DELETE_ALSO, EARLIER_CHATS, SCHEDULER, WHATSAPP, chatDay, fetchBlocksOn, hasCards, isOn, saidInAnswerWords,
+  saidInChat, saidInInputWords, sendsOut, zoneToSend,
 } from './blocks.js'
 import { deleteSessionQuestion } from './session.js'
 
@@ -61,6 +61,15 @@ for (const title of ['Slab pour review', null]) {
     assert.ok(!off.includes(DELETE_ALSO))
     assert.equal(deleteSessionQuestion(title, [EARLIER_CHATS]), `${off} ${DELETE_ALSO}`)
     assert.equal(DELETE_ALSO, 'The Shovel will no longer use it in other chats.')
+  })
+}
+
+for (const [on, out] of [[[], false], [[SCHEDULER], false], [[WHATSAPP], true], [[SCHEDULER, WHATSAPP], true], [null, false]]) {
+  test(`what went out is read only while a block that sends is on (${JSON.stringify(on)})`, () => {
+    assert.equal(sendsOut(on), out)
+    for (const zone of ['Asia/Dubai', 'Europe/Paris']) {
+      assert.equal(zoneToSend(out ? [WHATSAPP] : [], zone), out ? zone : undefined)
+    }
   })
 }
 

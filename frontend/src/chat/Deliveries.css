@@ -1,0 +1,9 @@
+.deliveries { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--text-secondary); }
+.deliveries li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0; }
+.deliveries button { padding: 3px 8px; border: 1px solid var(--border-soft); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.deliveries button:disabled { opacity: 0.6; cursor: default; }
+.chat-list .deliveries { margin: 0 0 6px 44px; }
+
+@media (max-width: 640px) {
+  .chat-list .deliveries { margin-left: 0; }
+}

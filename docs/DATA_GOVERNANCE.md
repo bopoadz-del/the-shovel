@@ -19,6 +19,24 @@ host; uploaded document **files** still live under `DATA_DIR` unless you mount
 object storage separately. There is no third-party data processor for chat
 inference beyond the LLM providers you configure.
 
+### WhatsApp and what is sent out
+
+Off unless `WHATSAPP_ENABLED` and its settings are there. While it is on, the
+questions and answers of the projects whose owner allowed it pass through
+Meta. Messages already on a phone cannot be taken back.
+
+| Table | What it holds | How long |
+|-------|---------------|----------|
+| `deliveries` | What was sent for a user: ids, counts, a state and a reason code. Never contents. | With the user, or the project |
+| `whatsapp_links` | The one phone a user connected: Meta's id of the person, the number encrypted, its last four digits, the project and chat it asks in | Until it is disconnected |
+| `whatsapp_projects` | Which projects may go there, who allowed it and when | Until it is withdrawn |
+| `whatsapp_inbound` | One row for each message by Meta's id. A connected user's words are encrypted, with the project and chat they were written for, and cleared once they are stored in the chat; an unknown sender's words are never stored, and the address for the fixed reply goes once the reply went or was refused | 30 days |
+| `whatsapp_strangers` | That an unknown sender got the fixed reply that day: Meta's id, hashed with a key | 30 days |
+
+The hourly clean-up removes the old rows whether the block is on or off.
+Questions from WhatsApp are kept out of the answer dataset, the learning
+records and the training rows.
+
 ## Encryption at rest
 
 Uploaded document files in `DATA_DIR` can be encrypted at rest with symmetric
