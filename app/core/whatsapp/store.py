@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import threading
@@ -28,6 +29,8 @@ from app.core.db import SessionLocal, engine, get_database_url
 from app.core.models import (Project, WhatsAppInbound as Inbound, WhatsAppLink as Link, WhatsAppProject,
                              WhatsAppStranger as Stranger, User)
 from app.core.whatsapp import FEATURE, client
+
+logger = logging.getLogger(__name__)
 
 PENDING, CLAIMED, ACTIVE, SUSPENDED = "pending", "claimed", "active", "suspended"
 NEW, HELD, RUNNING, INTERRUPTED, DONE = "new", "held", "running", "interrupted", "done"
@@ -218,6 +221,7 @@ def allow_project(project_id: str, user_id: str, allowed: bool, now: Optional[da
             session.execute(wish)
             session.commit()
         except IntegrityError:  # it stands on a project, and that one went
+            logger.info("a project went while it was allowed on WhatsApp")
             return False
         return session.get(Project, project_id) is not None
 
