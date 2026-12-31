@@ -1,13 +1,13 @@
 /* The Scheduler: the user's own questions, asked again at set times. Each
  * result is its own chat. Save here is the user's press, so nothing else is
  * asked; the next times are worked out by the server before it. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../lib/api'
 import { browserZone } from '../chat/blocks'
 import Deliveries from '../chat/Deliveries'
-import { isGoingOut, withRow } from '../chat/deliveries.js'
+import { isSame, nextReadIn, withRow, type DeliveryRow } from '../chat/deliveries.js'
 import {
-  REPEATS, WEEKDAYS, goneWords, isOpen, itemWords, placesGone, placesTicked, repeatOf, ruleOf, runWords, withPlaces,
+  REPEATS, WEEKDAYS, goneWords, isOpen, itemWords, placesGone, placesTicked, repeatOf, ruleOf, runWords, startOf, withPlaces,
   type Place, type TimedItem, type TimedRun,
 } from './timedActions.js'
 import type { TimedActions } from './useTimedActions'
@@ -15,7 +15,6 @@ import './timedActions.css'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const PREVIEW_AFTER_MS = 300
-const WHILE_ONE_GOES_OUT_MS = 10_000
 
 interface Fields { title: string; question: string; first_local: string; repeat_rule: string; time_zone: string }
 type Start = Partial<Fields> & { replaces?: string; deliver_to?: readonly Place[] }
@@ -64,7 +63,7 @@ function Form({ projectId, start, places, placesRead, onDone }: FormProps) {
   const save = async () => {
     setSaving(true)
     setProblem('')
-    const saved = withPlaces(fields, places, ticked)
+    const saved = withPlaces(fields, places, ticked, start.deliver_to, placesRead)
     try {
       if (item) await apiPut(`/v1/timed-actions/${encodeURIComponent(item)}`, saved)
       else await apiPost('/v1/timed-actions', { ...saved, project_id: projectId })
@@ -151,24 +150,39 @@ function Form({ projectId, start, places, placesRead, onDone }: FormProps) {
   )
 }
 
+const sentOf = (runs: readonly TimedRun[]) => runs.flatMap((run) => run.deliveries ?? [])
+
 function Results({ item, onOpenChat }: { item: TimedItem; onOpenChat: (chat: string) => void }) {
   const [runs, setRuns] = useState<TimedRun[] | null>(null)
   const [problem, setProblem] = useState('')
   const [turn, setTurn] = useState(0)
+  // How many reads in a row said nothing new of where the results went.
+  const [quiet, setQuiet] = useState(0)
+  const shown = useRef<DeliveryRow[]>([])
   const latest = `${item.last_run?.id}:${item.last_run?.state}`
   useEffect(() => {
     let live = true
     apiGet<{ runs: TimedRun[] }>(`/v1/timed-actions/${encodeURIComponent(item.id)}/runs`)
-      .then((got) => { if (live) setRuns(got.runs) })
-      .catch((err) => { if (live) setProblem(message(err)) })
+      .then((got) => {
+        if (!live) return
+        const now = sentOf(got.runs)
+        setQuiet((n) => (isSame(shown.current, now) ? n + 1 : 0))
+        shown.current = now
+        setRuns(got.runs)
+      })
+      .catch((err) => {
+        if (!live) return
+        setProblem(message(err))
+        setQuiet((n) => n + 1)
+      })
     return () => { live = false }
   }, [item.id, latest, turn])
-  const goingOut = (runs ?? []).some((run) => (run.deliveries ?? []).some(isGoingOut))
+  const next = nextReadIn(sentOf(runs ?? []), quiet)
   useEffect(() => {
-    if (!goingOut) return
-    const timer = setInterval(() => setTurn((n) => n + 1), WHILE_ONE_GOES_OUT_MS)
-    return () => clearInterval(timer)
-  }, [goingOut])
+    if (next === null) return
+    const timer = setTimeout(() => setTurn((n) => n + 1), next)
+    return () => clearTimeout(timer)
+  }, [next, quiet, runs])
   if (!runs) return <p className="timed__note">{problem || 'Loading…'}</p>
   if (!runs.length) return <p className="timed__note">It has not run yet.</p>
   return (
@@ -222,7 +236,7 @@ export default function TimedActionsPanel({ projectId, held, start, onSaved, onO
     return (
       <Form
         projectId={projectId}
-        start={form.start}
+        start={startOf(form.start, held.items)}
         places={held.places}
         placesRead={held.items !== null}
         onDone={(saved) => {

@@ -34,6 +34,17 @@ logger = logging.getLogger(__name__)
 
 #: Meta sends up to 3 MB.
 MAX_WEBHOOK = 3 * 1024 * 1024
+WEBHOOK = "/v1/whatsapp/webhook"
+
+
+def _without_the_query(record: logging.LogRecord) -> bool:
+    """What Meta asks this address with stands in no line of the server's log."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(WEBHOOK if isinstance(a, str) and a.startswith(f"{WEBHOOK}?") else a for a in record.args)
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_without_the_query)
 
 
 def _on() -> None:
@@ -47,15 +58,23 @@ async def _person(auth: Dict[str, Any] = Depends(require_user)) -> Dict[str, Any
     return auth
 
 
-async def _connected(auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
-    _on()
+async def _connected(_is_on: None = Depends(_on), auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
+    return auth
+
+
+def _something_sends() -> None:
+    if not deliveries.any_on():
+        raise HTTPException(404, "Not found")
+
+
+async def _of_deliveries(_is_on: None = Depends(_something_sends), auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
     return auth
 
 
 router = APIRouter()
 
 
-@router.get("/v1/whatsapp/webhook", dependencies=[Depends(_on)])
+@router.get(WEBHOOK, dependencies=[Depends(_on)])
 async def webhook_check(request: Request):
     """Meta asks once whether this address is ours."""
     asked = request.query_params
@@ -65,7 +84,7 @@ async def webhook_check(request: Request):
     return PlainTextResponse(asked.get("hub.challenge") or "")
 
 
-@router.post("/v1/whatsapp/webhook", dependencies=[Depends(_on)])
+@router.post(WEBHOOK, dependencies=[Depends(_on)])
 async def webhook(request: Request):
     body = b""
     async for piece in request.stream():
@@ -186,19 +205,19 @@ async def allow_project(project_id: str, allow: Allow, auth: dict = Depends(_con
 
 
 @router.get("/v1/deliveries")
-async def list_deliveries(conversation_id: str = Query(..., min_length=1), auth: dict = Depends(_person)):
+async def list_deliveries(conversation_id: str = Query(..., min_length=1), auth: dict = Depends(_of_deliveries)):
     found = await off_loop(deliveries.listing, auth["user_id"], conversation_id)
-    return {"deliveries": [deliveries.shown(r) for r in found]}
+    return {"deliveries": [await deliveries.shown_to(r, auth) for r in found]}
 
 
 @router.get("/v1/deliveries/{delivery_id}")
-async def read_delivery(delivery_id: str, auth: dict = Depends(_person)):
+async def read_delivery(delivery_id: str, auth: dict = Depends(_of_deliveries)):
     row = await off_loop(deliveries.get, delivery_id, auth["user_id"])
     if row is None or not deliveries.on(row["kind"]):
         raise HTTPException(404, "Not found")
-    return deliveries.shown(row)
+    return await deliveries.shown_to(row, auth)
 
 
 @router.post("/v1/deliveries/{delivery_id}/again")
-async def send_again(delivery_id: str, auth: dict = Depends(_person)):
-    return deliveries.shown(await deliveries.again(delivery_id, auth))
+async def send_again(delivery_id: str, auth: dict = Depends(_of_deliveries)):
+    return await deliveries.shown_to(await deliveries.again(delivery_id, auth), auth)

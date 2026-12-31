@@ -152,10 +152,11 @@ def test_an_item_whose_phone_is_gone_is_changed_from_the_chat_and_says_so(monkey
 GONE = {"kind": "whatsapp", "target": "gone", "shown": "WhatsApp, the phone ending 0000"}
 
 
-@pytest.mark.parametrize("payload,places", [({}, []), ({"deliver_to": None}, []), ({"deliver_to": [GONE]}, [GONE])])
+@pytest.mark.parametrize("payload,places", [({}, []), ({"deliver_to": None}, []), ({"deliver_to": [GONE]}, [GONE]),
+                                            ({"deliver_to": None, "kept": [GONE]}, [GONE])])
 def test_a_card_from_before_there_were_places_still_starts(payload, places):
-    """timed_action_tools._places"""
-    assert tools._places(payload) == places
+    """timed_action_tools._promised"""
+    assert tools._promised(payload) == places
     user, project, _held = phone()
     first = f"{datetime.now(timezone.utc) + timedelta(days=2):%Y-%m-%dT08:00}"
     fields = {"title": "Late", "question": QUESTIONS[0], "first_local": first, "repeat_rule": "", "time_zone": "UTC"}
@@ -223,7 +224,7 @@ def test_the_tool_names_the_place_the_card_names_the_phone(ending):
     args = {"title": "Late", "question": QUESTIONS[0], "first_local": f"{NOW + timedelta(days=2):%Y-%m-%dT%H:%M}",
             "repeat_rule": "FREQ=DAILY"}
     plain = confirm.get(_call("set_timed_action", user["id"], project, args)["confirm"], user["id"])
-    assert plain["payload"]["deliver_to"] == [] and "Also goes to" not in dict(map(tuple, plain["card"]["rows"]))
+    assert plain["payload"]["deliver_to"] is None and "Also goes to" not in dict(map(tuple, plain["card"]["rows"]))
     out = _call("set_timed_action", user["id"], project, {**args, "deliver_to": ["whatsapp"]})
     assert ending not in json.dumps(out["result"])
     card = confirm.get(out["confirm"], user["id"])
@@ -304,3 +305,83 @@ def test_a_result_no_longer_wanted_there_is_not_sent(meta, model, change):
         store.unlink(user["id"])
     work()
     assert meta.to(sender) == [] and [w["state"] for w in wholes(user)] == ["failed"]
+
+
+def _press_start(user, card_id):
+    card = confirm.get(card_id, user["id"])
+    return asyncio.run(confirm.confirm(card["id"], card["version"], {"user_id": user["id"]}))
+
+
+def _change_card(user, project, item, **more):
+    return _call("set_timed_action", user["id"], project, {
+        "title": "Late", "question": QUESTIONS[0], "first_local": item["first_local"], "repeat_rule": "FREQ=WEEKLY",
+        "time_zone": "UTC", "replaces": item["id"], **more})["confirm"]
+
+
+@pytest.mark.parametrize("since", ["off when it was made", "chosen on the page", "an old card"])
+def test_a_card_that_names_no_place_leaves_the_items_places_alone(monkeypatch, since):
+    """timed_action_tools._do, timed_actions.save"""
+    user, project, held = phone()
+    item = _item(user, project, ["whatsapp"] if since == "off when it was made" else None)
+    if since == "an old card":
+        fields = {**{k: item[k] for k in tools._FIELDS}, "repeat_rule": "FREQ=WEEKLY"}
+        card = confirm.propose(tools.CARD_KIND, user["id"], project, "c-old", {
+            "project_id": project, "fields": fields, "replaces": item["id"]}, {"title": "Late"})["id"]
+    else:
+        with monkeypatch.context() as while_made:
+            if since == "off when it was made":
+                while_made.setenv("WHATSAPP_ENABLED", "false")
+            card = _change_card(user, project, item)
+    if since != "off when it was made":
+        timed_actions.save(user["id"], project, {k: item[k] for k in tools._FIELDS}, item["id"], None,
+                           timed_actions.places_for(user["id"], ["whatsapp"]))
+    assert _press_start(user, card)["state"] == confirm.DONE
+    now = timed_actions.get(item["id"], user["id"])
+    assert (now["repeat_rule"], [p["target"] for p in now["deliver_to"]]) == ("FREQ=WEEKLY", [held["id"]])
+
+
+@pytest.mark.parametrize("named,left", [([], 0), (["whatsapp"], 1)])
+def test_a_place_the_user_names_or_takes_off_is_what_is_saved(named, left):
+    user, project, _held = phone()
+    item = _item(user, project, ["whatsapp"])
+    card = _change_card(user, project, item, deliver_to=named)
+    assert len(confirm.get(card, user["id"])["card"]["edit"]["deliver_to"]) == left
+    assert _press_start(user, card)["state"] == confirm.DONE
+    assert len(timed_actions.get(item["id"], user["id"])["deliver_to"]) == left
+
+
+@pytest.mark.parametrize("since", ["taken off on the page", "disconnected"])
+def test_a_card_that_says_the_item_keeps_its_phone_does_not_start_without_it(since):
+    """timed_action_tools._check"""
+    user, project, _held = phone()
+    item = _item(user, project, ["whatsapp"])
+    card = _change_card(user, project, item)
+    rows = dict(map(tuple, confirm.get(card, user["id"])["card"]["rows"]))
+    assert "Also goes to" in rows and "deliver_to" not in confirm.get(card, user["id"])["card"]["edit"]
+    if since == "disconnected":
+        store.unlink(user["id"])
+    else:
+        timed_actions.save(user["id"], project, {k: item[k] for k in tools._FIELDS}, item["id"], None, [])
+    with pytest.raises(HTTPException) as no:
+        _press_start(user, card)
+    assert no.value.status_code == 409 and timed_actions.get(item["id"], user["id"])["repeat_rule"] == "FREQ=DAILY"
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_run_offers_send_again_only_where_it_is_taken(web, meta, model, stopped):
+    """routers.timed_actions.list_runs"""
+    from tests.whatsapp_people import change
+
+    user = person()
+    project = project_of(user)
+    connected(user, project)
+    item = _item(user, project, ["whatsapp"])
+    _run_due()
+    (whole,) = wholes(user)
+    change(Delivery, Delivery.id == whole["id"], state=deliveries.FAILED)
+    if stopped:
+        timed_actions.stop(item["id"], user["id"])
+    head = signed_in(user)
+    (run,) = web.get(f"/v1/timed-actions/{item['id']}/runs", headers=head).json()["runs"]
+    assert [d["again"] for d in run["deliveries"]] == [not stopped]
+    assert web.post(f"/v1/deliveries/{whole['id']}/again", headers=head).status_code == (409 if stopped else 200)

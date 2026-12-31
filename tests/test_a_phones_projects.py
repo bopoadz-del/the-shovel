@@ -128,4 +128,4 @@ def test_a_project_that_closed_is_not_asked_in(monkeypatch, meta, ends):
     came = wa.message(held["wa_user_id"], text=QUESTIONS[1])
     service.take_in(wa.payload([came]))
     work()
-    assert (asked == [came["id"]]) is (ends is None) and len(meta.sent) == (ends is not None)
+    assert (asked == [store.about(came["id"])]) is (ends is None) and len(meta.sent) == (ends is not None)

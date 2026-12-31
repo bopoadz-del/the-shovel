@@ -60,11 +60,10 @@ async def _open(project_id: str, user_id: str) -> None:
         raise HTTPException(404, "Not found")
 
 
-async def _save(user_id: str, project_id: str, item: Item, item_id: Optional[str],
-                held: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _save(user_id: str, project_id: str, item: Item, item_id: Optional[str]) -> Dict[str, Any]:
     def save() -> Optional[Dict[str, Any]]:
         # None named leaves the item's own as they are, also one not connected now.
-        places = None if item.deliver_to is None else store.places_for(user_id, item.deliver_to, held)
+        places = None if item.deliver_to is None else store.places_for(user_id, item.deliver_to)
         return store.save(user_id, project_id, item.model_dump(exclude={"project_id", "deliver_to"}), item_id,
                           None, places)
 
@@ -99,7 +98,7 @@ async def preview(item: Preview, auth: dict = Depends(_person)):
 async def change_item(item_id: str, item: Item, auth: dict = Depends(_person)):
     held = await _done(store.get, item_id, auth["user_id"])
     await _open(held["project_id"], auth["user_id"])
-    return await _save(auth["user_id"], held["project_id"], item, item_id, held)
+    return await _save(auth["user_id"], held["project_id"], item, item_id)
 
 
 @router.delete("/{item_id}")
@@ -135,4 +134,7 @@ async def list_runs(item_id: str, auth: dict = Depends(_person)):
     runs = await off_loop(store.runs, item_id, auth["user_id"])
     if runs is None:
         raise HTTPException(404, "Not found")
+    for sent in (d for run in runs for d in run.get("deliveries", []) if d["again"]):
+        row = await off_loop(deliveries.get, sent["id"], auth["user_id"])
+        sent["again"] = row is not None and (await deliveries.shown_to(row, auth))["again"]
     return {"runs": runs}

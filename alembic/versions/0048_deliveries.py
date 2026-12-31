@@ -36,7 +36,7 @@ def upgrade() -> None:
             sa.Column("user_id", sa.String(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
             *_maybe("project_id", "conversation_id", "message_id"), *_must("kind", "target", "part", "state"),
             sa.Column("attempt", sa.Integer(), nullable=False, server_default="1"),
-            *_maybe("worker", "beat_at", "outside_id", "url", "error_code"),
+            *_maybe("worker", "beat_at", "outside_id", "error_code"),
             sa.Column("counts", sa.Text(), nullable=True),
             *_must("created_at", "updated_at"),
         )
