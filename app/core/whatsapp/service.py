@@ -839,8 +839,9 @@ async def _serve(link_id: str, clock) -> None:
         beat.cancel()
         if turn is not None and not turn.done():
             turn.cancel()
-            _turns.pop(link_id, None)  # one that never began gives nothing back itself
             running["turn"].stop()
+        if _turns.get(link_id) is running:  # one that never began gives nothing back itself
+            del _turns[link_id]
         await off_loop(store.give_lease_back, link_id, _WORKER)
 
 
