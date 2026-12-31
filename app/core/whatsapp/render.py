@@ -38,10 +38,8 @@ _PAGE = MarkdownIt("commonmark").enable("table")
 
 
 def _cells(line: str) -> List[str]:
-    line = line.strip().removeprefix("|")
-    if line.endswith("|") and not line.endswith("\\|"):
-        line = line[:-1]
-    return [c.strip().replace("\\|", "|") for c in _CELLS.split(line)]
+    # A bar that closes the line leaves an empty cell after it, and an empty cell is never written.
+    return [c.strip().replace("\\|", "|") for c in _CELLS.split(line.strip().removeprefix("|"))]
 
 
 def _plain(line: str, mark: str = "*") -> str:
