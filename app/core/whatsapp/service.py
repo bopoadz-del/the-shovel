@@ -42,6 +42,7 @@ WORDS = {
     client.NO_PAYMENT: "The WhatsApp account has no payment method.",
     client.TOO_FAST: "WhatsApp takes no more messages to this phone for now.",
     client.NO_TOKEN: "WhatsApp did not accept the service's sign-in.",
+    client.TOO_LONG: "The message is longer than WhatsApp takes.",
     client.REFUSED: "WhatsApp did not take the message.",
 }
 #: The part that is the approved notice; those of an answer are numbered.
@@ -291,10 +292,8 @@ async def _messages(row: Dict[str, Any]) -> List[Message]:
             return await client.send_file(to, data, name, exports.DOCX_MEDIA, mark)
         out.append(file)
     url = f"{site()}/projects/{row['project_id']}?chat={row['conversation_id']}" if site() else ""
-    foot = render.foot(exports.cited_lines(cited), project.get("name") or "Project", url)
-    if len(foot) > client.MAX_BUTTONS_TEXT:
-        *before, foot = render.cut(foot, client.MAX_BUTTONS_TEXT)
-        out += [_text(p) for p in before]
+    *before, foot = render.foot(exports.cited_lines(cited), project.get("name") or "Project", url, client.MAX_BUTTONS_TEXT)
+    out += [_text(p) for p in before]
     out.append(_buttons(foot, [("chat:new", "New chat"), ("projects:", "Other project")]))
     return out
 
