@@ -322,7 +322,7 @@ def test_the_phone_is_told_why_while_it_may_be_written_to(monkeypatch, meta, win
     """service._say_why"""
     _user, _project, held = phone()
     monkeypatch.setattr(service, "_window_open", lambda _held, _now: window)
-    asyncio.run(service._say_why({"id": "d", "target": held["id"], "project_id": None, "conversation_id": None}, service.NOT_ALLOWED))
+    asyncio.run(service._say_why({"id": "d", "key": "m:whatsapp:l", "message_id": "m", "target": held["id"], "project_id": None, "conversation_id": None}, service.NOT_ALLOWED))
     assert [wa.words(m) for m in meta.sent] == [service.WORDS[service.NOT_ALLOWED]] * window
 
 
@@ -363,7 +363,7 @@ def test_an_answers_messages_end_with_its_project_and_what_to_do_next(monkeypatc
     monkeypatch.setattr(service, "site", lambda: "https://site.example")
     user, project, _held = phone()
     chat, (_asked, answer) = chat_of(user, project, ("user", QUESTIONS[0]), ("assistant", words))
-    row = delivery(user=user["id"], chat=chat, message_id=answer, project_id=project)
+    row = delivery(user=user["id"], chat=chat, key=f"{answer}:whatsapp:l", message_id=answer, project_id=project)
     for message in asyncio.run(service._messages(row)):
         asyncio.run(message("P.1", None))
     first, last = meta.to("P.1")
@@ -382,7 +382,7 @@ def test_a_long_answer_is_its_opening_and_a_file_that_holds_it_whole(meta, line)
     said = [f"{n}. {line}" for n in range(1, 900)]
     user, project, _held = phone()
     chat, (answer,) = chat_of(user, project, ("assistant", "\n\n".join(said)))
-    row = delivery(user=user["id"], chat=chat, message_id=answer, project_id=project)
+    row = delivery(user=user["id"], chat=chat, key=f"{answer}:whatsapp:l", message_id=answer, project_id=project)
     for message in asyncio.run(service._messages(row)):
         asyncio.run(message("P.1", "mark"))
     opening, held, _last = meta.to("P.1")
