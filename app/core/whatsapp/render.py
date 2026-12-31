@@ -27,12 +27,12 @@ _RULES = re.compile(r"(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \
 _SOONER = (fence, blockquote, hr, list_block, html_block, heading)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 #: Where a piece may end, the best first. A space between two digits is inside
-#: a figure, and is taken only where no mark that no figure holds is left; then
-#: come a comma that parts no thousands, a mark that may join two figures, and a
-#: place between two letters. Only a run longer than a piece is cut as it stands.
+#: a figure ("12 345"), and so may be "-" and a comma before three digits. They
+#: are taken only where no other end is left. A run of digits alone that is
+#: longer than a piece is cut as it stands.
 _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"),
-         re.compile(r"[;؛،|)\]}]|,(?!\d{3}(?!\d))"), re.compile(r" "), re.compile(r"[^\w\s.٫٬+−±$€£¥%°#(\[{-]"),
-         re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])"))
+         re.compile(r"[;؛،|)\]}]|,(?!\d{3}(?!\d))"), re.compile(r"[^\w\s.,٫٬+−±$€£¥%°#(\[{-]"),
+         re.compile(r" "), re.compile(r","), re.compile(r"(?<=\w)(?=-)"), re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])"))
 #: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
 _BOLD = re.compile(r"(?<![\w*)\]])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*(\[])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
 _LINES = re.compile(r"\r\n|\r|\n")

@@ -633,13 +633,21 @@ def test_a_long_answers_file_and_the_phone_have_the_figures_and_signs_as_they_we
     assert table or line in render.as_text(line)
 
 
-@pytest.mark.parametrize("mark", [";", "|", ",", "/", "*", " "])
+@pytest.mark.parametrize("mark", [";", "|", ",", "/", "*", " ", "-"])
 @pytest.mark.parametrize("figure", ["1000.75", "SAR5.25", "٤٢٠٫٧٥"])
 def test_a_long_run_of_figures_is_cut_between_two_and_never_inside_one(mark, figure):
     """render.cut"""
     whole = mark.join([figure] * 400)
     pieces = render.cut(whole, 101)
     assert all(len(p) <= 101 for p in pieces) and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
+    assert {f for p in pieces for f in p.split(mark) if f} == {figure}
+
+
+@pytest.mark.parametrize("mark", [";", "/", "*", "=", "|"])
+@pytest.mark.parametrize("figure", ["12 345", "1,234,567", "-5", "$5", "(4)"])
+def test_a_figure_with_a_space_a_comma_or_a_sign_in_it_is_not_cut(mark, figure):
+    """render.cut"""
+    pieces = render.cut(mark.join([figure] * 400), 101)
     assert {f for p in pieces for f in p.split(mark) if f} == {figure}
 
 
