@@ -239,6 +239,16 @@ async def _may_go(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
     return held
 
 
+async def _may_go_again(row: Dict[str, Any], auth: Dict[str, Any]) -> None:
+    """Whether a press would send anything: outside the 24 hours the notice is
+    all that goes, and it goes once."""
+    held = await _may_go(row, auth)
+    if not _window_open(held, _clock()) and any(
+            p["part"] == NOTICE and p["state"] not in (deliveries.FAILED, deliveries.UNKNOWN)
+            for p in await off_loop(deliveries.parts, row)):
+        raise deliveries.NotNow(KIND, client.WINDOW_CLOSED)
+
+
 async def _user_of(user_id: str) -> Dict[str, Any]:
     """The user as they are now, as the caller of what follows."""
     from app.dependencies import act_as
@@ -309,14 +319,15 @@ async def _send_parts(row: Dict[str, Any]) -> None:
     order, each written down before it goes. Outside the 24 hours the one part
     is the approved notice, which carries nothing of the project. What goes is
     decided by the time now: a notice that still waits makes room for the
-    answer. Parts of the answer that wait when only the notice may go end as
-    not sent, so that a later press sends them."""
+    answer. The parts of the answer are written down beside the notice and end
+    as not sent, so that the whole never shows as arrived when only the notice
+    did, and a later press sends them."""
     auth = await _user_of(row["user_id"])
     held = await _may_go(row, auth)
     in_time = _window_open(held, _clock())
-    if in_time:
-        messages: Dict[str, Message] = {str(n): m for n, m in enumerate(await _messages(row), 1)}
-    else:
+    messages: Dict[str, Message] = {str(n): m for n, m in enumerate(await _messages(row), 1)}
+    answer = list(messages)
+    if not in_time:
         messages = {NOTICE: lambda to, mark: client.send_notice(to, client.setting("WHATSAPP_READY_TEMPLATE"), mark)}
 
     async def still() -> None:
@@ -325,9 +336,9 @@ async def _send_parts(row: Dict[str, Any]) -> None:
             raise deliveries.NotNow(KIND, client.WINDOW_CLOSED)
     parts = await off_loop(deliveries.parts, row)
     other = [p for p in parts if p["state"] == deliveries.WAITING and p["part"] not in messages]
-    if other or not parts:
-        there = {p["part"] for p in parts}
-        parts = await off_loop(deliveries.split, row, [n for n in messages if n not in there], None,
+    there = {p["part"] for p in parts}
+    if other or not there.intersection(answer):
+        parts = await off_loop(deliveries.split, row, [n for n in dict.fromkeys([*answer, *messages]) if n not in there], None,
                                other if in_time else [])
     # After the notice, not before it: what breaks off in between still waits.
     later = [p for p in parts if p["state"] == deliveries.WAITING and p["part"] not in messages]
@@ -363,7 +374,7 @@ def _place(user_id: str) -> Optional[deliveries.Place]:
         f", the phone ending {held['shown_tail']}" if held["shown_tail"] else ""), "WhatsApp")
 
 
-deliveries.register(deliveries.Sender(KIND, KIND, _place, _may_go, _send, WORDS))
+deliveries.register(deliveries.Sender(KIND, KIND, _place, _may_go_again, _send, WORDS))
 
 
 # -- unknown senders and connecting -------------------------------------------
