@@ -204,6 +204,11 @@ def listing(user_id: str, conversation_id: str, now: Optional[datetime] = None) 
     return [c for c in cards if c["state"] != EXPIRED]
 
 
+def waiting(now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+    """Every card that waits for its user's press now."""
+    return _rows(Confirmation.state == WAITING, Confirmation.expires_at > utc(now))
+
+
 def _change(row_id: str, was: str, held_by: Optional[str], **values: Any) -> bool:
     """One conditional update: True only for the caller that changed the row."""
     with SessionLocal() as session:

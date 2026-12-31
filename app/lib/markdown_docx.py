@@ -53,7 +53,7 @@ _INLINE_RE = re.compile(
 
 _HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<text>.+?)\s*#*$")
 _BULLET_RE = re.compile(r"^\s{0,6}[-*•]\s+(?P<text>.+)$")
-_NUMBER_RE = re.compile(r"^\s{0,6}\d+[.)]\s+(?P<text>.+)$")
+_NUMBER_RE = re.compile(r"^\s{0,6}(?P<no>\d+[.)])\s+(?P<text>.+)$")
 _QUOTE_RE = re.compile(r"^\s{0,3}>\s?(?P<text>.*)$")
 _HRULE_RE = re.compile(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$")
 _FENCE_RE = re.compile(r"^\s{0,3}(?:```|~~~)(?P<lang>[A-Za-z0-9+#-]*)\s*$")
@@ -182,7 +182,7 @@ def split_blocks(text: str) -> List[dict]:
         n = _NUMBER_RE.match(line)
         if n:
             flush_para()
-            blocks.append({"kind": "number", "text": n.group("text")})
+            blocks.append({"kind": "number", "text": n.group("text"), "no": n.group("no")})
             i += 1
             continue
 
@@ -218,8 +218,10 @@ def _styled_paragraph(doc: Any, style: str | None):
     return doc.add_paragraph()
 
 
-def render_markdown_into_docx(doc: Any, text: str) -> int:
-    """Append ``text``'s markdown to ``doc``. Returns the block count."""
+def render_markdown_into_docx(doc: Any, text: str, own_numbers: bool = False) -> int:
+    """Append ``text``'s markdown to ``doc``. Returns the block count. With
+    ``own_numbers`` a numbered line keeps the number the text gives it; Word
+    else counts through all lists of the document."""
     from docx.shared import Pt
 
     blocks = split_blocks(text)
@@ -231,6 +233,8 @@ def render_markdown_into_docx(doc: Any, text: str) -> int:
                             level=min(max(blk["level"], 1), 6))
         elif kind == "bullet":
             _add_runs(_styled_paragraph(doc, "List Bullet"), blk["text"])
+        elif kind == "number" and own_numbers:
+            _add_runs(doc.add_paragraph(), f"{blk['no']} {blk['text']}")
         elif kind == "number":
             _add_runs(_styled_paragraph(doc, "List Number"), blk["text"])
         elif kind == "quote":

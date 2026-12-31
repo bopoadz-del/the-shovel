@@ -63,7 +63,7 @@ def test_every_figure_of_the_answer_reaches_the_phone_and_none_is_new(meta, answ
         held = meta.files[0]
         made = Document(io.BytesIO(held[held.index(b"PK\x03\x04"):]))
         text = "\n".join(p.text for p in made.paragraphs)
-        assert set(re.findall(figures, answer)) <= set(re.findall(figures, text)) | set(re.findall(r"(?m)^(\d+)\.", answer))
+        assert set(re.findall(figures, answer)) <= set(re.findall(figures, text))
         assert set(re.findall(figures, body[0])) <= set(re.findall(figures, answer))
     else:
         text = "\n".join(re.sub(r"^\(\d/\d\) ", "", b) for b in body)
@@ -128,11 +128,11 @@ def test_a_sender_killed_between_two_parts_sends_the_rest_and_nothing_twice(monk
     to_deliver(user, store.link_of(user["id"])["project_id"], WIDE + "\n\n" + "It is 42 days. " * 200)
     real, went = service._go, []
 
-    async def dies(row, message, to):
+    async def dies(row, message, to, still=None):
         if len(went) == done:
             raise SystemExit  # the process is gone
         went.append(row["key"])
-        return await real(row, message, to)
+        return await real(row, message, to, still)
     monkeypatch.setattr(service, "_go", dies)
     with pytest.raises(SystemExit):
         work()
@@ -256,6 +256,49 @@ def test_what_changes_between_two_parts_stops_the_rest(meta, ends, code):
     assert [(p["state"], p["error_code"]) for p in deliveries.parts(whole)] == [("writing", None), ("failed", code)]
 
 
+@pytest.mark.parametrize("ends,code", [
+    ("allowance", "project_not_allowed"), ("phone", "not_connected"), ("chat", "answer_gone"), ("window", "window_closed")])
+def test_what_changes_before_a_second_try_stops_it(monkeypatch, meta, ends, code):
+    """service._go: ``still``"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", "ready")
+    user, held, row = _whole()
+
+    def reply(message):
+        if meta.sent[1:]:
+            return None
+        if ends == "allowance":
+            store.allow_project(row["project_id"], user["id"], False)
+        elif ends == "phone":
+            store.unlink(user["id"])
+        elif ends == "chat":
+            agent_memory.delete_conversation(row["conversation_id"])
+        else:
+            change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at="2026-01-01T00:00:00Z")
+        return wa.refusal(131056)
+    meta.reply = reply
+    work()
+    assert "42 days" not in "".join(wa.words(m) for m in meta.sent[1:])
+    assert {p["state"] for p in deliveries.parts(row)} == {"failed"}
+    assert deliveries.parts(row)[0]["error_code"] == code
+
+
+@pytest.mark.parametrize("template,kinds", [("ready", ["text", "template"]), ("", ["text"])])
+def test_when_the_24_hours_end_between_two_parts_only_the_notice_goes(monkeypatch, meta, template, kinds):
+    """service._send_parts"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", template)
+    _user, held, row = _whole()
+
+    def reply(_message):
+        change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at="2026-01-01T00:00:00Z")
+        return None
+    meta.reply = reply
+    work()
+    assert [m["type"] for m in meta.sent] == kinds
+    parts = {p["part"]: (p["state"], p["error_code"]) for p in deliveries.parts(row)}
+    assert parts["1"] == ("writing", None) and parts["2"] == ("failed", client.WINDOW_CLOSED)
+    assert (service.NOTICE in parts) is bool(template)
+
+
 @pytest.mark.parametrize("ends", ["delivered", "read"])
 def test_a_process_that_died_after_the_last_report_leaves_nothing_open(monkeypatch, meta, ends):
     user = person()
@@ -273,7 +316,7 @@ def test_a_process_that_died_after_the_last_report_leaves_nothing_open(monkeypat
 
 
 @pytest.mark.parametrize("gone,why", [(None, None), ("phone", service.NOT_CONNECTED), ("another's", service.NOT_CONNECTED),
-                                      ("project", service.NO_ACCESS), ("chat", service.NO_ACCESS), ("allowance", service.NOT_ALLOWED)])
+                                      ("project", service.NO_ACCESS), ("chat", service.NO_ACCESS), ("chat deleted", service.ANSWER_GONE), ("allowance", service.NOT_ALLOWED)])
 def test_something_of_a_chat_goes_only_to_who_may_have_it_now(gone, why):
     """service._open_to"""
     user, project, held = phone()
@@ -287,6 +330,8 @@ def test_something_of_a_chat_goes_only_to_who_may_have_it_now(gone, why):
         project = project_of(person())
     elif gone == "chat":
         chat = _chat(user, project_of(user))[0]
+    elif gone == "chat deleted":  # the project is theirs, so what it left behind could still be exported
+        agent_memory.delete_conversation(chat)
     elif gone == "allowance":
         store.allow_project(project, user["id"], False)
     going = service._open_to(held["id"], asks, project, chat, auth)
@@ -536,3 +581,14 @@ def test_an_answers_document_and_its_sources_are_the_pages_own(name, words):
     data, file = exports.answer_as_word("Synthetic", f"# Lengths\n\n{words}", cited, "c-1")
     held = "\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs)
     assert file == "Lengths.docx" and words in held and name in held
+
+
+@pytest.mark.parametrize("name,offer", [("Spec.pdf", "Would you like me to price the 45 m2 slab?"), ("مواصفات.pdf", "هل أسعّر البلاطة ٤٥ م٢؟")])
+def test_the_file_of_a_long_answer_leaves_no_line_and_no_number_out(name, offer):
+    """exports.answer_as_word, markdown_docx.render_markdown_into_docx"""
+    from docx import Document
+
+    lines = ["Order of work:", "1. Dig.", "2. Blind.", f"The cover is 50 mm [{name}, p. 12].", "5. Pour.", "6. Cure.", f"Source: {name} p. 77", offer]
+    data, _file = exports.answer_as_word("Synthetic", "\n\n".join(lines), [{"document": name, "section": "p. 4", "marker": 1}], "c-1")
+    held = [p.text for p in Document(io.BytesIO(data)).paragraphs]
+    assert [line for line in held if line in lines] == lines and any(name in h and "p. 4" in h for h in held)
