@@ -8,16 +8,23 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_block import StateBlock, blockquote, fence, heading, hr, html_block, list_block
+from markdown_it.rules_block.html_block import HTML_SEQUENCES
 
 logger = logging.getLogger(__name__)
 
 MOST = 4
 SIZE = 3500
 
-_CELLS = re.compile(r"(?<!\\)\|")
+#: A bar that divides two cells. One after a backslash stands in its cell, and two backslashes are a backslash.
+_BAR = re.compile(r"\\[\\|]|(\|)")
+#: The line of rules under a table's head: for each column a run of "-", with ":" at its ends or not.
+_RULES = re.compile(r"(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?")
+#: What the page reads a line as before it reads it as a table's.
+_SOONER = (fence, blockquote, hr, list_block, html_block, heading)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 #: Where a piece may end, the best first. A space between two digits is inside
 #: a figure, and is taken only where nothing else is left.
@@ -25,23 +32,160 @@ _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.com
 #: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
 _BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
 _QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
-#: The mark of a list's point. What belongs to the point stands below its words.
-_POINT = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s+")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
 _LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:\"([^\"]*)\"|'([^']*)'))?\s*\)")
 #: What stands as it is, whatever marks are in it: code, and an address.
 _CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)|[\ue000\ue001]")
 _ADDRESS = re.compile(r"https?://[^\s<>*\ue000]+")
 _KEPT = re.compile("\ue000(\\d+)\ue001")
-#: How the page reads an answer: which of its lines are code, and which a table.
-_PAGE = MarkdownIt("commonmark").enable("table")
 
 
 def _cells(line: str) -> List[str]:
-    line = line.strip().removeprefix("|")
-    if line.endswith("|") and not line.endswith("\\|"):
-        line = line[:-1]
-    return [c.strip().replace("\\|", "|") for c in _CELLS.split(line)]
+    """The cells of one row, divided as the page divides them. What stands
+    before the first bar or after the last is a cell only when it says something."""
+    bars = [found.start(1) for found in _BAR.finditer(line) if found.group(1)]
+    cells = [line[a:b] for a, b in zip([0, *(bar + 1 for bar in bars)], [*bars, len(line)])]
+    if not cells[0].strip(" \t"):
+        cells = cells[1:]
+    if cells and not cells[-1].strip(" \t"):
+        cells = cells[:-1]
+    return [cell.strip().replace("\\|", "|") for cell in cells]
+
+
+def _line(state: StateBlock, at: int) -> str:
+    """A line without the marks of what it stands in."""
+    return state.src[state.bMarks[at] + state.tShift[at]:state.eMarks[at]]
+
+
+def _sooner(state: StateBlock, at: int, end: int, breaks: bool) -> bool:
+    """Whether the page reads this line as something else before it reads it
+    as a table's: a quote, a list's point, a heading, a rule across, code, a
+    tag. ``breaks``: the line would have to break into a paragraph, or into a
+    table's head, and a point numbered other than 1, a point that says
+    nothing and a tag alone on its line may not."""
+    was = state.parentType
+    # Said each time: the library leaves "paragraph" standing after it looked for a heading's underline.
+    state.parentType = "paragraph" if breaks else "table"
+    try:
+        if any(rule(state, at, end, True) for rule in _SOONER):
+            return True
+        return not breaks and bool(HTML_SEQUENCES[-1][0].search(_line(state, at)))
+    finally:
+        state.parentType = was
+
+
+def _in_paragraph(state: StateBlock) -> bool:
+    """Whether the line now looked at would continue a paragraph. The library
+    leaves "paragraph" standing after it looked for a heading's underline, so
+    it also says so when it only looks for a list's next point."""
+    return state.parentType == "paragraph" and not (state.tokens and state.tokens[-1].type == "list_item_close")
+
+
+def _after_code(state: StateBlock) -> bool:
+    """Whether the line now read follows code that is set in from the margin.
+    The page still has that code open, as it has a paragraph, so what may not
+    break into a paragraph may not begin here."""
+    return bool(state.tokens) and state.tokens[-1].type == "code_block"
+
+
+def _page_table(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """A table as the page finds one, by the rules of the page's own reader
+    and not this library's: a line of cells, under it a line of rules for as
+    many columns, and every line after that until an empty one, one that
+    leaves what the table stands in, or one the page reads as something else.
+    The head needs no bar, and a bar after two backslashes divides. The head
+    of a table in a list's point may stand left of the point; the rules may
+    not. A line that follows a table and only leaves what that table stood
+    in is no head."""
+    _stops(state, start, end)
+    under = start + 1
+    if under >= end or state.sCount[start] - state.blkIndent >= 4 or not 0 <= state.sCount[under] - state.blkIndent < 4:
+        return False
+    rules = _line(state, under)
+    if not _RULES.fullmatch(rules) or not ("|" in rules or ":" in rules):
+        return False
+    if len(_cells(_line(state, start))) != len(re.findall(r"-+", rules)):
+        return False
+    last, depth, tokens = state.env.get(_AFTER, (None, 0, 0))
+    if last == start and state.level < depth and not any(token.nesting == 1 for token in state.tokens[tokens:]):
+        return False
+    # Whether it breaks into a paragraph is known when the paragraph is read, and holds when the table then is,
+    # also for a table in a quote or a point that opened on that line.
+    breaks = start in (state.env.get(_HEAD), state.env.get(_BROKEN)) or (silent and _in_paragraph(state)) or _after_code(state)
+    if _sooner(state, start, end, breaks) or _sooner(state, under, end, True):
+        return False
+    if silent:
+        if breaks:
+            state.env[_HEAD] = start
+        # A head that stands further left is read with what the rules under it stand in.
+        state.sCount[start] = max(state.sCount[start], state.blkIndent)
+        return True
+    at = under + 1
+    while at < end and not state.isEmpty(at) and 0 <= state.sCount[at] - state.blkIndent < 4 and not _sooner(state, at, end, False):
+        at += 1
+    token = state.push("table_open", "table", 1)
+    token.map = [start, at]
+    # For each row but the line of rules, where its own words begin in its line.
+    token.meta = {"rows": [(n, state.bMarks[n] + state.tShift[n] - state.src.rfind("\n", 0, state.bMarks[n] + state.tShift[n]) - 1)
+                           for n in range(start, at) if n != under]}
+    state.push("table_close", "table", -1)
+    state.env[_AFTER] = (at, state.level, len(state.tokens))
+    state.line = at
+    return True
+
+
+def _stops(state: StateBlock, start: int, end: int) -> None:
+    """How far each line's own words stand from the line's beginning, which is
+    what a tab is measured from. The library counts it from the innermost
+    quote only, so a tab in a quote in a quote stops in the wrong place: it
+    is counted again for the lines of such a quote, once, when its first line is read."""
+    inner = state.env.get(_QUOTES, 0) > 1 and bool(state.tokens) and state.tokens[-1].type == "blockquote_open"
+    for n in range(start, end if inner else start):
+        state.bsCount[n] = len(state.src[state.src.rfind("\n", 0, state.bMarks[n]) + 1:state.bMarks[n]].expandtabs(4))
+
+
+def _quote(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """A quote as the library reads one, but that it ends before a line set in
+    by four or more: the mark of a quote does not stand that far in.
+    Remembered: the line on which a quote breaks into a paragraph, or into
+    code that is set in, which the page still has open."""
+    # Only where the line stays in what the paragraph stands in: one that leaves it ends the paragraph first.
+    if (not silent and _after_code(state)) or (
+            silent and _in_paragraph(state) and state.sCount[start] >= state.blkIndent and blockquote(state, start, end, True)):
+        state.env[_BROKEN] = start
+    end = end if silent else next(
+        (n for n in range(start + 1, end) if state.sCount[n] - state.blkIndent >= 4 and not state.isEmpty(n)), end)
+    state.env[_QUOTES] = state.env.get(_QUOTES, 0) + (not silent)
+    try:
+        return blockquote(state, start, end, silent)
+    finally:
+        state.env[_QUOTES] -= not silent
+
+
+def _list(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """A list as the library reads one. On the page what opens on a line that
+    breaks into a paragraph, or into code that is set in, breaks into it too:
+    a point is none there when it is numbered other than 1 or says nothing,
+    also a point inside a quote or a point that opens on that line."""
+    if (not silent and _after_code(state)) or (
+            silent and _in_paragraph(state) and state.sCount[start] >= state.blkIndent and list_block(state, start, end, True)):
+        state.env[_BROKEN] = start
+    if not silent and state.env.get(_BROKEN) == start:
+        was, state.parentType = state.parentType, "paragraph"
+        try:
+            if not list_block(state, start, end, True):
+                return False
+        finally:
+            state.parentType = was
+    return list_block(state, start, end, silent)
+
+
+_AFTER, _BROKEN, _HEAD, _QUOTES = "after a table", "something broke in", "a head broke in", "quotes"
+#: How the page reads an answer: which of its lines are code, and which a table.
+_PAGE = MarkdownIt("commonmark")
+_PAGE.block.ruler.before("code", "page_table", _page_table, {"alt": ["paragraph", "reference"]})
+_PAGE.block.ruler.at("blockquote", _quote, {"alt": ["paragraph", "reference", "blockquote", "list"]})
+_PAGE.block.ruler.at("list", _list, {"alt": ["paragraph", "reference", "blockquote"]})
 
 
 def _plain(line: str, mark: str = "*") -> str:
@@ -83,18 +227,21 @@ def _table(rows: List[List[str]]) -> List[str]:
 
 
 def _written(table: List[List[str]], point: str) -> List[str]:
-    """A table's lines, the first after the mark of the point it stands in."""
-    return [f"{' ' * len(point) if n else point}{_plain(row)}" for n, row in enumerate(_table(table))]
+    """A table's lines, the first after the marks of what it opens in, the
+    others under it: a quote's mark is repeated, a point's is not."""
+    under = "".join(mark if mark == ">" else " " for mark in point)
+    return [f"{under if n else point}{_plain(row)}" for n, row in enumerate(_table(table))]
 
 
-def _read(lines: Sequence[str]) -> Tuple[Set[int], Dict[int, int]]:
-    """What the page makes of the answer: the lines it shows as code, and for
-    each table its first line and the line after its last. Decided by the
-    page's own rules and not by the look of one line. What stands in a quote
-    is left out: it is read when the quote is, without its marks."""
-    code: Set[int] = set()
-    tables: Dict[int, int] = {}
-    quoted = 0
+def _read(lines: Sequence[str]) -> Tuple[Dict[int, int], Dict[int, Tuple[int, str, List[List[str]]]]]:
+    """What the page makes of the answer, read once and by the page's rules,
+    not by the look of a line: the lines it shows as code, each with the
+    number of quotes it stands in, and for each table, wherever it stands,
+    its first line: the line after its last, the marks before its first row,
+    and the cells of its rows."""
+    code: Dict[int, int] = {}
+    tables: Dict[int, Tuple[int, str, List[List[str]]]] = {}
+    quotes = 0
     try:
         # The line's end after the last line: without it the reader fails on an answer that ends in a quote's mark.
         tokens = _PAGE.parse("\n".join(lines) + "\n")
@@ -103,53 +250,60 @@ def _read(lines: Sequence[str]) -> Tuple[Set[int], Dict[int, int]]:
         return code, tables
     for token in tokens:
         if token.type in ("blockquote_open", "blockquote_close"):
-            quoted += 1 if token.type == "blockquote_open" else -1
-        elif not quoted and token.map and token.type in ("fence", "code_block"):
-            code.update(range(*token.map))
-        elif not quoted and token.map and token.type == "table_open":
-            tables[token.map[0]] = token.map[1]
-    # A line that opens a list point belongs to the list: a table begins on it only when the line of
-    # rules stands under the point's words.
-    return code, {first: end for first, end in tables.items()
-                  if lines[first + 1].startswith(" " * len(_before(lines[first])))}
-
-
-def _before(line: str) -> str:
-    """What a table's first line stands after: the marks of the list points it
-    opens, or nothing."""
-    at = 0
-    while found := _POINT.match(line[at:]):
-        at += found.end()
-    return line[:at]
+            quotes += token.nesting
+        elif token.map and token.type in ("fence", "code_block"):
+            code.update(dict.fromkeys(range(*token.map), quotes))
+        elif token.type == "table_open":
+            rows = token.meta["rows"]
+            tables[token.map[0]] = (token.map[1], lines[rows[0][0]][:rows[0][1]], [_cells(lines[n][at:]) for n, at in rows])
+    return code, tables
 
 
 def as_text(markdown: str) -> str:
-    out: List[str] = []
-    lines, at = (markdown or "").splitlines(), 0
+    lines = (markdown or "").splitlines()
     code, tables = _read(lines)
-    while at < len(lines):
-        line = lines[at]
-        if at in code:
+    return "\n".join(_said(list(lines), 0, len(lines), lines, code, tables)).strip()
+
+
+def _said(texts: List[str], at: int, end: int, lines: Sequence[str], code: Dict[int, int],
+          tables: Dict[int, Tuple[int, str, List[List[str]]]]) -> List[str]:
+    """The lines from ``at`` to ``end`` as a phone shows them. ``texts`` are
+    the answer's lines (``lines``) without the quotes' marks taken off so far:
+    what stands in a quote is read as it would be with no mark before it.
+    Where the code and the tables are is known from the one reading of the
+    whole answer, and is not looked for again in a line."""
+    out: List[str] = []
+
+    def here(n: int) -> bool:
+        """Whether the code or the table at this line is read now, and not inside a quote whose mark opens the line."""
+        if n in tables:
+            return not all(_QUOTE.match(text) for text in texts[n:tables[n][0]])
+        return n in code and (lines[n][:len(lines[n]) - len(texts[n])].count(">") >= code[n] or not _QUOTE.match(texts[n]))
+
+    while at < end:
+        line = texts[at]
+        if at in tables and here(at):
+            last, before, rows = tables[at]
+            point = before[len(lines[at]) - len(line):]
+            out += _written(rows, point if point.strip() else "")
+            at = last
+            continue
+        if here(at):
             out.append(line)
             at += 1
             continue
-        if at in tables:
-            point, rows = _before(line), lines[at:tables[at]]
-            # The second line is the line of rules, which says nothing.
-            out += _written([_cells(row[len(point):] if n == 0 else row) for n, row in enumerate(rows) if n != 1], point)
-            at = tables[at]
-            continue
         at += 1
-        if _QUOTE.match(line):  # read as what it would be with no mark before it
-            said = [_QUOTE.sub("", line)]
-            while at < len(lines) and at not in code and at not in tables and _QUOTE.match(lines[at]):
-                said.append(_QUOTE.sub("", lines[at]))
+        if _QUOTE.match(line):
+            first = at - 1
+            texts[first] = _QUOTE.sub("", line)
+            while at < end and _QUOTE.match(texts[at]) and not here(at):
+                texts[at] = _QUOTE.sub("", texts[at])
                 at += 1
-            out += [f"> {told}" for told in as_text("\n".join(said)).split("\n")]
+            out += [f"> {told}" for told in "\n".join(_said(texts, first, at, lines, code, tables)).strip().split("\n")]
             continue
         heading = _HEADING.match(line)
         out.append(f"*{_plain(heading.group(1), '')}*" if heading and heading.group(1) else _plain(line))
-    return "\n".join(out).strip()
+    return out
 
 
 def cut(text: str, size: int = SIZE) -> List[str]:
