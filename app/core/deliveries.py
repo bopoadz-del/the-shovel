@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core import audit, features
@@ -239,16 +239,17 @@ def split(whole: Dict[str, Any], names: Sequence[str], now: Optional[datetime] =
           instead_of: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
     """The rows of the parts of these names, all written at once before the
     first one goes, in the place of those (``instead_of``) that still wait but
-    are not what goes out now. None are written once the whole was closed or
-    another process has it."""
+    are not what goes out now. Parts are of an answer: none are written once
+    the whole was closed or another process has it, and none, whenever the
+    whole was read, once its chat was cleared or deleted."""
     try:
         with SessionLocal() as session:
             # Written first, so it is held until the parts are there: ``forget_chat`` comes before or after.
             if not session.execute(update(Delivery).where(
                     Delivery.id == whole["id"], Delivery.state == whole["state"], Delivery.attempt == whole["attempt"],
                     Delivery.worker.is_(None) if whole["worker"] is None else Delivery.worker == whole["worker"],
-            ).values(updated_at=utc())).rowcount:
-                logger.info("delivery %s is no longer held here; no part is written", whole["id"])
+                    Delivery.message_id.is_not(None), _same_answer(whole)).values(updated_at=utc())).rowcount:
+                logger.info("delivery %s is no longer held here, or its chat is gone; no part is written", whole["id"])
                 return parts(whole)
             session.execute(delete(Delivery).where(
                 Delivery.id.in_([p["id"] for p in instead_of]), Delivery.state == WAITING))
@@ -264,7 +265,14 @@ def split(whole: Dict[str, Any], names: Sequence[str], now: Optional[datetime] =
     return parts(whole)
 
 
-def change(row: Dict[str, Any], **values: Any) -> bool:
+def _same_answer(row: Dict[str, Any]) -> Any:
+    """True of a row that is still of the answer it was read with. The rows of
+    a chat that was cleared or deleted are no answer's any more
+    (``forget_chat``): nothing is started or written for one from then on."""
+    return Delivery.message_id.is_(None) if row["message_id"] is None else Delivery.message_id == row["message_id"]
+
+
+def change(row: Dict[str, Any], *also: Any, **values: Any) -> bool:
     """One conditional update on the row as it was read: its state, its
     attempt and the process that holds it. ``row`` follows when it was made."""
     values.setdefault("updated_at", utc())
@@ -273,7 +281,7 @@ def change(row: Dict[str, Any], **values: Any) -> bool:
             Delivery.id == row["id"], Delivery.state == row["state"], Delivery.attempt == row["attempt"],
             Delivery.worker.is_(None) if row["worker"] is None else Delivery.worker == row["worker"],
             Delivery.beat_at.is_(None) if row["beat_at"] is None else Delivery.beat_at == row["beat_at"],
-        ).values(**values)).rowcount
+            *also).values(**values)).rowcount
         session.commit()
     if changed == 1:
         row.update(values)
@@ -281,9 +289,10 @@ def change(row: Dict[str, Any], **values: Any) -> bool:
 
 
 def take(row: Dict[str, Any], now: Optional[datetime] = None, attempt: Optional[int] = None) -> bool:
-    """Hold the row for this process, from now on writing. False: another has it."""
-    return change(row, state=WRITING, worker=uuid.uuid4().hex, beat_at=utc(_now(now)), error_code=None,
-                  attempt=attempt or row["attempt"])
+    """Hold the row for this process, from now on writing. False: another has
+    it, or its chat went since it was read."""
+    return change(row, _same_answer(row), state=WRITING, worker=uuid.uuid4().hex, beat_at=utc(_now(now)),
+                  error_code=None, attempt=attempt or row["attempt"])
 
 
 async def ended(row: Dict[str, Any], state: str, error_code: Optional[str] = None) -> bool:
@@ -375,7 +384,8 @@ async def again(delivery_id: str, auth: Dict[str, Any]) -> Dict[str, Any]:
     sender = _SENDERS[row["kind"]]
     await sender.check(row, auth)
     if not await off_loop(_take_again, row):
-        raise HTTPException(409, "This was already pressed.")
+        still = await off_loop(get, delivery_id, auth["user_id"])
+        raise HTTPException(409, "This was already pressed." if still and still["message_id"] else "Prepare it again.")
     await sender.send(row)
     return await off_loop(get, delivery_id, auth["user_id"]) or row
 
@@ -388,8 +398,8 @@ def _take_again(row: Dict[str, Any]) -> bool:
               "attempt": row["attempt"] + 1, "created_at": at, "updated_at": at}
     with SessionLocal() as session:
         if not session.execute(update(Delivery).where(
-                Delivery.id == row["id"], Delivery.state == row["state"],
-                Delivery.attempt == row["attempt"]).values(**values)).rowcount:
+                Delivery.id == row["id"], Delivery.state == row["state"], Delivery.attempt == row["attempt"],
+                Delivery.message_id.is_not(None), _same_answer(row)).values(**values)).rowcount:  # not once its chat is gone
             return False
         session.execute(update(Delivery).where(
             Delivery.part != "", Delivery.key.startswith(f"{row['key']}:", autoescape=True),
@@ -410,29 +420,35 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 def forget_chat(conversation_id: str) -> int:
     """The chat was cleared or deleted: what has not left yet does not leave,
-    whoever holds it at that moment. One transaction, and nothing in it asks
-    who holds a row. An answer that is held with no part written is closed
-    while its row is held here, so the process that has it, or one that takes
-    it over, writes no part afterwards (``split``); one that is writing its
-    parts right now is waited for. The parts that wait are closed last, so
-    those are closed with the rest."""
+    whoever holds it at that moment, and nothing of the chat is sent later.
+
+    One transaction, and nothing in it asks who holds a row or what a process
+    is about to do with it. Every row of the chat stops being an answer's
+    (``message_id``): the answers are gone, and nothing gives a row an answer
+    again. So from here on none of them is offered to be sent (``to_send``),
+    taken by a process that read it before (``take``), given a part
+    (``split``) or sent again (``again``), also one with a part on its way.
+    What waits is closed, and an answer that is held with no part written. A
+    part that left before this still gets its reports.
+
+    The wholes come first and their parts after them, as everywhere else that
+    writes both, so two processes never wait for one another. A process that
+    is writing the parts of one right now, or starting it again, is waited
+    for; one that comes after finds no answer."""
     init_db()
     of_chat, gone = Delivery.conversation_id == conversation_id, {
         "state": FAILED, "error_code": CHAT_DELETED, "updated_at": utc()}
     with SessionLocal() as session:
-        # The first write: from here no other process writes where the database has one writer at a time.
-        closed = session.execute(update(Delivery).where(
-            of_chat, Delivery.part == "", Delivery.state == WAITING).values(**gone)).rowcount
-        for whole in session.execute(select(Delivery).where(
-                of_chat, Delivery.part == "", Delivery.message_id.is_not(None),
-                Delivery.state == WRITING).with_for_update()).scalars().all():
-            if session.execute(select(Delivery.id).where(Delivery.part != "", Delivery.key.startswith(
-                    f"{whole.key}:", autoescape=True)).limit(1)).first() is None:
-                whole.state, whole.error_code, whole.updated_at = gone["state"], gone["error_code"], gone["updated_at"]
-                closed += 1
-        session.flush()
+        wholes = session.execute(update(Delivery).where(
+            of_chat, Delivery.part == "", Delivery.message_id.is_not(None)).values(message_id=None).returning(
+                Delivery.id, Delivery.key, Delivery.state)).all()
+        held = [w.id for w in wholes if w.state == WRITING and session.execute(select(Delivery.id).where(
+            Delivery.part != "", Delivery.key.startswith(f"{w.key}:", autoescape=True)).limit(1)).first() is None]
+        closed = session.execute(update(Delivery).where(of_chat, Delivery.part == "", or_(
+            Delivery.state == WAITING, Delivery.id.in_(held))).values(**gone)).rowcount
         keys = session.execute(update(Delivery).where(
             of_chat, Delivery.part != "", Delivery.state == WAITING).values(**gone).returning(Delivery.key)).scalars().all()
+        session.execute(update(Delivery).where(of_chat, Delivery.message_id.is_not(None)).values(message_id=None))
         session.commit()
     for key in {k.rpartition(":")[0] for k in keys}:
         settle(key)
