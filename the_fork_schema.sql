@@ -294,7 +294,8 @@ CREATE TABLE timed_actions (
     next_run_at TEXT,
     failures    INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    deliver_to  TEXT NOT NULL DEFAULT '[]'  -- alembic 0050
 );
 
 CREATE INDEX ix_timed_actions_user_id ON timed_actions (user_id);

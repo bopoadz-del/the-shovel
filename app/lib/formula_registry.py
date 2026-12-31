@@ -114,6 +114,9 @@ class Param:
     #: is after (what is searched for, a file's name): it is shown while the
     #: tool runs. One that holds an id, code or a position is not.
     for_reader: bool = False
+    #: A tool parameter of a block that can be switched off: whether it is on
+    #: now. While it is not, the tool is offered and explained without it.
+    available: Optional[Callable[[], bool]] = None
 
     def __post_init__(self) -> None:
         if self.basis and self.basis not in BASES:

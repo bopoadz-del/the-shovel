@@ -149,7 +149,7 @@ def card_inputs(name: str) -> Dict[str, str]:
     from app.agents.core import tool_registry
 
     spec = tool_registry.get(name)
-    for key, p in ((spec.params or {}) if spec is not None else {}).items():
+    for key, p in tool_registry.params_of(spec).items():
         inputs.setdefault(str(key), getattr(p, "label", "") or str(key).replace("_", " "))
     return inputs
 

@@ -13,7 +13,12 @@ const message = (err: unknown) => (answered(err, 404)
   ? 'WhatsApp is switched off, or nothing is connected any more.'
   : err instanceof Error ? err.message : String(err))
 
-export default function WhatsAppPanel() {
+interface Props {
+  /** A phone was connected or taken off: other places on the page show it. */
+  onChanged?: () => void
+}
+
+export default function WhatsAppPanel({ onChanged }: Props) {
   const [held, setHeld] = useState<WhatsAppLink | null>(null)
   // This page's clock at the last look, also one that failed: a code runs out by it.
   const [now, setNow] = useState(0)
@@ -75,6 +80,7 @@ export default function WhatsAppPanel() {
     setProblem('')
     try {
       next = await ask()
+      onChanged?.()
     } catch (err) {
       setProblem(message(err))
     } finally {
@@ -117,7 +123,8 @@ export default function WhatsAppPanel() {
       {step === 'none' && (
         <>
           <p>
-            Connect your phone to ask your projects from WhatsApp. No phone is connected.
+            Connect your phone to ask your projects from WhatsApp, and to have results sent there. No phone is
+            connected.
           </p>
           <div className="whatsapp__actions">{button('Connect', () => void begin())}</div>
         </>

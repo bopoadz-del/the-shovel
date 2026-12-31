@@ -154,7 +154,7 @@ def test_a_rule_as_rfc_5545_has_it_runs_as_it_says(first, rule, want):
     ({"repeat_rule": "FREQ=DAILY;FREQ=WEEKLY"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;BYDAY=XX"}, "RFC 5545"),
     ({"repeat_rule": "FREQ=DAILY;DTSTART=20200101"}, "RFC 5545"), ({"repeat_rule": "FREQ=HOURLY;BYSETPOS=2"}, "cannot"),
     ({"repeat_rule": "FREQ=DAILY;UNTIL=20260401T000000Z"}, "no Z"),
-    ({"repeat_rule": "FREQ=DAILY;UNTIL=99999999"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;UNTIL=24010229"}, "RFC 5545"),
+    ({"repeat_rule": "FREQ=DAILY;UNTIL=99999999"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;UNTIL=24010229"}, "RFC 5545"), ({"repeat_rule": "FREQ=DAILY;UNTIL=24010228T996000"}, "RFC 5545"),
     ({"time_zone": "Mars/Base"}, "time zone"), ({"time_zone": ""}, "time zone"),
     ({"first_local": "2026-03-02T09:59"}, "2026-03-02 10:00 in Asia/Dubai"), ({"first_local": "soon"}, "first time"),
     ({"first_local": "2026-03-04T08:00+04:00"}, "first time"), ({"title": " "}, "title"),
@@ -500,7 +500,7 @@ def test_a_press_is_checked_again_before_anything_is_saved(why, status):
         pid = _person()[1]
     elif why == "time":
         fields["first_local"] = "2020-01-01T08:00"
-    payload = {"project_id": pid, "fields": fields, "replaces": "gone" if why == "item" else ""}
+    payload = {"project_id": pid, "fields": fields, "replaces": "gone" if why == "item" else "", "deliver_to": []}
     if why is None:
         assert tools._check(payload, {"user_id": user}) is None
     else:
@@ -514,7 +514,7 @@ def test_a_press_is_checked_again_before_anything_is_saved(why, status):
 def test_the_press_saves_or_says_why_not(why):
     row, pid = _person()
     fields = _fields(first_local="2020-01-01T08:00" if why == "times" else _soon(), repeat_rule="")
-    payload = {"project_id": pid, "fields": fields, "replaces": "gone" if why == "gone" else ""}
+    payload = {"project_id": pid, "fields": fields, "replaces": "gone" if why == "gone" else "", "deliver_to": []}
     done = tools._do({"payload": payload}, {"user_id": row["id"]})
     if why is None:
         end = asyncio.run(done)["result"]
@@ -567,7 +567,7 @@ def test_a_card_is_read_pressed_and_taken_back_over_http(web, how):
     chat = f"ws-{project}-1700000000001"
     fields = _fields(first_local=_soon())
     card = confirm.propose(tools.CARD_KIND, row["id"], project, chat,
-                           {"project_id": project, "fields": fields, "replaces": ""}, {"title": "t"})
+                           {"project_id": project, "fields": fields, "replaces": "", "deliver_to": []}, {"title": "t"})
     (shown,) = web.get(f"/v1/confirmations?conversation_id={chat}", headers=mine).json()["confirmations"]
     assert (shown["id"], shown["state"], shown["card"]) == (card["id"], "waiting", {"title": "t"})
     at = f"/v1/confirmations/{card['id']}"

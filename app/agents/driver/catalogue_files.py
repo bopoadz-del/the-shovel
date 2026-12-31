@@ -184,7 +184,7 @@ def _rag_facts(entry: Dict[str, Any]) -> Dict[str, Any]:
     name = entry["code"]["tool"]
     spec = tool_registry.get(name)
     # The schema the model is offered: the tool's own, or the platform's.
-    offered = ((spec.schema or {}).get("function") or {}) or _offered("a project").get(name) or {}
+    offered = ((tool_registry.schema_of(spec) or {}).get("function") or {}) or _offered("a project").get(name) or {}
     properties = (offered.get("parameters") or {}).get("properties") or {}
     inputs = []
     for item in entry["inputs"]:
