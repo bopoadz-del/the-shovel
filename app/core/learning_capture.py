@@ -16,12 +16,15 @@ import logging
 import os
 from typing import Any, Dict
 
+from app.core import turn_facts
+
 logger = logging.getLogger(__name__)
 
 
 def enabled() -> bool:
-    """True when live learning capture is switched on. Default OFF."""
-    return (os.getenv("FORK_LEARNING_CAPTURE") or "").strip().lower() in ("1", "true", "yes", "on")
+    """True when live learning capture is switched on (default OFF) and this
+    turn is one that may be learned from. Every recorder asks here."""
+    return turn_facts.may_teach() and (os.getenv("FORK_LEARNING_CAPTURE") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _engine():
