@@ -32,9 +32,10 @@ def _open_project(project_id: str, user_id: str) -> None:
         raise HTTPException(403, "You can no longer open this project.")
 
 
-def _places(payload: Dict[str, Any]) -> list:
-    """Where its results also go. A card from before there were places has none."""
-    return payload.get("deliver_to") or []
+def _promised(payload: Dict[str, Any]) -> list:
+    """Where the card says its results also go: the places the user named, or
+    those the item had. A card from before there were places says none."""
+    return payload.get("deliver_to") or payload.get("kept") or []
 
 
 def _check(payload: Dict[str, Any], auth: Dict[str, Any]) -> None:
@@ -48,8 +49,12 @@ def _check(payload: Dict[str, Any], auth: Dict[str, Any]) -> None:
     try:
         store.checked(payload["fields"], before=before)
         now_there = {(p.kind, p.target) for p in deliveries.places(auth["user_id"])}
-        if any((p["kind"], p["target"]) not in now_there for p in _places(payload)):
+        promised = {(p["kind"], p["target"]) for p in _promised(payload)}
+        if promised - now_there:
             raise store.NotPossible("The phone or place it was to send to is no longer connected.")
+        if payload.get("deliver_to") is None and promised - {
+                (p["kind"], p["target"]) for p in (before or {}).get("deliver_to", [])}:
+            raise store.NotPossible("Where its results go was changed since.")
     except store.NotPossible as exc:
         raise HTTPException(409, f"{exc} Prepare it again.") from exc
 
@@ -58,7 +63,7 @@ async def _do(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
     payload = row["payload"]
     try:
         item = await off_loop(store.save, auth["user_id"], payload["project_id"], payload["fields"],
-                              payload["replaces"], None, _places(payload))
+                              payload["replaces"], None, payload.get("deliver_to"), payload.get("dropped") or ())
     except store.NotPossible as exc:
         raise confirm.NotDone(str(exc)) from exc
     if item is None:
@@ -72,9 +77,10 @@ confirm.register(confirm.Kind(CARD_KIND, store.FEATURE.name, _check, _do))
 
 
 def card_for(fields: Dict[str, Any], upcoming: list, replaces: str, deliver_to: list = (),
-             no_more: list = ()) -> Dict[str, Any]:
+             no_more: list = (), named: bool = False) -> Dict[str, Any]:
     """The card, from what will be saved. The question is shown whole, and so
-    is a place the item had and will not have any more."""
+    is a place the item had and will not have any more. Its form has the places
+    only when the user ``named`` them: else it shows the item's as they are then."""
     zone = fields["time_zone"]
     rows = [["Question", fields["question"]],
             ["Repeats", store.repeat_words(fields["repeat_rule"])],
@@ -84,7 +90,7 @@ def card_for(fields: Dict[str, Any], upcoming: list, replaces: str, deliver_to: 
             *[["No longer goes to", p["shown"]] for p in no_more]]
     return {"title": fields["title"], "rows": rows, "button": "Start",
             "note": "This replaces the item you have now." if replaces else "",
-            "edit": {**fields, "replaces": replaces, **({"deliver_to": list(deliver_to)} if deliveries.any_on() else {})}}
+            "edit": {**fields, "replaces": replaces, **({"deliver_to": list(deliver_to)} if named else {})}}
 
 
 def _fn(name: str, description: str, properties: Dict[str, Any], required: list) -> Dict[str, Any]:
@@ -197,13 +203,16 @@ async def handle_set_timed_action(call: ToolCall) -> dict:
             raise store.NotPossible(
                 f"The user did not write {', '.join(written_in_full(f) for f in untold)}. Leave it out, or ask the user.")
         upcoming = good.pop("next")
+        # None named says nothing of places: the item keeps what it has when Start is pressed.
+        named = args.get("deliver_to") is not None
         deliver_to = await off_loop(store.places_for, user_id, args.get("deliver_to"), before)
         goes = {(p["kind"], p["target"]) for p in deliver_to}
         no_more = [p for p in (before or {}).get("deliver_to", []) if (p["kind"], p["target"]) not in goes]
         await off_loop(_open_project, project_id, user_id)
         row = await off_loop(confirm.propose, CARD_KIND, user_id, project_id, call.conversation_id,
-                             {"project_id": project_id, "fields": good, "replaces": replaces, "deliver_to": deliver_to},
-                             card_for(good, upcoming, replaces, deliver_to, no_more))
+                             {"project_id": project_id, "fields": good, "replaces": replaces,
+                              **({"deliver_to": deliver_to} if named else {"deliver_to": None, "kept": deliver_to, "dropped": no_more})},
+                             card_for(good, upcoming, replaces, deliver_to, no_more, named))
     except store.NotPossible as exc:
         return _refused(call, f"{exc} Nothing was prepared.")
     except HTTPException as exc:

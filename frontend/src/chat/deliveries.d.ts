@@ -8,6 +8,8 @@ export interface DeliveryRow {
   message_id?: string | null
 }
 export declare function deliveryWords(row: Pick<DeliveryRow, 'kind' | 'state' | 'reason'>): string
-export declare function isGoingOut(row: { state: string }): boolean
+export declare function nextReadIn(rows: readonly { state: string }[], quiet: number): number | null
+export declare function isSame(
+  rows: readonly Pick<DeliveryRow, 'id' | 'state' | 'again'>[], now: readonly Pick<DeliveryRow, 'id' | 'state' | 'again'>[]): boolean
 export declare function deliveriesOf<T extends { message_id?: string | null }>(rows: readonly T[], storedId: string): T[]
 export declare function withRow<T extends { id: string }>(rows: readonly T[], now: T): T[]

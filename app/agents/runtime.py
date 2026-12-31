@@ -14665,10 +14665,12 @@ def _nudge_for_failed_tool(
         # S-7: no kernel covers it — log the uncovered domain (tenant-scoped,
         # read by the Store) and have the agent improvise WITH a label.
         try:
+            from app.core import turn_facts
             from app.lib.new_domain_candidates import log_new_domain_candidate
-            log_new_domain_candidate(
-                project_id, _latest_user_text(messages), agent=getattr(agent, "name", None)
-            )
+            if turn_facts.may_teach():
+                log_new_domain_candidate(
+                    project_id, _latest_user_text(messages), agent=getattr(agent, "name", None)
+                )
         except Exception:  # noqa: BLE001 — the ledger must never block the answer
             _LOG.debug("new_domain_candidate log skipped", exc_info=True)
         return _UNCOVERED_CALC_IMPROVISE_NUDGE

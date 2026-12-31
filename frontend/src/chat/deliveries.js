@@ -13,8 +13,23 @@ export function deliveryWords(row) {
   return `${PLACE[row.kind] ?? row.kind}: ${STATE[row.state] ?? row.state}${why}`
 }
 
-/** Not over yet: a later read may say more. */
-export const isGoingOut = (row) => row.state === 'waiting' || row.state === 'writing'
+const WHILE_ONE_GOES_OUT_MS = 10_000
+/** After it went the phone still reports, a while later or never: read
+ *  slower each time nothing new came, and then no more. */
+const FOR_A_REPORT_MS = 30_000
+const READS_FOR_A_REPORT = 6
+
+/** When to read again: ms from now, or null for no more. `quiet`: how many
+ *  reads in a row said nothing new. */
+export function nextReadIn(rows, quiet) {
+  if (rows.some((row) => row.state === 'waiting' || row.state === 'writing')) return WHILE_ONE_GOES_OUT_MS
+  const mayChange = rows.some((row) => ['sent', 'delivered', 'unknown'].includes(row.state))
+  return mayChange && quiet < READS_FOR_A_REPORT ? FOR_A_REPORT_MS * 2 ** quiet : null
+}
+
+/** Whether a read says the same as the page shows already. */
+export const isSame = (rows, now) => rows.length === now.length
+  && rows.every((row, i) => row.id === now[i].id && row.state === now[i].state && row.again === now[i].again)
 
 export const deliveriesOf = (rows, storedId) => rows.filter((row) => row.message_id === storedId)
 

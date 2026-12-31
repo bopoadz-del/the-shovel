@@ -1283,6 +1283,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     return turn && turn.convId === convId ? turn : null
   }, [])
 
+  // How many answers came to the page from the server's store, not streamed.
+  const [landed, setLanded] = useState(0)
   const waitForStoredAnswerOf = useCallback((convId: string, minUserRows: number) => {
     const generation = ++storedAnswerWaitRef.current
     void waitForStoredAnswer({
@@ -1307,7 +1309,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         return
       }
       const kept = historyBelongsToSession(convId, activeIdRef.current, rows)
-      if (kept) setMessages(kept)
+      if (kept) {
+        setMessages(kept)
+        setLanded((n) => n + 1)
+      }
     })
   }, [fetchSessionRows, turnInFlight])
 
@@ -1400,7 +1405,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     }
   }, [])
   const confirmations = useConfirmations(conversationId, hasCards(blocksOn), streaming)
-  const deliveries = useDeliveries(conversationId, sendsOut(blocksOn), streaming)
+  const deliveries = useDeliveries(conversationId, sendsOut(blocksOn), streaming, landed)
   const timed = useTimedActions(id, isOn(blocksOn, SCHEDULER))
 
   const openConversation = useCallback((convId: string) => {
