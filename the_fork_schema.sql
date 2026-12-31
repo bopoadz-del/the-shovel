@@ -343,6 +343,7 @@ CREATE TABLE deliveries (
     outside_id      TEXT,
     error_code      TEXT,
     counts          TEXT,
+    gone_at         TEXT,
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 );
