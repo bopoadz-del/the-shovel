@@ -2,6 +2,7 @@
 
     python -m scripts.affected_tests_pick pick --base origin/main --map map.json --out DIR
     python -m scripts.affected_tests_pick pick --all "a push to main" --out DIR
+    python -m scripts.affected_tests_pick pick --by-import --base origin/some-work --map map.json --out DIR
     python -m scripts.affected_tests_pick check --plan DIR --records DIR --profile virgin
     python -m scripts.affected_tests_pick docs --base origin/main --map map.json
     python -m scripts.affected_tests_pick profiles --map map.json --of DIR
@@ -40,6 +41,12 @@ A test file the pull request adds or edits, one that changed on main after the
 map was built and one the map says nothing of run in the virgin profile too, and
 on PostgreSQL unless nothing they import, name or start can open the database.
 
+A pull request into another branch than main is a part of a larger change, and
+its branch has left the map behind. ``--by-import`` picks for it as
+``scripts/before_push.py`` does before the push: the tests that import what
+changed. All of them run in both profiles and on PostgreSQL. The whole suite
+runs on the pull request that takes that branch into main.
+
 Standard library only; it runs before anything is installed.
 """
 from __future__ import annotations
@@ -67,6 +74,7 @@ from scripts.affected_tests_code import (
     read_module,
     read_tree,
 )
+from scripts.before_push import tests_for
 
 SCHEMA = 1
 EVERY = "(every test)"
@@ -899,6 +907,35 @@ def make_plan(root: Path, base: str, map_file: Path | None) -> Plan:
     return plan
 
 
+def plan_by_import(root: Path, base: str, map_file: Path | None) -> Plan:
+    """The tests ``before_push`` runs for the same change, each in every suite.
+    The map says only how long they took, so having none is no fault. A change
+    to the app that no test imports is not known to be safe: ALL."""
+    try:
+        start = git(root, "merge-base", base, "HEAD").strip()
+        changed = [c.path for c in changes(root, start, "HEAD")]
+        sources = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace")
+                   for p in sorted((root / "tests").rglob("*.py"))}
+        tests = [t for t in tests_for(changed, sources) if is_test(t)]
+        app = [p for p in changed if p.startswith("app/") and p.endswith(".py")]
+        if app and not tests:
+            raise CannotKnow(f"no test imports {', '.join(app[:3])}")
+    except CannotKnow as exc:
+        return Plan("all", str(exc), alone=marked(root))
+    except SyntaxError as exc:
+        return Plan("all", f"{exc.filename} cannot be read as Python: {exc.msg}", alone=marked(root))
+    try:
+        seconds = load_map(map_file)["seconds"]
+    except CannotKnow:
+        seconds = {}
+    spent = {t: seconds.get(t, UNKNOWN_SECONDS) for t in tests}
+    count = sum(map(is_test, sources))
+    return Plan("chosen" if tests else "none",
+                f"{len(tests)} of {count} test files import this change" if tests else "no test imports this change: nothing to run in this suite",
+                {t: ["imports what changed, or changed itself"] for t in tests}, seconds=sum(spent.values()),
+                suite_files=count, spent=spent, alone=marked(root))
+
+
 def marked(root: Path) -> dict[str, list[str]]:
     """The suite's files that name each mark of ``ALONE``. ``check`` holds this
     against the marks pytest saw."""
@@ -1266,7 +1303,8 @@ def table(rows: Sequence[dict]) -> str:
 
 
 def _pick(a: argparse.Namespace) -> int:
-    plan = Plan("all", a.all, alone=marked(a.root)) if a.all else make_plan(a.root, a.base, a.map)
+    choose = plan_by_import if a.by_import else make_plan
+    plan = Plan("all", a.all, alone=marked(a.root)) if a.all else choose(a.root, a.base, a.map)
     outputs = write_plan(plan, a.out, a.sqlite, a.postgres)
     print(describe(plan))
     for name, text in (("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in outputs.items())),
@@ -1322,6 +1360,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     pick.add_argument("--base", default="", help="the branch the pull request goes to")
     pick.add_argument("--map", type=Path)
     pick.add_argument("--all", default="", metavar="REASON", help="the whole suite, for this reason")
+    pick.add_argument("--by-import", action="store_true", help="the tests that import what changed, as before_push picks")
     pick.add_argument("--out", required=True, type=Path)
     pick.add_argument("--sqlite", type=int, default=SQLITE, help="most shards for the SQLite suite")
     pick.add_argument("--postgres", type=int, default=POSTGRES, help="most shards for the PostgreSQL suite")

@@ -179,3 +179,24 @@ LIMITS = {"test.yml": {"changes": 5, "test-shard": 45, "test": 15, "test-postgre
 def test_no_limit_was_raised(name):
     jobs = _doc(name)["jobs"]
     assert {j: jobs[j]["timeout-minutes"] for j, most in LIMITS[name].items() if jobs[j]["timeout-minutes"] > most} == {}
+
+
+@pytest.mark.parametrize("event, base, mode, files", [
+    # into another branch: the tests that import the change
+    ("pull_request", "work", "chosen", ["tests/test_x.py"]),
+    # into main without a map, and a push to main: everything
+    ("pull_request", "main", "all", ["tests/", "--ignore=tests/browser"]),
+    ("push", "", "all", ["tests/", "--ignore=tests/browser"]),
+])
+def test_a_part_of_a_larger_change_runs_its_own_tests_and_the_way_into_main_runs_all(
+        history, tmp_path, event, base, mode, files):
+    root, names = history
+    repo.commit(root, {"tests/test_x.py": "from app import x\n", "tests/test_y.py": "import os\n"})
+    repo.git(root, "update-ref", "refs/remotes/origin/work", "HEAD")
+    repo.commit(root, {"app/x.py": "A = 3\n"})
+    given = _run(_step("test.yml", "changes", "pick"), root, tmp_path, {
+        "EVENT": event, "BASE_BRANCH": base, "MAIN_BRANCH": "main", "RUNNER_TEMP": str(tmp_path),
+        "PYTHONPATH": str(ROOT)}, [])
+    assert (given["mode"], given["virgin_mode"], given["postgres_mode"]) == (mode, mode, mode)
+    for suite in ("production-like", "virgin", "postgres"):
+        assert (tmp_path / "picked" / f"args-{suite}.txt").read_text().split() == files
