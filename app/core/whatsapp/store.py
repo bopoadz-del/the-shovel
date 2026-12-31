@@ -281,8 +281,6 @@ def _changed_hands(session, sender: str, phone: str, moved: bool) -> Optional[Li
                 Link.id).with_for_update()).scalars().all():  # a press just taken moves the phone
         own = bool(sender) and one.wa_user_id == sender
         held = one if own else held
-        if one.state == SUSPENDED:
-            continue
         if moved or (phone and one.phone_enc and unseal(one.phone_enc) != phone if own else sender):
             one.state, one.code_hash = SUSPENDED, None
         elif own and phone and not one.phone_enc:
