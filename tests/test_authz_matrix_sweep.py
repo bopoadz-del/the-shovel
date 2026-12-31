@@ -197,6 +197,10 @@ _PUBLIC_ROUTES = {
     ("GET", "/v1/users/registration"),  # says only whether registration is open
     ("POST", "/v1/users/register"),
     ("POST", "/v1/users/login"),
+    # Meta calls these: the signature over the body guards the one, the agreed
+    # word the other, and both answer 404 while WhatsApp is off.
+    ("GET", "/v1/whatsapp/webhook"),
+    ("POST", "/v1/whatsapp/webhook"),
     # A locked-out user cannot sign in: asking for a reset link and setting
     # the new password are public by design (one neutral reply; a single-use
     # signed link). Order 0735Z item 3f.

@@ -10,7 +10,7 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, hasCards, isOn, SCHEDULER, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, hasCards, isOn, SCHEDULER, WHATSAPP, zoneToSend } from '../chat/blocks'
 import ConfirmCards from '../chat/ConfirmCard'
 import type { WaitingCard } from '../chat/confirmations.js'
 import { useConfirmations } from '../chat/useConfirmations'
@@ -19,6 +19,8 @@ import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
 import LeftPanel from '../layout/LeftPanel'
 import CalendarPanel from '../project/CalendarPanel'
+import Modal from '../components/Modal'
+import WhatsAppPanel from '../account/WhatsAppPanel'
 import TimedActionsPanel from '../project/TimedActionsPanel'
 import { useTimedActions } from '../project/useTimedActions'
 import RightPanel from '../layout/RightPanel'
@@ -1047,6 +1049,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const [rightExpanded, setRightExpanded] = useState(false)
   const [driveModalOpen, setDriveModalOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [whatsappOpen, setWhatsappOpen] = useState(false)
   // The Scheduler, open on the list or on a card of the chat being edited.
   const [scheduler, setScheduler] = useState<{ card: WaitingCard | null } | null>(null)
   const [previewRequest, setPreviewRequest] = useState<{ docId: string; nonce: number } | null>(null)
@@ -2171,6 +2174,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           activeProjectName={projectName}
           onOpenCalendar={() => setCalendarOpen(true)}
           onOpenScheduler={isOn(blocksOn, SCHEDULER) ? () => setScheduler({ card: null }) : undefined}
+          onOpenWhatsApp={isOn(blocksOn, WHATSAPP) ? () => setWhatsappOpen(true) : undefined}
           newResults={timed.newResults}
           messageCount={messages.length}
           onExportConversation={exportConversation}
@@ -2387,47 +2391,26 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       </div>
     )}
     {scheduler && (
-      <div
-        className="ws-modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Scheduler"
-        onClick={(ev) => {
-          if (ev.target === ev.currentTarget) setScheduler(null)
-        }}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Escape') setScheduler(null)
-        }}
-      >
-        <div className="ws-modal">
-          <div className="ws-modal__head">
-            <span className="ws-modal__title">Scheduler</span>
-            <button
-              type="button"
-              className="ws-modal__close"
-              onClick={() => setScheduler(null)}
-              aria-label="Close"
-            >
-              ×
-            </button>
-          </div>
-          <div className="ws-modal__body">
-            <TimedActionsPanel
-              projectId={id ?? ''}
-              held={timed}
-              start={scheduler.card?.card?.edit}
-              onSaved={() => {
-                // Saved here, so the card it came from has nothing left to start.
-                if (scheduler.card) void confirmations.remove(scheduler.card)
-              }}
-              onOpenChat={(chat) => {
-                setScheduler(null)
-                handleSelectConversation(chat)
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      <Modal title="Scheduler" onClose={() => setScheduler(null)}>
+        <TimedActionsPanel
+          projectId={id ?? ''}
+          held={timed}
+          start={scheduler.card?.card?.edit}
+          onSaved={() => {
+            // Saved here, so the card it came from has nothing left to start.
+            if (scheduler.card) void confirmations.remove(scheduler.card)
+          }}
+          onOpenChat={(chat) => {
+            setScheduler(null)
+            handleSelectConversation(chat)
+          }}
+        />
+      </Modal>
+    )}
+    {whatsappOpen && (
+      <Modal title="WhatsApp" onClose={() => setWhatsappOpen(false)}>
+        <WhatsAppPanel />
+      </Modal>
     )}
     {driveModalOpen && (
       <div

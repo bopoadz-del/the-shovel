@@ -17,15 +17,16 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import and_, delete, false, func, or_, select, text as sql_text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import and_, delete, event, false, func, or_, select, text as sql_text, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, StatementError
 
-from app.core import agent_memory, deliveries, file_crypto, users
+from app.core import agent_memory, deliveries, features, file_crypto, users
 from app.core.confirm import utc
 from app.core.db import SessionLocal, engine, get_database_url
 from app.core.models import (WhatsAppInbound as Inbound, WhatsAppLink as Link, WhatsAppProject,
                              WhatsAppStranger as Stranger, User)
-from app.core.whatsapp import client
+from app.core.whatsapp import FEATURE, client
 
 PENDING, CLAIMED, ACTIVE, SUSPENDED = "pending", "claimed", "active", "suspended"
 NEW, HELD, RUNNING, INTERRUPTED, DONE = "new", "held", "running", "interrupted", "done"
@@ -93,6 +94,14 @@ def _alone(session, what: str) -> None:
     if session.get_bind().dialect.name == "postgresql":
         session.execute(sql_text("SELECT pg_advisory_xact_lock(hashtextextended(:what, 0))"),
                         {"what": f"whatsapp:{what}"})
+
+
+@event.listens_for(Engine, "handle_error")
+def _no_words_in_an_error(context: Any) -> None:
+    """While the block is on, the values of a statement that failed do not
+    stand in the error's text, and so in no log: they can be a person's words."""
+    if isinstance(context.sqlalchemy_exception, StatementError) and features.on(FEATURE.name):
+        context.sqlalchemy_exception.hide_parameters = True
 
 
 # -- the phone a user connects --------------------------------------------
