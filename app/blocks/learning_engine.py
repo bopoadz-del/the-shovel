@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from typing import Any, Dict, List, Optional
+from app.core import turn_facts
 from app.core.universal_base import UniversalBlock
 import logging
 
@@ -72,8 +73,11 @@ def _forward_correction(
     """Forward a numeric correction to the ML loop block (``record_correction``).
 
     The block is the store of record in production, where this engine's
-    JSON writes stay hard-off. Never raises.
+    JSON writes stay hard-off. Never raises. A turn nothing may be learned
+    from forwards nothing.
     """
+    if not turn_facts.may_teach():
+        return
     from app.blocks.ml_loop import record as ml_record
 
     project_id = data.get("project_id") or params.get("project_id") or "default"
@@ -93,8 +97,10 @@ def _forward_route_correction(
 
     Only an observation flagged ``corrected`` in the routing category is a
     correction; the router's own (uncorrected) routing log is not. Never
-    raises.
+    raises. A turn nothing may be learned from forwards nothing.
     """
+    if not turn_facts.may_teach():
+        return
     if category != "routing_decisions" or not observation:
         return
     if observation.get("corrected") is not True:
