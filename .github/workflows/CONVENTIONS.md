@@ -85,7 +85,7 @@ This produces `latest` only on `main` (or whatever the repo's default branch is)
 
 - `scripts/affected_tests_record.py` (a pytest plugin) records what each test file opened, listed and started while the whole suite runs, and labels coverage with the test file.
 - `affected-tests-map.yml` turns that into one map after every green run on `main` and keeps it in the Actions cache of `main`.
-- `scripts/affected_tests_pick.py` picks from the map. It answers ALL when it cannot know: no map, a map far behind, or a change to what every test stands on (`EVERY_TEST` in that script: conftest, requirements, pytest settings, `alembic/`, `test.yml`, these scripts).
+- `scripts/affected_tests_pick.py` picks from the map. It answers ALL when it cannot know: no map, a map far behind, or a change to what every test stands on (`EVERY_TEST` in that script: conftest, requirements, pytest settings, `alembic/`, `test.yml`, these scripts). A new migration that only adds tables, plain indexes or columns a row can be written without is no such change (`only_adds`): the tests of the code that uses them are picked.
 
 A picked test runs once, in the production-like profile. The map also says, per test file, whether the kit can change its result and whether it uses the database. Only then does it run in the virgin profile, or on PostgreSQL, as well. A test file the pull request adds or edits always runs in the virgin profile too, and on PostgreSQL unless nothing it imports or names can open the database.
 

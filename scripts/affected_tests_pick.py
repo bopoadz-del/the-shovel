@@ -28,7 +28,8 @@ when one of these holds, and the reason is printed beside it:
 
 It answers ALL when it cannot know: no map, a map whose commit is not in the
 history or is far behind, a change to what every test stands on
-(``EVERY_TEST``, a conftest, a fixture set up once for the run), or a change to
+(``EVERY_TEST``, a conftest, a fixture set up once for the run; not a new
+migration that only adds, see ``only_adds``), or a change to
 the app's code that no test is known to reach. A pull request whose change
 reaches no test is told so in words.
 
@@ -77,6 +78,9 @@ EVERY_TEST = (
     ".github/workflows/test.yml", ".python-version", "alembic.ini", "alembic/", "pyproject.toml",
     "pytest.ini", "requirements", "scripts/affected_tests_", "setup.cfg", "tox.ini",
 )
+MIGRATIONS = "alembic/versions/"
+ADDS = {"create_table", "create_index", "add_column", "get_bind"}  # alembic operations that only add
+RUNS_SQL = {"execute", "executemany", "exec_driver_sql", "scalar", "scalars", "connection", "cursor"}
 SUITE = ("tests/", "--ignore=tests/browser")
 NOT_IN_SUITE = "tests/browser/"
 FAR_BEHIND = 25  # commits on main since the map was built
@@ -92,6 +96,59 @@ WORKERS = 4  # pytest-xdist workers on a hosted runner
 SETUP_SECONDS = 90.0  # what a test job costs before its first test
 SHARD_SECONDS = 240.0  # a shard's setup costs about 90 s, so split no finer
 UNKNOWN_SECONDS = 5.0
+
+
+def only_adds(path: str, status: str, new: str | None) -> bool:
+    """Whether a file is a new migration that only adds to the schema: tables,
+    plain indexes, unique ones on its own tables, and columns a row can be
+    written without. No test stands on what was not there. The ones that use
+    it are reached through the code that does, and every PostgreSQL job runs
+    the migration before its first test. Whatever is not plainly one of these
+    (SQL of its own, a change, a removal) is not."""
+    if status != "A" or not path.startswith(MIGRATIONS) or not path.endswith(".py"):
+        return False
+    try:
+        tree = ast.parse(new or "")
+    except SyntaxError as exc:
+        raise CannotKnow(f"{path} cannot be read as Python: {exc.msg}") from exc
+    tree.body = [n for n in tree.body if not (isinstance(n, ast.FunctionDef) and n.name == "downgrade")]
+    nodes = list(ast.walk(tree))
+    for node in nodes:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
+            if any(n.partition(".")[0] not in ("alembic", "sqlalchemy", "__future__") for n in names):
+                return False
+            if any(a.name == "op" and a.asname for a in node.names):
+                return False
+    of_op = {id(n.value): n.attr for n in nodes if isinstance(n, ast.Attribute)}
+    if any(isinstance(n, ast.Name) and n.id == "op" and of_op.get(id(n)) not in ADDS for n in nodes):
+        return False
+    if any(isinstance(n, ast.Attribute) and n.attr in RUNS_SQL for n in nodes):
+        return False
+    calls = [(n.func.attr, n) for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and isinstance(n.func.value, ast.Name) and n.func.value.id == "op"]
+    if not any(name != "get_bind" for name, _ in calls):
+        return False
+    made = {ast.dump(c.args[0]) for name, c in calls if name == "create_table" and c.args}
+    return all(_adds_safely(name, call, made) for name, call in calls)
+
+
+def _adds_safely(name: str, call: ast.Call, made: set[str]) -> bool:
+    """One operation of ``only_adds``. ``made``: the tables the migration makes."""
+    if name == "create_index":
+        plain = all(k.arg != "unique" or (isinstance(k.value, ast.Constant) and k.value.value is False)
+                    for k in call.keywords) and all(k.arg for k in call.keywords)
+        return plain or (len(call.args) > 1 and ast.dump(call.args[1]) in made)
+    if name != "add_column":
+        return True
+    column = call.args[1] if len(call.args) > 1 else None
+    if not isinstance(column, ast.Call) or not all(k.arg for k in column.keywords):
+        return False
+    given = {k.arg: k.value for k in column.keywords}
+    bound = given.keys() & {"unique", "primary_key"} or any(
+        isinstance(a, ast.Starred) or (isinstance(a, ast.Call) and "Constraint" in ast.unparse(a.func)) for a in column.args)
+    may_be_empty = "nullable" not in given or (isinstance(given["nullable"], ast.Constant) and given["nullable"].value is True)
+    return not bound and (may_be_empty or "server_default" in given)
 
 
 class CannotKnow(Exception):
@@ -430,7 +487,7 @@ class Picker:
 
     def pick(self, change: Change) -> None:
         path = change.path
-        if path.startswith(EVERY_TEST):
+        if path.startswith(EVERY_TEST) and not only_adds(path, change.status, change.new):
             raise CannotKnow(f"{path} changed: every test stands on it")
         if is_test(path):
             if change.status != "D":
@@ -799,7 +856,7 @@ def make_plan(root: Path, base: str, map_file: Path | None) -> Plan:
         files = [p for p in git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0") if p]
         before = [p for p in git(root, "ls-tree", "-r", "-z", "--name-only", start).split("\0") if p]
         for change in mine:  # the cheap answer first
-            if change.path.startswith(EVERY_TEST):
+            if change.path.startswith(EVERY_TEST) and not only_adds(change.path, change.status, change.new):
                 raise CannotKnow(f"{change.path} changed: every test stands on it")
         picker = Picker(root, made, files, before)
         for change in mine:

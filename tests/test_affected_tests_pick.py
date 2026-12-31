@@ -117,6 +117,56 @@ def test_what_cannot_be_known_runs_everything(small, change, why):
     assert plan.alone_in("postgres", "timing") == ["tests/test_clock.py"]
 
 
+def _migration(up: str, head: str = "") -> str:
+    return (f"import sqlalchemy as sa\nfrom alembic import op\n{head}\nrevision = '2'\n\n\ndef upgrade():\n    conn = op.get_bind()\n"
+            + "".join(f"    {line}\n" for line in up.split("\n")) + "\n\ndef downgrade():\n    op.drop_table('notes')\n")
+
+
+TABLE = 'op.create_table("notes", sa.Column("id", sa.String(), primary_key=True), sa.Column("words", sa.Text()))'
+ADDING = [
+    TABLE,
+    TABLE + '\nop.create_index("a", "notes", ["words"], unique=True)',
+    'if "notes" not in sa.inspect(conn).get_table_names():\n    ' + TABLE,
+    'op.create_index("b", "people", ["name"])',
+    'op.add_column("people", sa.Column("place", sa.String(), nullable=True))',
+    'op.add_column("people", sa.Column("place", sa.String(), nullable=False, server_default=""))']
+CHANGING = [
+    TABLE + '\nop.execute("UPDATE people SET name = 1")', TABLE + '\nconn.execute(sa.text("DELETE FROM people"))',
+    TABLE + '\nop.drop_column("people", "name")', TABLE + '\nop.alter_column("people", "name", nullable=False)',
+    TABLE + '\nwith op.batch_alter_table("people") as t:\n    t.drop_column("name")',
+    'op.create_index("c", "people", ["name"], unique=True)', 'op.create_index("c", "people", ["name"], **more)',
+    'op.add_column("people", sa.Column("place", sa.String(), nullable=False))',
+    'op.add_column("people", sa.Column("place", sa.String(), unique=True))', 'op.add_column("people", place)',
+    'op.add_column("people", sa.Column("place", sa.String(), sa.CheckConstraint("place > 1")))',
+    TABLE + "\nhelp_with(op)", "pass", "x = ("]
+
+
+@pytest.mark.parametrize("up", ADDING)
+def test_a_new_migration_that_only_adds_runs_the_tests_of_what_it_adds(small, up):
+    path = "alembic/versions/0002_notes.py"
+    assert affected_tests_pick.only_adds(path, "A", _migration(up))
+    plan = small.after({path: _migration(up)})
+    assert (plan.mode, _names(plan)) == ("none", set()), plan.reason
+    plan = small.after({path: _migration(up), "app/other.py": OTHER.replace("return 1", "return 2 - 1")})
+    assert (plan.mode, _names(plan)) == ("chosen", {"other", "scan", "process"}), plan.reason
+
+
+@pytest.mark.parametrize("up", CHANGING)
+def test_a_migration_that_does_anything_else_runs_everything(small, up):
+    path = "alembic/versions/0002_notes.py"
+    plan = small.after({path: _migration(up)})
+    assert plan.mode == "all" and path in plan.reason
+
+
+@pytest.mark.parametrize("path, status, text", [
+    ("alembic/versions/0001_first.py", "M", _migration(TABLE)), ("alembic/versions/0001_first.py", "D", None),
+    ("alembic/env.py", "A", _migration(TABLE)), ("alembic/versions/notes.sql", "A", "x"),
+    ("alembic/versions/2.py", "A", _migration(TABLE, "from app.core import models")),
+    ("alembic/versions/2.py", "A", _migration("o.drop_table('people')", "from alembic import op as o"))])
+def test_only_a_new_migration_that_shows_all_it_does_counts_as_adding(path, status, text):
+    assert not affected_tests_pick.only_adds(path, status, text)
+
+
 @pytest.mark.parametrize("name, text, why", [
     ("absent.json", None, "there is no map"),
     ("broken.json", "{", "cannot be read"),
