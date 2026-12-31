@@ -893,7 +893,6 @@ class Delivery(Base):
     worker: Mapped[str | None] = mapped_column(String, nullable=True)
     beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
     outside_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    url: Mapped[str | None] = mapped_column(String, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String, nullable=True)
     counts: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
