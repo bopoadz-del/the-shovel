@@ -1,6 +1,7 @@
 """People and their connected phones, for the tests of WhatsApp."""
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import datetime, timezone
 from unittest import mock
@@ -33,12 +34,17 @@ def project_of(user, name="Synthetic", allowed=True):
     return made
 
 
-def connected(user, project=None, phone="971500001234", now=None):
+def number_of(sender):
+    """Each person has a number of their own, as on WhatsApp."""
+    return f"971{int(hashlib.sha256(sender.encode()).hexdigest()[:8], 16) % 10 ** 8:08d}1234"
+
+
+def connected(user, project=None, phone=None, now=None):
     """The user's phone, connected; what Meta calls the person."""
     sender = f"P.{os.urandom(5).hex()}"
     code = store.new_code(user["id"], users.password_fingerprint(user), "Asia/Dubai", now)
     store.receive({"id": f"wamid.{os.urandom(6).hex()}", "sender": sender, "kind": store.TEXT, "words": f"Connect {code}",
-                   "moved": False}, phone, "2026-01-01", 100, now)
+                   "moved": False}, number_of(sender) if phone is None else phone, "2026-01-01", 100, now)
     held = store.link_of(user["id"])
     for row in store.inbound(WhatsAppInbound.link_id == held["id"]):
         store.move(row["message_id"], store.NEW, state=store.DONE)
