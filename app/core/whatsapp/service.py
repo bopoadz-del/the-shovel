@@ -519,6 +519,7 @@ async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, A
         return True
     row.update(began)
     words, chat = store.unseal(row["body_enc"]), row["conversation_id"]
+    turn_gate.MINE.set(row.setdefault("turn", turn_gate.Mine()))
     if await off_loop(usage_tracker.is_over_cap, held["user_id"], float(os.getenv("USAGE_DAILY_CAP_USD") or "0")):
         await off_loop(store.move, message_id, store.RUNNING, state=store.DONE, body_enc=None)
         await _tell(held, f"{about}:end", _text("Today's limit for the use of the assistant was reached."), row)
@@ -594,7 +595,6 @@ async def _serve(link_id: str, clock) -> None:
     taken at once, also while a question runs."""
     turn: Optional[asyncio.Task] = None
     running: Dict[str, Any] = {}  # the question of ``turn``; the link and the chat can go under it
-    user_id = ""
     beat = asyncio.create_task(_keep_lease(link_id, clock))
     try:
         while not beat.done():
@@ -606,21 +606,20 @@ async def _serve(link_id: str, clock) -> None:
                 held = await off_loop(store.link, link_id)
                 if held is None:
                     return
-                user_id = held["user_id"]
                 rows, auth = await _waiting(held, clock)
                 if turn is None:
                     row = await _next_question(held, rows, auth, clock)
                     if row is None and not rows or row is not None and _in_a_turn(held, row):
                         return
                     if row is not None:
-                        running = row
-                        _turns[link_id] = row
-                        turn = asyncio.create_task(_turn(held, row, auth, clock))
+                        running = {**row, "turn": turn_gate.Mine()}
+                        _turns[link_id] = running
+                        turn = asyncio.create_task(_turn(held, running, auth, clock))
                     continue
                 if not auth:
                     return  # the phone may not be used any more: what runs for it is stopped
                 if await off_loop(_chat_went, running):  # the turn ends, and says so
-                    turn_gate.stop(turn_gate.turn_key(user_id, running["conversation_id"]))
+                    running["turn"].stop()
             except OperationalError as exc:  # the database is away: what waits is taken at a later look
                 logger.warning("whatsapp: a look for %s failed (%s)", link_id, type(exc).__name__)
                 if turn is None:
@@ -635,7 +634,7 @@ async def _serve(link_id: str, clock) -> None:
         if turn is not None and not turn.done():
             turn.cancel()
             _turns.pop(link_id, None)  # one that never began gives nothing back itself
-            turn_gate.stop(turn_gate.turn_key(user_id, running["conversation_id"]))
+            running["turn"].stop()
         await off_loop(store.give_lease_back, link_id, _WORKER)
 
 

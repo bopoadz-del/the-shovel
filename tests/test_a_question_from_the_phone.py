@@ -440,7 +440,6 @@ def test_a_look_that_fails_with_no_question_running_ends_and_frees_the_phone(mon
 def test_a_question_does_not_run_on_when_the_phone_or_its_lease_is_gone(monkeypatch, ends):
     user, _project, held = phone()
     row, seen, looks = arrived(held, QUESTIONS[0], conversation_id="c-" + held["id"]), [], []
-    key = turn_gate.turn_key(user["id"], row["conversation_id"])
 
     async def turn(*_):
         try:
@@ -461,12 +460,12 @@ def test_a_question_does_not_run_on_when_the_phone_or_its_lease_is_gone(monkeypa
     async def go():
         await asyncio.wait_for(service._serve(held["id"], service._clock), 10)
         await asyncio.sleep(0)
-        assert seen == ["runs", key, "stopped"] and key is not None
+        assert seen == ["runs", "its turn", "stopped"]
     monkeypatch.setattr(service, "PRESS_S", 0.01)
     monkeypatch.setattr(service, "_turn", turn)
     monkeypatch.setattr(service, "_waiting", waiting)
     monkeypatch.setattr(service, "_keep_lease", lease)
-    monkeypatch.setattr(turn_gate, "stop", lambda key: seen.append(key))
+    monkeypatch.setattr(turn_gate.Mine, "stop", lambda _self: seen.append("its turn"))
     asyncio.run(go())
 
 
@@ -882,3 +881,41 @@ def test_a_question_put_with_no_page_there_says_how_it_ended(monkeypatch, frames
     assert asyncio.run(ask.put({"user_id": "u-1"}, QUESTIONS[0], "p-1", "c-1", None, look)) == (reason, stopped)
     assert len(looked) == len(frames) and asked[0][1] == {
         "message": QUESTIONS[0], "project_id": "p-1", "conversation_id": "c-1", "history": []}
+
+
+@pytest.mark.parametrize("when", ["before it arrives", "while it waits", "while it runs"])
+def test_one_turn_is_stopped_and_not_the_other_of_its_chat(when):
+    """turn_gate.Mine"""
+    key, ran = turn_gate.turn_key("u-9", "c-9"), []
+
+    async def frames(name):
+        ran.append(name)
+        await asyncio.sleep(0.05)
+        yield name
+
+    async def page():
+        leave = turn_gate.arrive(key, "On the page?")
+        return [f async for f in turn_gate.hold_until_done(frames("page"), lambda: None, key, leave)]
+
+    async def go():
+        mine = turn_gate.Mine()
+        turn_gate.MINE.set(mine)
+        if when == "before it arrives":
+            mine.stop()
+        leave = turn_gate.arrive(key, QUESTIONS[0])
+        if when == "while it waits":
+            mine.stop()
+        if when != "while it runs":
+            leave()
+            turn_gate.MINE.set(None)
+            return mine, await page()
+        reader = turn_gate.hold_until_done(frames("phone"), lambda: None, key, leave)
+        await asyncio.sleep(0.01)
+        turn_gate.MINE.set(None)
+        other = asyncio.create_task(page())
+        await asyncio.sleep(0.01)
+        mine.stop()
+        assert [f async for f in reader] == []
+        return mine, await other
+    mine, seen = asyncio.run(go())
+    assert mine.door.stopped and seen == ["page"] and ran == (["phone", "page"] if when == "while it runs" else ["page"])

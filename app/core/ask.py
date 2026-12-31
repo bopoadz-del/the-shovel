@@ -15,11 +15,13 @@ async def put(auth: Dict[str, Any], question: str, project_id: str, conversation
     from app.core import turn_gate
     from app.routers.chat import open_turn
 
+    mine = turn_gate.MINE.get()
+    if mine is None:
+        turn_gate.MINE.set(mine := turn_gate.Mine())
     reason = ""
     frames = await open_turn(auth, {
         "message": question, "project_id": project_id, "conversation_id": conversation_id,
         "history": history or []}, headers={"X-Fork-Driver": "sheet"})
-    door = turn_gate.at_door(turn_gate.turn_key(auth["user_id"], conversation_id))
     async for frame in frames:
         if each is not None:
             await each()
@@ -30,4 +32,4 @@ async def put(auth: Dict[str, Any], question: str, project_id: str, conversation
                 continue  # not an event of the turn: a keep-alive or a closing mark
             if isinstance(event, dict) and event.get("type") == "error":
                 reason = str(event.get("message") or event.get("error") or "")
-    return reason, door is not None and door.stopped
+    return reason, mine.door is not None and mine.door.stopped
