@@ -684,8 +684,8 @@ def append_message(
     question_id = question_stored(conversation_id) if role == "assistant" else None
     if question_id:
         turn_end = {**(turn_end or {}), "answers": question_id}
-    if role == "user" and not turn_facts.may_teach():
-        turn_end = {"channel": turn_facts.current().channel}  # ``taught_nothing``
+    if role == "user" and (channel := turn_facts.unteachable()):
+        turn_end = {"channel": channel}  # ``taught_nothing``
     with _lock:
         with SessionLocal() as session:
             if asked and (conversation_id, content) in asked:
@@ -809,6 +809,8 @@ def taught_nothing(conversation_id: Optional[str]) -> str:
     """The channel of a question in this chat that nothing may be learned from,
     else "". What the chat holds is given to the model with every later turn,
     so it counts for those too, wherever they were asked."""
+    if not conversation_id:
+        return ""
     _ensure_db()
     with SessionLocal() as session:
         marks = session.execute(select(Message.turn_end).where(

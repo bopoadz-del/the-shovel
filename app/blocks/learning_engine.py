@@ -121,6 +121,14 @@ def _forward_route_correction(
     })
 
 
+def _not_kept() -> Optional[Dict[str, Any]]:
+    """What a method that learns answers in a turn nothing may be learned
+    from; None when it may."""
+    if turn_facts.may_teach():
+        return None
+    return {"status": "skipped", "reason": "Nothing from a chat with WhatsApp questions is kept to learn from."}
+
+
 class LearningEngineBlock(UniversalBlock):
     name = "learning_engine"
     version = "1.0.0"
@@ -342,6 +350,8 @@ class LearningEngineBlock(UniversalBlock):
         unbounded for now — hydration only adds a handful per run; if it
         ever grows beyond practical limits we can age it out by run_date.
         """
+        if refused := _not_kept():
+            return refused
         project_id = data.get("project_id") or params.get("project_id")
         category = data.get("category") or params.get("category") or "general"
         observation = data.get("observation") or params.get("observation")
@@ -492,6 +502,8 @@ class LearningEngineBlock(UniversalBlock):
         return {"status": "success", "patterns": patterns, "count": count}
 
     async def _record_correction(self, data: Dict, params: Dict) -> Dict:
+        if refused := _not_kept():
+            return refused
         correction = data.get("correction_data", {})
         formula_id = correction.get("formula_id") or data.get("formula_id") or params.get("formula_id")
         predicted = correction.get("predicted") or data.get("predicted")
@@ -548,6 +560,8 @@ class LearningEngineBlock(UniversalBlock):
         }
 
     async def _tune_coefficients(self, data: Dict, params: Dict) -> Dict:
+        if refused := _not_kept():
+            return refused
         formula_id = data.get("formula_id") or params.get("formula_id")
         execution_history = data.get("execution_history", [])
 
