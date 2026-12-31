@@ -14,6 +14,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Sequence, Set, Tuple
 
+from sqlalchemy.exc import OperationalError
+
 from app.core import audit, deliveries, features, users
 from app.core.confirm import utc
 from app.core.models import Delivery, WhatsAppInbound as Inbound
@@ -89,9 +91,10 @@ def _message(raw: Dict[str, Any], people: Dict[str, Dict[str, Any]]) -> Tuple[Di
 
 def take_in(payload: Dict[str, Any], now: Optional[datetime] = None) -> None:
     """Store each message and each report of one webhook, once. Only what was
-    sent to our own number counts."""
+    sent to our own number, of our own account at Meta, counts."""
     now, nth = now or _clock(), 0
-    for change in (c for e in _list(payload, "entry") for c in _list(e, "changes")):
+    for change in (c for e in _list(payload, "entry") if str(e.get("id") or "") == client.setting("WHATSAPP_BUSINESS_ACCOUNT_ID")
+                   for c in _list(e, "changes")):
         value = _part(change, "value")
         if str(_part(value, "metadata").get("phone_number_id") or "") != client.setting("WHATSAPP_PHONE_NUMBER_ID"):
             continue
@@ -197,7 +200,7 @@ async def _send_fixed(to: str) -> None:
 
 async def _ask_to_connect(held: Dict[str, Any], row: Dict[str, Any]) -> None:
     user = await off_loop(users.get_user_by_id, held["user_id"])
-    await _tell(held, store.about(row["message_id"]), _buttons(
+    await _tell(held, row["message_id"], _buttons(
         f"Connect this phone to {render.hidden(user and user['email'])}?",
         [(f"connect:{held['id']}", "Connect"), (f"notme:{held['id']}", "Not me")]))
 
@@ -211,7 +214,7 @@ async def _connecting(held: Dict[str, Any], row: Dict[str, Any], now: datetime) 
             await _not_theirs(held, now)
             return
         await off_loop(store.move_link, held["id"], store.PENDING, state=store.CLAIMED)
-        await _tell(held, store.about(row["message_id"]), _text("Now press Yes on the page to finish."))
+        await _tell(held, row["message_id"], _text("Now press Yes on the page to finish."))
     elif what == f"notme:{held['id']}":
         await _not_theirs(held, now)
 
@@ -226,7 +229,8 @@ async def _not_theirs(held: Dict[str, Any], now: datetime) -> None:
 # -- one user, by one process ---------------------------------------------------
 
 async def _serve(link_id: str, clock) -> None:
-    """Everything that waits for this link, in the order it came."""
+    """Everything that waits for this link, in the order it came. Each is
+    looked at anew: the one before it can have changed the link."""
     try:
         while True:
             held = await off_loop(store.link, link_id)
@@ -234,18 +238,21 @@ async def _serve(link_id: str, clock) -> None:
             if held is None or not rows:
                 return
             connected = await off_loop(store.may_use, link_id) is not None
-            for row in rows:
-                try:
-                    await _quick(held, row, connected, clock())
-                except Exception:  # noqa: BLE001 -- one message that broke never holds up the rest
-                    logger.exception("whatsapp: message %s broke off", store.about(row["message_id"]))
-                await off_loop(store.move, row["message_id"], store.NEW, state=store.DONE, body_enc=None)
+            row = rows[0]
+            try:
+                await _quick(held, row, connected, clock())
+            except OperationalError as exc:  # the database is away: it is taken at a later look
+                logger.warning("whatsapp: message %s waits (%s)", row["message_id"], type(exc).__name__)
+                return
+            except Exception:  # noqa: BLE001 -- one message that broke never holds up the rest
+                logger.exception("whatsapp: message %s broke off", row["message_id"])
+            await off_loop(store.move, row["message_id"], store.NEW, state=store.DONE, body_enc=None)
     finally:
         await off_loop(store.give_lease_back, link_id, _WORKER)
 
 
 async def _quick(held: Dict[str, Any], row: Dict[str, Any], connected: bool, now: datetime) -> None:
-    about = store.about(row["message_id"])
+    about = row["message_id"]
     if row["kind"] == store.CONNECT and connected:
         await _tell(held, about, _text(
             "This phone is already connected to an account. Disconnect it there first, then send the code again."))
@@ -282,10 +289,11 @@ async def look(clock=_clock) -> None:
     """One look: take what waits."""
     now = clock()
     for row in await off_loop(store.inbound, Inbound.kind == store.STRANGER, Inbound.state.in_((store.NEW, store.RUNNING))):
-        if row["state"] == store.NEW:
-            _start(_replying, store.about(row["message_id"]), _reply_to_stranger(row))
-        elif row["received_at"] < utc(now - store.LEASE):  # its process died: no second reply
-            await off_loop(store.move, row["message_id"], store.RUNNING, state=store.DONE, reply_to_enc=None)
+        silent = row["received_at"] < utc(now - store.LEASE)
+        if row["state"] == store.NEW and not (silent and row["received_at"][:10] != today(now)):
+            _start(_replying, row["message_id"], _reply_to_stranger(row))
+        elif silent:  # its process died, or its day is over: no second reply, and not two in one day
+            await off_loop(store.move, row["message_id"], row["state"], state=store.DONE, reply_to_enc=None)
     open_rows = await off_loop(store.inbound, Inbound.link_id.is_not(None), Inbound.state == store.NEW)
     for link_id in dict.fromkeys(r["link_id"] for r in open_rows):
         if link_id not in _serving and await off_loop(store.take_lease, link_id, _WORKER, now):
