@@ -38,7 +38,7 @@ def upgrade() -> None:
             sa.Column("attempt", sa.Integer(), nullable=False, server_default="1"),
             *_maybe("worker", "beat_at", "outside_id", "error_code"),
             sa.Column("counts", sa.Text(), nullable=True),
-            *_must("created_at", "updated_at"),
+            *_maybe("gone_at"), *_must("created_at", "updated_at"),
         )
         op.create_index("ix_deliveries_user_id", "deliveries", ["user_id"])
         op.create_index("idx_deliveries_state", "deliveries", ["state", "kind"])

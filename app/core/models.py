@@ -896,6 +896,8 @@ class Delivery(Base):
     outside_id: Mapped[str | None] = mapped_column(String, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String, nullable=True)
     counts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When its chat was cleared or deleted while it had this row: nothing is started for it from then on.
+    gone_at: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
     updated_at: Mapped[str] = mapped_column(String, nullable=False)
 
