@@ -927,8 +927,6 @@ class WhatsAppLink(Base):
     time_zone: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
     project_id: Mapped[str | None] = mapped_column(String, nullable=True)
     conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    colleagues_may_write: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=sa_text("false"))
     last_inbound_at: Mapped[str | None] = mapped_column(String, nullable=True)
     #: The process that answers this user now, and until when it holds that.
     turn_owner: Mapped[str | None] = mapped_column(String, nullable=True)
