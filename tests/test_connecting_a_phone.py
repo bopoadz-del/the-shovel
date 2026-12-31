@@ -235,12 +235,12 @@ def test_the_loop_runs_while_the_block_is_on_and_outlives_a_bad_look(monkeypatch
     asyncio.run(asyncio.wait_for(go(), 20))
 
 
-@pytest.mark.parametrize("what,words_back", [("code", "already connected to an account"), ("text", "Questions are answered on the page")])
+@pytest.mark.parametrize("what,words_back", [("code", "already connected to an account"), ("image", "I can read text here")])
 def test_a_connected_phone_is_answered_once_in_words(web, meta, what, words_back):
     """service._serve, service._quick, service._tell"""
     user, _project, held = phone()
     text = f"Connect {store.new_code(person()['id'], 'mark', '')}" if what == "code" else QUESTIONS[0]
-    came = wa.message(held["wa_user_id"], text=text)
+    came = wa.message(held["wa_user_id"], text=text) if what == "code" else wa.message(held["wa_user_id"], type="image")
     for _ in range(2):
         wa.post(web, came)
         work(looks=2)
@@ -272,7 +272,7 @@ def test_a_message_that_did_not_go_is_kept_as_it_ended(meta, how, state, code):
 def test_a_message_that_broke_off_holds_up_nothing(monkeypatch, meta, caplog, fault):
     """service._go, service._serve"""
     user, _project, held = phone()
-    first = [arrived(held, q)["message_id"] for q in QUESTIONS]
+    first = [arrived(held, "", kind=store.OTHER)["message_id"] for _ in QUESTIONS]
     real, broken = service._text, []
 
     def text(said):
@@ -289,7 +289,7 @@ def test_a_message_that_broke_off_holds_up_nothing(monkeypatch, meta, caplog, fa
 def test_a_phone_another_process_serves_is_left_to_it(meta, workers):
     """service.look"""
     _user, _project, held = phone()
-    arrived(held, QUESTIONS[0])
+    arrived(held, "", kind=store.OTHER)
     now = datetime.now(timezone.utc)
     assert store.take_lease(held["id"], "another", now)
     work(looks=workers)
