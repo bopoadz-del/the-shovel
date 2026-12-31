@@ -574,6 +574,8 @@ def _clear_chat_scratch(conversation_id: str) -> None:
         from app.core import confirm, deliveries
         confirm.forget_chat(conversation_id)
         deliveries.forget_chat(conversation_id)
+        from app.core.whatsapp import store as whatsapp
+        whatsapp.forget_chat(conversation_id)
     except Exception:
         logger.warning(
             "could not cancel what waited in conversation %s; the hourly clean-up closes it",
