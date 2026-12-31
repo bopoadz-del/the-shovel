@@ -233,6 +233,12 @@ export default function WhatsAppPanel() {
           </div>
         </>
       )}
+      {link.trouble && (
+        <p className="whatsapp__note">
+          For admins: the last message that did not go out, {new Date(link.trouble.at).toLocaleString()}.
+          {link.trouble.reason ? ` ${link.trouble.reason}` : ''}
+        </p>
+      )}
       {(problem || unread) && <p role="alert">{problem || unread}</p>}
     </div>
   )
