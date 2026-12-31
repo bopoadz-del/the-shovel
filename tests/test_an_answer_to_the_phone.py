@@ -206,11 +206,12 @@ def test_after_24_hours_only_the_approved_notice_goes(monkeypatch, meta, templat
     to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
     work()
     (whole,) = wholes(user)
+    assert (whole["state"], whole["error_code"]) == (("writing", None) if template else ("failed", "window_closed"))
     if template:
         (sent,) = meta.to(sender)
         assert sent["template"] == {"name": template, "language": {"code": "en"}} and "42 days" not in json.dumps(sent)
     else:
-        assert meta.to(sender) == [] and (whole["state"], whole["error_code"]) == ("failed", "window_closed")
+        assert meta.to(sender) == []
 
 
 @pytest.mark.parametrize("ends,code", [
@@ -509,8 +510,8 @@ def test_what_is_sent_again_is_what_may_go_today(monkeypatch, meta, first, then)
     window(first)
     work()
     before = deliveries.parts(row)
-    assert [p["part"] for p in before] == ([service.NOTICE] if first == "notice" else ["1", "2"])
-    deliveries.report(before[0]["id"], 1, deliveries.FAILED if first == "notice" else deliveries.READ)
+    assert [p["part"] for p in before] == ["1", "2"] + [service.NOTICE] * (first == "notice")
+    deliveries.report(before[2 if first == "notice" else 0]["id"], 1, deliveries.FAILED if first == "notice" else deliveries.READ)
     if first == "answer":
         deliveries.report(before[1]["id"], 1, deliveries.FAILED)
     window(then)
@@ -592,3 +593,29 @@ def test_the_file_of_a_long_answer_leaves_no_line_and_no_number_out(name, offer)
     data, _file = exports.answer_as_word("Synthetic", "\n\n".join(lines), [{"document": name, "section": "p. 4", "marker": 1}], "c-1")
     held = [p.text for p in Document(io.BytesIO(data)).paragraphs]
     assert [line for line in held if line in lines] == lines and any(name in h and "p. 4" in h for h in held)
+
+
+@pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])
+@pytest.mark.parametrize("words,kinds", [("It is 42 days.", 2), ("S-104 is late. " * 600, 3)])
+def test_an_answer_of_which_only_the_notice_arrived_did_not_arrive(monkeypatch, meta, arrived_as, words, kinds):
+    """service._send_parts, service._may_go_again"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", "answer_ready")
+    user = person()
+    project = project_of(user)
+    sender = connected(user, project)
+    change(WhatsAppLink, WhatsAppLink.user_id == user["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    row, auth = to_deliver(user, project, words), {"user_id": user["id"]}
+    work()
+    (notice,) = [p for p in deliveries.parts(row) if p["part"] == service.NOTICE]
+    deliveries.report(notice["id"], 1, arrived_as)
+    now = deliveries.get(row["id"], user["id"])
+    assert (now["state"], now["error_code"]) == (deliveries.FAILED, client.WINDOW_CLOSED)
+    with pytest.raises(deliveries.NotNow):  # a second notice says nothing new
+        asyncio.run(deliveries.again(row["id"], auth))
+    assert len(meta.to(sender)) == 1 and deliveries.get(row["id"], user["id"]) == now
+    change(WhatsAppLink, WhatsAppLink.user_id == user["id"], last_inbound_at=confirm.utc())
+    asyncio.run(deliveries.again(row["id"], auth))
+    assert len(meta.to(sender)) == 1 + len(deliveries.parts(row)) - 1 >= kinds
+    for part in deliveries.parts(row):
+        deliveries.report(part["id"], part["attempt"], deliveries.READ)
+    assert deliveries.get(row["id"], user["id"])["state"] == deliveries.READ
