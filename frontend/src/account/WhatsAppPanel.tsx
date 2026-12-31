@@ -117,7 +117,7 @@ export default function WhatsAppPanel() {
       {step === 'none' && (
         <>
           <p>
-            Connect your phone to your account on WhatsApp, and choose the project it asks in. No phone is connected.
+            Connect your phone to ask your projects from WhatsApp. No phone is connected.
           </p>
           <div className="whatsapp__actions">{button('Connect', () => void begin())}</div>
         </>
@@ -169,7 +169,8 @@ export default function WhatsAppPanel() {
       {step === 'claimed' && (
         <>
           <p role="status">
-            {link.phone_ending ? `The phone ending ${link.phone_ending}` : 'A phone'} said yes. Is it yours?
+            {link.phone_ending ? `The phone ending ${link.phone_ending}` : 'A phone'} said yes. Is it yours? It will
+            be able to ask your projects.
           </p>
           <div className="whatsapp__actions">
             {button('Yes, connect', () => void act(async () => {
@@ -232,6 +233,12 @@ export default function WhatsAppPanel() {
             {button('Remove it', () => void end())}
           </div>
         </>
+      )}
+      {link.trouble && (
+        <p className="whatsapp__note">
+          For admins: the last message that did not go out, {new Date(link.trouble.at).toLocaleString()}.
+          {link.trouble.reason ? ` ${link.trouble.reason}` : ''}
+        </p>
       )}
       {(problem || unread) && <p role="alert">{problem || unread}</p>}
     </div>

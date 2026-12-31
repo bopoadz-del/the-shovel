@@ -1604,6 +1604,27 @@ def _requested_document(answer: str, stored: Any, fallback_title: str) -> Dict[s
     return {"title": title or fallback_title, "body": "\n".join(body_lines).strip(), "citations": citations}
 
 
+DOCX_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def cited_lines(citations: Any) -> List[str]:
+    """An answer's sources as its document lists them, each once."""
+    return _requested_document("", citations, "")["citations"] if citations else []
+
+
+def answer_as_word(project_name: str, answer: str, citations: Any, conversation_id: str) -> Tuple[bytes, str]:
+    """A stored answer as the document its Word button makes: the bytes and
+    the file's name."""
+    made = _requested_document(answer, citations, project_name)
+    path = _render_message_docx(project_name, made["body"], conversation_id, -1, _public_base_url(),
+                                title=made["title"], citations=made["citations"])
+    try:
+        with open(path, "rb") as held:
+            return held.read(), f"{_sanitize_filename(made['title'][:80])}.docx"
+    finally:
+        os.unlink(path)
+
+
 def _render_message_docx(
     project_name: str,
     assistant_text: str,

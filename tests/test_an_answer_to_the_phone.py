@@ -1,0 +1,538 @@
+"""A stored answer goes to the phone (app/core/whatsapp/service.py): what it is
+made of, when it may go, and that it goes once."""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.core import agent_memory, confirm, deliveries, project_identity, projects
+from app.core.db import SessionLocal
+from app.core.models import Delivery, Project, WhatsAppLink
+from app.core.whatsapp import client, render, service, store
+from app.routers import exports
+from tests import meta_on_this_machine as wa
+from tests.whatsapp_people import QUESTIONS, change, chat_of, connected, person, phone, project_of
+from tests.whatsapp_steps import delivery, marks, to_deliver, wholes, work
+from tests.whatsapp_people import kept  # noqa: F401 -- a fixture
+from tests.whatsapp_steps import meta, on, web  # noqa: F401 -- fixtures
+
+pytestmark = pytest.mark.usefixtures("on")
+
+
+LONG = "\n\n".join(f"{n}. The beam B{n} spans {n * 3 + 0.25} m and carries {n * 7} kN." for n in range(1, 620))
+
+
+WIDE = ("| Ref | Work | Unit | Qty | Rate | Amount |\n|---|---|---|---:|---:|---:|\n"
+        + "\n".join(f"| D{n} | Break out slab {n} | m² | {n * 13} | {n}.75 | {n * 1000 + 1} |" for n in range(1, 40)))
+
+
+ARABIC = "الخلاصة: مدة العقد ٤٢٠ يومًا، وغرامة التأخير 0.1% عن كل يوم.\n\n" * 30
+
+
+def _chat(user, project):
+    return chat_of(user, project, ("user", QUESTIONS[0]), ("assistant", "It is 42 days."))
+
+
+def _whole(state=deliveries.WAITING, answer="It is 42 days."):
+    user, project, held = phone()
+    chat, (_asked, said) = chat_of(user, project, ("user", QUESTIONS[0]), ("assistant", answer))
+    row = delivery(user=user["id"], chat=chat, key=f"{said}:whatsapp:{held['id']}", state=state, message_id=said,
+                   project_id=project, target=held["id"], created_at=confirm.utc())
+    return user, held, row
+
+
+@pytest.mark.parametrize("answer,in_file", [(LONG, True), (WIDE, False), (ARABIC, False)])
+def test_every_figure_of_the_answer_reaches_the_phone_and_none_is_new(meta, answer, in_file):
+    user = person()
+    sender = connected(user, project_of(user))
+    to_deliver(user, store.link_of(user["id"])["project_id"], answer)
+    work()
+    *body, foot = [wa.words(m) for m in meta.to(sender)]
+    assert all(len(b) <= client.MAX_TEXT for b in body) and "Synthetic" in foot
+    figures = r"[\d٠-٩]+(?:[.,][\d٠-٩]+)*%?"
+    if in_file:
+        from docx import Document
+
+        assert len(body) == 2 and body[1].endswith(".docx") and len(meta.files) == 1
+        held = meta.files[0]
+        made = Document(io.BytesIO(held[held.index(b"PK\x03\x04"):]))
+        text = "\n".join(p.text for p in made.paragraphs)
+        assert set(re.findall(figures, answer)) <= set(re.findall(figures, text)) | set(re.findall(r"(?m)^(\d+)\.", answer))
+        assert set(re.findall(figures, body[0])) <= set(re.findall(figures, answer))
+    else:
+        text = "\n".join(re.sub(r"^\(\d/\d\) ", "", b) for b in body)
+        assert 1 < len(body) <= render.MOST or len(answer) < render.SIZE
+        assert sorted(re.findall(figures, text)) == sorted(re.findall(figures, answer))
+        assert "Rate" not in answer or "Break out slab 7; Unit m²; Qty 91; Rate 7.75; Amount 7001" in text
+
+
+@pytest.mark.parametrize("states,ends", [
+    (["sent", "delivered", "read"], "read"), (["read", "delivered", "sent"], "read"),
+    (["delivered", "failed"], "delivered"), (["sent", "failed"], "failed"), (["failed", "delivered"], "delivered")])
+def test_a_lost_reply_is_settled_by_metas_reports_in_any_order(web, meta, states, ends):
+    user = person()
+    sender = connected(user, project_of(user))
+    meta.reply = lambda _m: "lost"
+    to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
+    work(looks=3)
+    went = marks(meta, sender)
+    assert len(went) == 2 and wholes(user)[0]["state"] == "writing"  # nothing went twice
+    for state in [s for s in states for _ in range(2)]:
+        wa.post(web, statuses=[wa.report(m, state) for m in went])
+    (whole,) = wholes(user)
+    assert whole["state"] == ends and whole["counts"] == {ends: 2}
+
+
+@pytest.mark.parametrize("name,file", [("Harbour HTQ Works", "HTQ_BOQ_rev3.xlsx"), ("Desert XKV Depot", "XKV-Spec-02.pdf")])
+def test_a_projects_own_names_reach_the_phone_as_they_reach_the_page(web, meta, name, file, tmp_path):
+    user = person()
+    project = project_of(user, name)
+    path = tmp_path / file
+    path.write_text("Concrete is C40.")
+    doc = projects.add_document(project, file, stored_as=file, file_path=str(path))["id"]
+    project_identity.refresh(project)
+    sender = connected(user, project)
+    cited = [{"marker": 1, "document": file, "section": "p. 4", "doc_id": doc}]
+    row = to_deliver(user, project, f"By {file} the concrete is C40 [1].", cited)
+    work()
+    rule = project_identity.for_project(project)
+    body, foot = [wa.words(m) for m in meta.to(sender)]
+    assert body == rule.text(f"By {file} the concrete is C40 [1].") and file not in body
+    assert file not in foot and rule.deep(cited)[0]["document"] in foot and "p. 4" in foot
+    assert file in agent_memory.get_message(row["conversation_id"], row["message_id"])["content"]
+
+
+@pytest.mark.parametrize("late", ["delivered", "failed"])
+def test_a_report_after_the_ten_minutes_still_counts(web, meta, late):
+    user = person()
+    sender = connected(user, project_of(user))
+    to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
+    work()
+    deliveries.clean_up(datetime.now(timezone.utc) + timedelta(minutes=11))
+    assert wholes(user)[0]["state"] == "unknown"
+    wa.post(web, statuses=[wa.report(m, late, code=131042) for m in marks(meta, sender)])
+    (whole,) = wholes(user)
+    assert whole["state"] == late and (deliveries.reason(whole) or "").endswith("payment method.") is (late == "failed")
+
+
+@pytest.mark.parametrize("done", [1, 2])
+def test_a_sender_killed_between_two_parts_sends_the_rest_and_nothing_twice(monkeypatch, meta, done):
+    user = person()
+    sender = connected(user, project_of(user))
+    to_deliver(user, store.link_of(user["id"])["project_id"], WIDE + "\n\n" + "It is 42 days. " * 200)
+    real, went = service._go, []
+
+    async def dies(row, message, to):
+        if len(went) == done:
+            raise SystemExit  # the process is gone
+        went.append(row["key"])
+        return await real(row, message, to)
+    monkeypatch.setattr(service, "_go", dies)
+    with pytest.raises(SystemExit):
+        work()
+    monkeypatch.setattr(service, "_go", real)
+    service._serving.clear(), service._sending.clear(), service._locks.clear()
+    (whole,) = wholes(user)
+    parts = deliveries.parts(whole)
+    assert len(meta.to(sender)) == done and [p["state"] for p in parts[:done + 1]] == ["writing"] * (done + 1)
+    work()
+    assert len(meta.to(sender)) == done  # it may still be alive
+    work(lambda: datetime.now(timezone.utc) + timedelta(minutes=4))
+    went = [m.split(":")[0] for m in marks(meta, sender)]
+    # The part it died over is left to Meta's report; the rest goes, once.
+    assert went == [p["id"] for n, p in enumerate(parts) if n != done]
+
+
+@pytest.mark.parametrize("processes", [2, 4])
+def test_two_processes_send_one_answer_once(meta, processes):
+    user = person()
+    sender = connected(user, project_of(user))
+    row = to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
+
+    async def all_at_once():
+        await asyncio.gather(*(service.deliver(dict(row)) for _ in range(processes)))
+    asyncio.run(all_at_once())
+    assert len(meta.to(sender)) == 2
+    with ThreadPoolExecutor(processes) as pool:
+        waiting = deliveries.add(deliveries.row_of("k", "whatsapp", user["id"], project_id=None, conversation_id=None,
+                                                   message_id=None, target="t"))
+        assert sum(pool.map(lambda _n: deliveries.take(dict(waiting)), range(processes))) == 1
+
+
+@pytest.mark.parametrize("hours,state", [(5, "writing"), (7, "failed")])
+def test_what_waited_too_long_is_closed_and_never_sent(monkeypatch, meta, hours, state):
+    user = person()
+    sender = connected(user, project_of(user))
+    monkeypatch.setenv("WHATSAPP_ENABLED", "false")
+    now = datetime.now(timezone.utc)
+    to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.", now=now - timedelta(hours=hours))
+    monkeypatch.setenv("WHATSAPP_ENABLED", "true")
+    work()
+    (whole,) = wholes(user)
+    assert whole["state"] == state and bool(meta.to(sender)) is (state != "failed")
+    assert (deliveries.reason(whole) is not None) is (state == "failed")
+
+
+@pytest.mark.parametrize("times,ends", [(1, "writing"), (5, "failed")])
+def test_too_many_messages_a_moment_are_tried_again_a_little_later(meta, times, ends):
+    user = person()
+    sender = connected(user, project_of(user))
+    left = [None] * times
+
+    def reply(_message):
+        if left:
+            left.pop()
+            return wa.refusal(131056)
+        return None
+    meta.reply = reply
+    to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
+    work()
+    parts = deliveries.parts(wholes(user)[0])
+    assert parts[0]["state"] == ends and len(meta.to(sender)) == (2 if times == 1 else 1)
+
+
+@pytest.mark.parametrize("template", ["", "ready_notice"])
+def test_after_24_hours_only_the_approved_notice_goes(monkeypatch, meta, template):
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", template)
+    user = person()
+    sender = connected(user, project_of(user))
+    change(WhatsAppLink, WhatsAppLink.user_id == user["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
+    work()
+    (whole,) = wholes(user)
+    if template:
+        (sent,) = meta.to(sender)
+        assert sent["template"] == {"name": template, "language": {"code": "en"}} and "42 days" not in json.dumps(sent)
+    else:
+        assert meta.to(sender) == [] and (whole["state"], whole["error_code"]) == ("failed", "window_closed")
+
+
+@pytest.mark.parametrize("ends,code", [
+    ("allowance", "project_not_allowed"), ("access", "no_access"), ("phone", "not_connected"), ("chat", "chat_deleted")])
+def test_what_may_no_longer_go_does_not(meta, ends, code):
+    user = person()
+    project = project_of(user)
+    sender = connected(user, project)
+    row = to_deliver(user, project, "It is 42 days.")
+    if ends == "allowance":
+        store.allow_project(project, user["id"], False)
+    elif ends == "access":
+        change(Project, Project.id == project, user_id=person()["id"])
+    elif ends == "phone":
+        store.unlink(user["id"])
+        connected(user, project)  # another phone since then is not the one that was agreed
+    else:
+        agent_memory.delete_conversation(row["conversation_id"])
+    work()
+    (whole,) = wholes(user)
+    # The phone the question came from is told why, once, as long as it is that phone.
+    assert [wa.words(m) for m in meta.to(sender)] == ([service.WORDS[code]] if ends in ("allowance", "access") else [])
+    assert (whole["state"], whole["error_code"]) == ("failed", code)
+
+
+@pytest.mark.parametrize("ends,code", [("allowance", "project_not_allowed"), ("phone", "not_connected")])
+def test_what_changes_between_two_parts_stops_the_rest(meta, ends, code):
+    user = person()
+    project = project_of(user)
+    sender = connected(user, project)
+
+    def reply(_message):
+        if ends == "allowance":
+            store.allow_project(project, user["id"], False)
+        else:
+            store.unlink(user["id"])
+        return None
+    meta.reply = reply
+    to_deliver(user, project, "It is 42 days.")
+    work()
+    (whole,) = wholes(user)
+    assert [wa.words(m) for m in meta.to(sender)[1:]] == ([service.WORDS[code]] if ends == "allowance" else [])
+    assert [(p["state"], p["error_code"]) for p in deliveries.parts(whole)] == [("writing", None), ("failed", code)]
+
+
+@pytest.mark.parametrize("ends", ["delivered", "read"])
+def test_a_process_that_died_after_the_last_report_leaves_nothing_open(monkeypatch, meta, ends):
+    user = person()
+    sender = connected(user, project_of(user))
+    to_deliver(user, store.link_of(user["id"])["project_id"], "It is 42 days.")
+    work()
+    with monkeypatch.context() as died:
+        died.setattr(deliveries, "settle", lambda _key: None)
+        for mark in marks(meta, sender):
+            ours, _, attempt = mark.partition(":")
+            deliveries.report(ours, int(attempt), ends)
+    assert wholes(user)[0]["state"] == "writing"
+    deliveries.clean_up(datetime.now(timezone.utc) + timedelta(minutes=4))
+    assert wholes(user)[0]["state"] == ends
+
+
+@pytest.mark.parametrize("gone,why", [(None, None), ("phone", service.NOT_CONNECTED), ("another's", service.NOT_CONNECTED),
+                                      ("project", service.NO_ACCESS), ("chat", service.NO_ACCESS), ("allowance", service.NOT_ALLOWED)])
+def test_something_of_a_chat_goes_only_to_who_may_have_it_now(gone, why):
+    """service._open_to"""
+    user, project, held = phone()
+    chat, _ids = _chat(user, project)
+    asks, auth = user["id"], asyncio.run(service._user_of(user["id"]))
+    if gone == "phone":
+        store.unlink(user["id"])
+    elif gone == "another's":
+        asks = "someone else"
+    elif gone == "project":
+        project = project_of(person())
+    elif gone == "chat":
+        chat = _chat(user, project_of(user))[0]
+    elif gone == "allowance":
+        store.allow_project(project, user["id"], False)
+    going = service._open_to(held["id"], asks, project, chat, auth)
+    if why is None:
+        assert asyncio.run(going)["id"] == held["id"]
+        return
+    with pytest.raises(deliveries.NotNow) as refused:
+        asyncio.run(going)
+    assert refused.value.code == why
+
+
+@pytest.mark.parametrize("key,window,template,why", [
+    ("m", True, "", None), ("m", False, "ready", None), ("m", False, "", client.WINDOW_CLOSED)])
+def test_a_delivery_goes_while_its_time_allows_it(monkeypatch, key, window, template, why):
+    """service._may_go"""
+    user, project, held = phone()
+    chat, _ids = _chat(user, project)
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", template)
+    if not window:
+        change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    row = delivery(user=user["id"], chat=chat, key=f"{key}:whatsapp:{held['id']}", project_id=project, target=held["id"])
+    going = service._may_go(row, asyncio.run(service._user_of(user["id"])))
+    if why is None:
+        assert asyncio.run(going)["id"] == held["id"]
+        return
+    with pytest.raises(deliveries.NotNow) as refused:
+        asyncio.run(going)
+    assert refused.value.code == why
+
+
+@pytest.mark.parametrize("window", [True, False])
+def test_the_phone_is_told_why_while_it_may_be_written_to(monkeypatch, meta, window):
+    """service._say_why"""
+    _user, _project, held = phone()
+    monkeypatch.setattr(service, "_window_open", lambda _held, _now: window)
+    asyncio.run(service._say_why({"id": "d", "target": held["id"], "project_id": None, "conversation_id": None}, service.NOT_ALLOWED))
+    assert [wa.words(m) for m in meta.sent] == [service.WORDS[service.NOT_ALLOWED]] * window
+
+
+@pytest.mark.parametrize("times,ends", [(1, True), (3, False)])
+def test_a_message_too_soon_is_tried_again_and_then_given_up(monkeypatch, times, ends):
+    """service._go"""
+    monkeypatch.setattr(service, "PAIR_S", 0)
+    row, left = delivery(state=deliveries.WRITING), [client.TOO_FAST] * times
+
+    async def message(_to, _mark):
+        if left:
+            raise client.Refused(left.pop())
+        return "wamid.1"
+    assert asyncio.run(service._go(row, message, "P.1")) is ends
+    now = deliveries.get(row["id"], row["user_id"])
+    assert (now["state"], now["outside_id"]) == ((deliveries.WRITING, "wamid.1") if ends else (deliveries.FAILED, None))
+
+
+@pytest.mark.parametrize("address", ["https://a.example", "https://b.example"])
+def test_a_link_leads_to_the_pages_own_address(monkeypatch, address):
+    """service.site"""
+    monkeypatch.setattr(exports, "_public_base_url", lambda: address)
+    assert service.site() == address
+
+
+@pytest.mark.parametrize("role", ["user", "admin"])
+def test_what_is_sent_is_sent_as_the_user_is_now(role):
+    user = person(role)
+    auth = asyncio.run(service._user_of(user["id"]))
+    assert (auth["user_id"], auth["role"]) == (user["id"], role)
+    with pytest.raises(deliveries.NotNow) as stop:
+        asyncio.run(service._user_of("nobody" + role))
+    assert stop.value.code == service.NO_ACCESS
+
+
+@pytest.mark.parametrize("words", ["Late: S-104.", "متأخر: S-105."])
+def test_an_answers_messages_end_with_its_project_and_what_to_do_next(monkeypatch, meta, words):
+    monkeypatch.setattr(service, "site", lambda: "https://site.example")
+    user, project, _held = phone()
+    chat, (_asked, answer) = chat_of(user, project, ("user", QUESTIONS[0]), ("assistant", words))
+    row = delivery(user=user["id"], chat=chat, message_id=answer, project_id=project)
+    for message in asyncio.run(service._messages(row)):
+        asyncio.run(message("P.1", None))
+    first, last = meta.to("P.1")
+    assert wa.words(first) == words and "Project: " in wa.words(last) and f"https://site.example/projects/{project}?chat={chat}" in wa.words(last)
+    assert wa.buttons(last) == {"Other project": "projects:"}
+    with pytest.raises(deliveries.NotNow) as stop:
+        asyncio.run(service._messages({**row, "message_id": "gone"}))
+    assert stop.value.code == service.ANSWER_GONE
+
+
+@pytest.mark.parametrize("line", ["The slab of block C waits for its test.", "بلاطة المبنى ج تنتظر الاختبار."])
+def test_a_long_answer_is_its_opening_and_a_file_that_holds_it_whole(meta, line):
+    """``file`` in service._messages."""
+    from docx import Document
+
+    said = [f"{n}. {line}" for n in range(1, 900)]
+    user, project, _held = phone()
+    chat, (answer,) = chat_of(user, project, ("assistant", "\n\n".join(said)))
+    row = delivery(user=user["id"], chat=chat, message_id=answer, project_id=project)
+    for message in asyncio.run(service._messages(row)):
+        asyncio.run(message("P.1", "mark"))
+    opening, held, _last = meta.to("P.1")
+    assert said[0] in wa.words(opening) and said[-1] not in wa.words(opening)
+    assert held["type"] == "document" and held["biz_opaque_callback_data"] == "mark"
+    (sent,) = meta.files
+    inside = sent[sent.index(b"PK\x03\x04"):sent.rindex(b"\r\n--")]
+    whole = "\n".join(p.text for p in Document(io.BytesIO(inside)).paragraphs)
+    assert line in whole and whole.count(line) == len(said)
+
+
+@pytest.mark.parametrize("faults", [1, 2])
+def test_a_message_that_could_not_be_made_waits_and_goes_later(monkeypatch, meta, faults):
+    """service._go, service._send"""
+    user, held, row = _whole()
+    first, tries = service._messages, []
+
+    async def messages(of):
+        async def broken(_to, _mark):
+            tries.append(1)
+            if len(tries) <= faults:
+                raise RuntimeError("the file could not be made")
+            return await client.send_text(_to, "made", _mark)
+        return [*(await first(of))[:1], broken]
+    monkeypatch.setattr(service, "_messages", messages)
+    later = datetime.now(timezone.utc)
+    for n in range(faults + 1):
+        work(lambda: later)
+        change(Delivery, Delivery.id == row["id"], beat_at="2026-01-01T00:00:00Z")
+        states = [p["state"] for p in deliveries.parts(row)]
+        assert states == ["writing", "waiting" if n < faults else "writing"]
+    assert [wa.words(m) for m in meta.sent] == ["It is 42 days.", "made"] and len(tries) == faults + 1
+    assert deliveries.reason(deliveries.get(row["id"], user["id"])) is None
+
+
+@pytest.mark.parametrize("fault", [RuntimeError("the file could not be made"), ValueError("no such document")])
+def test_what_stopped_a_message_is_told_as_it_was(on, fault):
+    """service._go"""
+    row = delivery(state=deliveries.WRITING)
+
+    async def broken(_to, _mark):
+        raise fault
+    with pytest.raises(type(fault), match=str(fault)):
+        asyncio.run(service._go(row, broken, "someone"))
+    with SessionLocal() as session:
+        assert session.get(Delivery, row["id"]).state == deliveries.WAITING
+
+
+@pytest.mark.parametrize("hours,state", [(5, "writing"), (7, "failed")])
+def test_what_can_never_be_made_is_given_up_after_its_time(monkeypatch, meta, hours, state):
+    """deliveries.clean_up"""
+    user, _held, row = _whole()
+
+    async def broken(_row):
+        raise RuntimeError("no answer can be read")
+    monkeypatch.setattr(service, "_messages", broken)
+    work()
+    change(Delivery, Delivery.id == row["id"], beat_at="2026-01-01T00:00:00Z",
+           created_at=confirm.utc(datetime.now(timezone.utc) - timedelta(hours=hours)))
+    deliveries.clean_up()
+    now = deliveries.get(row["id"], user["id"])
+    assert (now["state"], now["error_code"]) == (state, "too_late" if state == "failed" else None)
+    if state == "failed":  # agreed again now: its time begins again
+        assert deliveries._take_again(now)
+        change(Delivery, Delivery.id == row["id"], beat_at="2026-01-01T00:00:00Z")
+        deliveries.clean_up()
+        assert deliveries.get(row["id"], user["id"])["state"] == "writing"
+
+
+@pytest.mark.parametrize("first,then", [("notice", "answer"), ("answer", "notice")])
+def test_what_is_sent_again_is_what_may_go_today(monkeypatch, meta, first, then):
+    """service._send_parts, deliveries.split"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", "answer_ready")
+    user, held, row = _whole()
+
+    def window(of):
+        at = confirm.utc() if of == "answer" else "2026-01-01T00:00:00Z"
+        change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at=at)
+    window(first)
+    work()
+    before = deliveries.parts(row)
+    assert [p["part"] for p in before] == ([service.NOTICE] if first == "notice" else ["1", "2"])
+    deliveries.report(before[0]["id"], 1, deliveries.FAILED if first == "notice" else deliveries.READ)
+    if first == "answer":
+        deliveries.report(before[1]["id"], 1, deliveries.FAILED)
+    window(then)
+    meta.sent.clear()
+    asyncio.run(deliveries.again(row["id"], {"user_id": user["id"]}))
+    def arrive():
+        for part in deliveries.parts(row):
+            if part["state"] == deliveries.WRITING:
+                deliveries.report(part["id"], part["attempt"], deliveries.DELIVERED)
+        return deliveries.shown(deliveries.get(row["id"], user["id"]))
+    assert [p["part"] for p in deliveries.parts(row)] == (["1", "2"] if then == "answer" else ["1", "2", service.NOTICE])
+    assert [m["type"] for m in meta.sent] == (["text", "interactive"] if then == "answer" else ["template"])
+    now = arrive()
+    if then == "answer":
+        assert now["state"] == deliveries.DELIVERED
+        return
+    # The part that could not go is not called delivered, and goes once the phone has written again.
+    assert (now["state"], now["error_code"], now["again"]) == (deliveries.FAILED, client.WINDOW_CLOSED, True)
+    window("answer")
+    meta.sent.clear()
+    asyncio.run(deliveries.again(row["id"], {"user_id": user["id"]}))
+    assert [m["type"] for m in meta.sent] == ["interactive"] and arrive()["state"] == deliveries.DELIVERED
+
+
+@pytest.mark.parametrize("state,attempt,counts", [
+    (deliveries.DELIVERED, 1, True), (deliveries.READ, 1, True), (deliveries.SENT, 1, False), (deliveries.FAILED, 1, False),
+    (deliveries.DELIVERED, 3, False), (deliveries.SENT, 2, True)])
+@pytest.mark.parametrize("now", [deliveries.WAITING, deliveries.WRITING])
+def test_one_that_arrived_has_arrived_whichever_try_it_was(state, attempt, counts, now):
+    """deliveries.report"""
+    row = delivery(now, attempt=2, worker="w" if now == deliveries.WRITING else None)
+    counts = counts and not (state == deliveries.SENT and now == deliveries.WAITING)
+    assert deliveries.report(row["id"], attempt, state) is counts
+    assert deliveries.get(row["id"], row["user_id"])["state"] == (state if counts else now)
+
+
+@pytest.mark.parametrize("breaks", ["before the notice goes", "after"])
+def test_what_breaks_off_beside_the_notice_loses_no_part(monkeypatch, meta, breaks):
+    """service._send_parts"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", "answer_ready")
+    user, held, row = _whole()
+    work()
+    for part in deliveries.parts(row):
+        deliveries.report(part["id"], 1, deliveries.FAILED)
+    change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    real = (client.send_notice, deliveries.ended)
+
+    async def broken(*_):
+        raise RuntimeError("the process went")
+    monkeypatch.setattr(*((client, "send_notice", broken) if breaks != "after" else (deliveries, "ended", broken)))
+    asyncio.run(deliveries.again(row["id"], {"user_id": user["id"]}))
+    monkeypatch.setattr(client, "send_notice", real[0])
+    monkeypatch.setattr(deliveries, "ended", real[1])
+    assert [p["state"] for p in deliveries.parts(row)][:2] == [deliveries.WAITING] * 2
+    change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at=confirm.utc())
+    change(Delivery, Delivery.id == row["id"], beat_at="2026-01-01T00:00:00Z")
+    meta.sent.clear()
+    work()
+    assert [m["type"] for m in meta.sent] == ["text", "interactive"]
+
+
+@pytest.mark.parametrize("name,words", [("Pile report.pdf", "The pile is 18.5 m long."), ("مواصفات.pdf", "الطول ١٨ م.")])
+def test_an_answers_document_and_its_sources_are_the_pages_own(name, words):
+    from docx import Document
+
+    cited = [{"document": name, "section": "p. 4", "marker": 1}]
+    assert [name in line for line in exports.cited_lines(cited)] == [True] and exports.cited_lines(None) == []
+    data, file = exports.answer_as_word("Synthetic", f"# Lengths\n\n{words}", cited, "c-1")
+    held = "\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs)
+    assert file == "Lengths.docx" and words in held and name in held

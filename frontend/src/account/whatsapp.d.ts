@@ -6,6 +6,8 @@ export interface WhatsAppLink {
   project_id: string | null
   /** The user's projects whose answers may go over WhatsApp. */
   projects: { id: string; name: string }[]
+  /** For an admin: what WhatsApp last refused, and when. */
+  trouble?: { reason: string | null; at: string } | null
 }
 export interface LinkCode { code: string; url: string; minutes: number; until: number }
 export type LinkStep = 'none' | 'refused' | 'waiting' | 'code' | 'expired' | 'asked' | 'claimed' | 'active' | 'suspended'
