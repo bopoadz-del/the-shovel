@@ -44,7 +44,7 @@ class Meta:
                 return self._answer(200, {"messages": [{"id": f"wamid.out{meta._n}"}]})
 
             def _answer(self, status, body):
-                data = json.dumps(body).encode()
+                data = body if isinstance(body, bytes) else json.dumps(body).encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()

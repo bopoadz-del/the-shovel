@@ -100,7 +100,8 @@ async def send_buttons(to: str, text: str, buttons: Sequence[Button], mark: Opti
 
 
 async def send_list(to: str, text: str, open_words: str, rows: List[Button], mark: Optional[str] = None) -> str:
-    """At most ten rows; a name longer than a row's title is whole below it."""
+    """At most ten rows; a name longer than a row's title stands below it, as
+    much of it as a row holds."""
     return await _send(to, {"type": "interactive", "interactive": {
         "type": "list", "body": {"text": text},
         "action": {"button": open_words[:MAX_BUTTON], "sections": [{"rows": [
