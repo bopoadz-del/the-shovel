@@ -5,7 +5,7 @@
  * chat bubbles/composer/sources) come from layout/, chat/, and documents/.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
@@ -39,6 +39,7 @@ import {
   orderSessionsNewestFirst,
   readRememberedSession,
   rememberSession,
+  restorableSessionId,
   renameTitleError,
 } from '../chat/session'
 import { addStep, closeSteps } from '../chat/stepRows'
@@ -1398,7 +1399,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const confirmations = useConfirmations(conversationId, hasCards(blocksOn), streaming)
   const timed = useTimedActions(id, isOn(blocksOn, SCHEDULER))
 
-  const handleSelectConversation = useCallback((convId: string) => {
+  const openConversation = useCallback((convId: string) => {
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
     abortRef.current?.abort()
@@ -1408,13 +1409,53 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     loadSessionHistory(convId)
   }, [loadSessionHistory])
 
+  // How often the user has gone on to something themselves: picked a chat,
+  // begun one, asked. The page opens chats too (a link's, a fresh one for a
+  // remembered chat that is gone), and those are not counted.
+  const userMovesRef = useRef(0)
+  const handleSelectConversation = useCallback((convId: string) => {
+    userMovesRef.current += 1
+    openConversation(convId)
+  }, [openConversation])
+
   // Reopen the remembered session once, when the workspace mounts.
   useEffect(() => {
     if (restoredConversationId) loadSessionHistory(restoredConversationId)
   }, [restoredConversationId, loadSessionHistory])
 
+  // A link to one chat (?chat=, as the phone gets it). The chat is asked for
+  // first, under the server's own access check, and then opened as from the
+  // list; one that cannot be opened leaves the page as it was. The link is
+  // read once, so a reload stays on the chat the user is in by then.
+  const [params, setParams] = useSearchParams()
+  const askedChat = params.get('chat')
+  const [linkProblem, setLinkProblem] = useState('')
+  useEffect(() => {
+    if (askedChat === null) return
+    setParams((was) => {
+      const rest = new URLSearchParams(was)
+      rest.delete('chat')
+      return rest
+    }, { replace: true })
+    const chat = restorableSessionId(id, askedChat)
+    const before = userMovesRef.current
+    void (chat ? fetchSessionRows(chat) : Promise.resolve([]))
+      .then((rows) => (rows.length > 0 || (chat && turnInFlight(chat)?.running)
+        ? '' : 'The chat in this link could not be opened. It may have been deleted, or it is not yours.'))
+      .catch((err: unknown) => (err instanceof ApiError && (err.status === 403 || err.status === 404)
+        ? 'The chat in this link could not be opened. It may have been deleted, or it is not yours.'
+        : 'The chat in this link could not be opened just now. Open the link again in a moment.'))
+      .then((problem) => {
+        if (!mountedRef.current) return
+        setLinkProblem(problem)
+        // Not when the user has gone on to something else meanwhile.
+        if (!problem && chat && userMovesRef.current === before && !streamingRef.current) openConversation(chat)
+      })
+  }, [id, askedChat, setParams, fetchSessionRows, turnInFlight, openConversation])
+
   const handleNewConversation = useCallback(() => {
     if (!id) return
+    userMovesRef.current += 1
     userAbortedRef.current = abortRef.current
     storedAnswerWaitRef.current++
     abortRef.current?.abort()
@@ -1510,6 +1551,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const handleSend = useCallback(async (userText: string) => {
     if (streamingRef.current || streaming) return
     streamingRef.current = true
+    userMovesRef.current += 1
     storedAnswerWaitRef.current++
     // The session this question belongs to: the ref is set at once by
     // "New chat" and by picking a session, the state only after a render.
@@ -2167,6 +2209,12 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
       }
       main={
         <div className="workspace-main">
+          {linkProblem && (
+            <p className="workspace-main__notice" role="alert">
+              {linkProblem}
+              <button type="button" onClick={() => setLinkProblem('')}>Close</button>
+            </p>
+          )}
           <ChatList
             messages={messages}
             heldDocumentCount={docTotals.held}
