@@ -9,7 +9,8 @@ message comes in, and no answer of a project goes back: the phone is told
 that it was logged, and nothing else.
 
 An entry is a report from site and not verified. It is read through the
-project's own routes (app/routers/site_log.py).
+project's own routes (app/routers/site_log.py) and by the model through
+``read_site_log`` (app/agents/base/site_log_tools.py).
 
 Off by default; on only while WhatsApp is on too.
 """

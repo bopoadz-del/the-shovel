@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from app.core import features, projects
+from app.core import agent_memory, features, projects
 from app.core.db import SessionLocal
 from app.core.models import SiteEntry, SiteLog, SiteSender, WhatsAppInbound
 from app.core.whatsapp import service, site_log, store
@@ -242,3 +242,50 @@ def test_a_project_removed_for_good_takes_its_site_log_with_it(web, meta, entrie
     for table in (SiteLog, SiteSender, SiteEntry):
         assert _rows(table, table.project_id == project) == []
     assert len(_rows(SiteEntry, SiteEntry.project_id == other)) == entries
+
+
+# -- the model reads it -------------------------------------------------------------
+
+def _call(name, **args):
+    return {"content": "", "tool_calls": [{"id": "c1", "type": "function",
+                                            "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+
+@pytest.mark.parametrize("report,figure", [("2 trucks of rebar came late, at 14:20.", "2"), ("Slab L3: 185 m3 poured.", "185")])
+def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, meta, model, report, figure):
+    owner = person()
+    project = project_of(owner, "Tower B")
+    code = _code(_open(web, owner, project)["url"])
+    site = _someone()
+    post_from(web, site, "Ali Hassan", f"Site log {code}")
+    post_from(web, site, "Ali Hassan", report)
+    work()
+    asker = connected(owner, project)
+    model.replies = [_call("read_site_log"), {"content": f"Ali Hassan reported from site: {report}"}]
+    wa.post(web, wa.message(asker, text="What came in from site today?", phone="971500001234"))
+    work(looks=3)
+    read = [m for turn in model.sent for m in turn if m.get("role") == "tool"]
+    assert read and report in read[-1]["content"] and "Not verified" in read[-1]["content"]
+    assert '"from": "Ali Hassan"' in read[-1]["content"] and '"phone_ending": "4321"' in read[-1]["content"]
+    held = store.link_of(owner["id"])
+    said = [m for m in agent_memory.get_messages(held["conversation_id"], limit=None) if m["role"] == "assistant"][-1]
+    assert figure in said["content"] and "Ali Hassan" in said["content"]
+    assert said["content"].endswith("Reported from site, not verified: Site log") and "Calculated with" not in said["content"]
+
+
+@pytest.mark.parametrize("entries", [0, 2])
+def test_a_turn_is_told_that_there_is_a_site_log_only_when_something_is_in_it(web, meta, model, entries):
+    owner = person()
+    project = project_of(owner, "Tower B")
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    for n in range(entries):
+        wa.post(web, wa.message(site, text=f"Note {n}."))
+    work()
+    asker = connected(owner, project)
+    wa.post(web, wa.message(asker, text=QUESTIONS[0]))
+    work(looks=3)
+    system = "\n".join(m["content"] for m in model.sent[0] if m["role"] == "system")
+    assert (f"This project has a site log: {entries} entries" in system) == bool(entries)
+    assert "Note 0." not in system
+

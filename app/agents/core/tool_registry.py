@@ -180,6 +180,10 @@ class ToolSpec:
     #: A turn nobody is present at (app.core.turn_facts) may use it; any other
     #: storing tool is held back from such a turn.
     stores_in_chat: bool = False
+    #: The words before the tool's name on the line under an answer that used
+    #: it, for a tool that reads and does not calculate. Empty: the line of a
+    #: calculation ("Calculated with").
+    credit: str = ""
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -197,7 +201,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
          own_working: bool = False,
          available: Optional[Callable[[], bool]] = None,
          private: bool = False, opens_no_document: bool = False,
-         stores_in_chat: bool = False) -> Callable[[Handler], Handler]:
+         stores_in_chat: bool = False, credit: str = "") -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -218,6 +222,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
         raise ValueError(f"tool {name!r}: only a tool that stores can say that it stores in its chat alone")
     if stores and params is None:
         raise ValueError(f"tool {name!r} stores, so it declares its parameters and which are required")
+    if credit and kind:
+        raise ValueError(f"tool {name!r}: only a tool with no result kind of its own words its credit line")
     codes = _reason_codes("tool", name, reason_codes)
     if error_language:
         from app.agents.core import computed_answer
@@ -238,7 +244,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
                                 bool(driver), (driver_instead or "").strip(),
                                 (error_language or "").strip(), stores, own_working,
                                 available, bool(private), bool(opens_no_document),
-                                bool(stores_in_chat))
+                                bool(stores_in_chat), (credit or "").strip())
         return fn
     return register
 
