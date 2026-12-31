@@ -327,3 +327,24 @@ def test_the_replay_names_a_failed_test_the_choice_would_leave_out(three, tmp_pa
                                      "--maps", str(three.map_file.parent), "--out", str(tmp_path / "table.md")])
     assert code == (1 if left else 0)
     assert "| #7 |" in (tmp_path / "table.md").read_text()
+
+
+@pytest.mark.parametrize("printed", ["FAILED tests/test_a.py::test_x - no", "[gw1] [ 9%] ERROR tests/hats/test_b.py::test_y "])
+def test_a_file_a_log_only_speaks_of_is_no_failed_test(three, tmp_path, printed):
+    three.after({"app/names.py": "NAME = 'm'\n"})
+    head, base = (repo.git(three.root, "rev-parse", name) for name in ("HEAD", "main"))
+    (tmp_path / "1.log").write_text(f"{printed}\nFAILED tests/test_add.py::test_it - boom\n")
+    index = tmp_path / "index.tsv"
+    index.write_text(f"7\t{head}\t{base}\ttest (virgin, shard 1/1)\t1.log\n")
+    (row,) = replay(three.root, affected_tests_pick.cases_of(index), [three.map_file], None)
+    assert row["failed"] == {"virgin": ["tests/test_add.py::test_it"]}
+    assert row["left_out"] == {"virgin": ["tests/test_add.py"]}
+
+
+@pytest.mark.parametrize("on", ["the branch", "main"])
+def test_a_failed_test_new_on_either_side_counts(three, on):
+    three.after({"tests/test_fresh.py": "def test_fresh():\n    assert True\n"})
+    without, having = (repo.git(three.root, "rev-parse", name) for name in ("main", "HEAD"))
+    case = {"head": without if on == "main" else having, "base": having if on == "main" else without,
+            "failed": {"virgin": ["tests/test_fresh.py::test_fresh", "tests/test_gone.py::t"]}}
+    assert affected_tests_pick.of_the_suite(three.root, case) == {"virgin": ["tests/test_fresh.py::test_fresh"]}

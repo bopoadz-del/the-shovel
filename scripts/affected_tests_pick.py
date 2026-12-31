@@ -1192,6 +1192,7 @@ def _again(root: Path, case: dict, held: list[tuple[int, str, Path]]) -> dict:
     """What would be chosen for the commit of ``case``, and which of the
     failures it had would not have been seen."""
     base = case["base"]
+    case = {**case, "failed": of_the_suite(root, case)}
     start = git(root, "merge-base", base, case["head"]).strip()
     older = [h for h in held if not git(root, "rev-list", "-n1", f"{start}..{h[1]}").strip()]
     with tempfile.TemporaryDirectory() as folder:
@@ -1207,6 +1208,15 @@ def _again(root: Path, case: dict, held: list[tuple[int, str, Path]]) -> dict:
             "before": cost(replace(plan, only={}), spent),  # every chosen file in all three suites
             "chosen": {p: "all" if plan.mode == "all" else str(len(plan.tests_in(p))) for p in PROFILES},
             "left_out": unseen(case["failed"], plan)}
+
+
+def of_the_suite(root: Path, case: dict) -> dict[str, list[str]]:
+    """The failures of ``case`` in files its run could hold: those of the commit
+    and of the main it was merged with. A log also prints what tests say, and a
+    test about failures names files that are in no suite."""
+    there = {path for commit in (case["head"], case["base"])
+             for path in git(root, "ls-tree", "-r", "-z", "--name-only", commit, "--", "tests").split("\0")}
+    return {suite: [t for t in tests if file_of(t) in there] for suite, tests in case["failed"].items()}
 
 
 def replay(root: Path, cases: Sequence[dict], maps: Iterable[Path], facts: dict | None) -> list[dict]:
