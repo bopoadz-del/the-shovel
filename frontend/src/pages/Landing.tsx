@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import BrandMark from '../components/BrandMark'
 import { useRegistrationOpen } from '../lib/registration'
+import { afterSignIn, carryOn } from '../lib/returnPath.js'
 import './pages.css'
 import './auth.css'
 import './landing.css'
@@ -27,12 +28,14 @@ const CAPABILITIES: { title: string; body: string }[] = [
 export default function Landing() {
   const { user, loading } = useAuth()
   const navigate = useNavigate()
+  const { search } = useLocation()
   const registrationOpen = useRegistrationOpen()
 
-  // A signed-in visitor has no use for the front page: straight to the app.
+  // A signed-in visitor has no use for the front page: straight to the app,
+  // on the page they asked for.
   useEffect(() => {
-    if (!loading && user) navigate('/', { replace: true })
-  }, [loading, user, navigate])
+    if (!loading && user) navigate(afterSignIn(search), { replace: true })
+  }, [loading, user, navigate, search])
 
   if (loading) return null
 
@@ -60,14 +63,14 @@ export default function Landing() {
         </ul>
 
         <div className="landing__actions">
-          <button className="auth-submit" type="button" onClick={() => navigate('/login')}>
+          <button className="auth-submit" type="button" onClick={() => navigate(carryOn('/login', search))}>
             Sign in
           </button>
           {registrationOpen && (
             <button
               className="auth-toggle__link landing__secondary"
               type="button"
-              onClick={() => navigate('/login?mode=register')}
+              onClick={() => navigate(carryOn('/login?mode=register', search))}
             >
               Create an account
             </button>
