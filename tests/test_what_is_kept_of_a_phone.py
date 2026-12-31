@@ -1,21 +1,23 @@
 """What is kept of a phone (app/core/whatsapp/store.py), one step at a time."""
 from __future__ import annotations
 
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
-from app.core import agent_memory, cleanup, deliveries, project_purge, projects, users
+from app.core import agent_memory, cleanup, deliveries, file_crypto, project_purge, projects, users
 from app.core.confirm import utc
 from app.core.db import SessionLocal
 from app.core.models import Delivery, WhatsAppInbound, WhatsAppLink, WhatsAppStranger
 from app.core.whatsapp import store
 from tests._db_watch import RecordedSession, statements
 from tests._fixture_values import PASSWORD
-from tests.whatsapp_people import (NOW, QUESTIONS, arrived, change, chat_of, connected, kept, person, phone, place,  # noqa: F401 -- kept is a fixture
+from tests.whatsapp_people import (NOW, QUESTIONS, arrived, change, chat_of, connected, kept, number_of, person, phone, place,  # noqa: F401 -- kept is a fixture
                                    project_of, rows_of)
 
 pytestmark = pytest.mark.usefixtures("kept")
@@ -136,9 +138,10 @@ def test_a_purged_project_leaves_no_words_and_keeps_the_persons_phone(words):
 
 # -- connecting ------------------------------------------------------------------------------
 
-def _send(sender, words, *, kind=store.TEXT, phone="971500001234", moved=False, sent=None, message_id=None, now=NOW, most=100):
+def _send(sender, words, *, kind=store.TEXT, phone=None, moved=False, sent=None, message_id=None, now=NOW, most=100):
     message_id = message_id or f"wamid.{len(rows_of(WhatsAppInbound))}"
-    store.receive({"id": message_id, "sender": sender, "kind": kind, "words": words, "moved": moved, "sent": sent}, phone,
+    store.receive({"id": message_id, "sender": sender, "kind": kind, "words": words, "moved": moved, "sent": sent},
+                  number_of(sender) if phone is None else phone,
                   now.strftime("%Y-%m-%d"), most, now)
     return next(r for r in rows_of(WhatsAppInbound) if r["message_id"] == store.about(message_id))
 
@@ -170,16 +173,16 @@ def test_a_phone_that_changed_hands_is_suspended_and_its_words_are_not_kept(what
     if what == "moved, nobody named":  # Meta sends the old number and no person
         _send("", "", kind=store.OTHER, phone="971500007777", moved=True)
         assert store.link(held["id"])["state"] == store.ACTIVE  # another's number
-        _send("", "", kind=store.OTHER, moved=True)
+        _send("", "", kind=store.OTHER, phone=number_of(held["wa_user_id"]), moved=True)
         assert store.link(held["id"])["state"] == store.SUSPENDED
         return
-    row = _send(held["wa_user_id"], QUESTIONS[0], phone="971500009999" if what == "number" else "971500001234", moved=what == "moved")
+    row = _send(held["wa_user_id"], QUESTIONS[0], phone="971500009999" if what == "number" else None, moved=what == "moved")
     assert store.link(held["id"])["state"] == store.SUSPENDED and store.may_use(held["id"]) is None
     assert (row["link_id"], row["body_enc"], row["kind"]) == (None, None, store.OTHER if what == "moved" else store.STRANGER)
 
 
 @pytest.mark.parametrize("state", [store.PENDING, store.CLAIMED])
-@pytest.mark.parametrize("what", ["number", "moved"])
+@pytest.mark.parametrize("what", ["number", "moved", "another person"])
 def test_a_phone_that_changes_hands_while_it_is_connected_is_not_connected(state, what):
     user = person()
     code = store.new_code(user["id"], users.password_fingerprint(user), "Asia/Dubai", NOW)
@@ -187,10 +190,48 @@ def test_a_phone_that_changes_hands_while_it_is_connected_is_not_connected(state
     _send(sender, f"Connect {code}")
     held = store.link_of(user["id"])
     store.move_link(held["id"], store.PENDING, state=state)
-    _send(sender, "Hello", phone="971500009999" if what == "number" else "971500001234", moved=what == "moved")
+    if what == "another person":
+        _send("P.new owner", "Hello", phone=number_of(sender))
+    else:
+        _send(sender, "Hello", phone="971500009999" if what == "number" else None, moved=what == "moved")
     assert not store.move_link(held["id"], store.PENDING, state=store.CLAIMED) and not store.connect(user["id"], NOW)
     assert store.link_of(user["id"])["state"] == store.SUSPENDED
-    store.unlink(user["id"])
+    store.clean_up(NOW + timedelta(minutes=9))
+    assert store.link_of(user["id"]) is not None  # the page still says why
+    store.clean_up(NOW + timedelta(minutes=11))
+    assert store.link_of(user["id"]) is None  # and then neither the number nor Meta's id of the person stays
+
+
+@pytest.mark.parametrize("what", ["moved, nobody named", "moved, one of them named", "another person writes"])
+@pytest.mark.parametrize("before", [store.ACTIVE, store.SUSPENDED, store.CLAIMED])
+def test_every_connection_of_a_number_that_changed_hands_is_suspended(before, what):
+    """store._of_number: whichever of them is found first, and whatever became of the others"""
+    number, held = "971500004321", []
+    for _ in range(4):
+        user = person()
+        connected(user, phone=number)
+        held.append(store.link_of(user["id"]))
+    for i, one in enumerate(held):
+        change(WhatsAppLink, WhatsAppLink.id == one["id"], state=store.ACTIVE if i % 2 else before)
+    _user, _project, other = phone()
+    named = {"moved, nobody named": "", "moved, one of them named": held[0]["wa_user_id"]}.get(what, "P.new owner")
+    row = _send(named, "Hello", phone=number, moved=what.startswith("moved"))
+    assert [store.link(one["id"])["state"] for one in held] == [store.SUSPENDED] * 4 and row["body_enc"] is None
+    assert not any(store.may_use(one["id"]) for one in held) and store.may_use(other["id"])
+
+
+@pytest.mark.parametrize("phone_number", ["971500005678", "971500008765"])
+def test_a_number_first_seen_after_the_phone_was_connected_counts_from_then_on(phone_number):
+    user = person()
+    sender = connected(user, phone="")
+    held = store.link_of(user["id"])
+    assert held["phone_enc"] is None and _send(sender, QUESTIONS[0], phone=phone_number)["link_id"] == held["id"]
+    now = store.link(held["id"])
+    assert (store.unseal(now["phone_enc"]), now["shown_tail"], now["state"]) == (phone_number, phone_number[-4:], store.ACTIVE)
+    _send(sender, QUESTIONS[0], phone="")  # not sent along this time: nothing is known to have changed
+    assert store.link(held["id"])["state"] == store.ACTIVE
+    _send(sender, QUESTIONS[0], phone="971500000000")
+    assert store.link(held["id"])["state"] == store.SUSPENDED
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
@@ -207,6 +248,19 @@ def test_a_connected_phones_message_is_kept_once_sealed_and_for_where_it_asks(qu
     _send(held["wa_user_id"], "Sent before, came later.", sent=NOW - timedelta(hours=5))
     _send(held["wa_user_id"], "By a clock that is ahead.", sent=NOW + timedelta(hours=5))
     assert store.link(held["id"])["last_inbound_at"] == utc(NOW)
+
+
+@pytest.mark.parametrize("words", QUESTIONS)
+def test_what_is_sealed_opens_with_the_services_key_alone(monkeypatch, words):
+    monkeypatch.setenv("DATA_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    _user, _project, held = phone()
+    sealed = _send(held["wa_user_id"], words)["body_enc"]
+    stranger = _send("P.unknown", words)["reply_to_enc"]
+    for kept_as, said in ((sealed, words), (stranger, "P.unknown"), (held["phone_enc"], number_of(held["wa_user_id"]))):
+        assert store.unseal(kept_as) == said and said.encode() not in base64.b64decode(kept_as)
+    monkeypatch.setenv("DATA_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    with pytest.raises(file_crypto.DecryptionError):
+        store.unseal(sealed)
 
 
 @pytest.mark.parametrize("sender", ["mine", "P.unknown"])
