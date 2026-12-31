@@ -11,6 +11,9 @@ export const SCHEDULER = 'scheduler'
 /** The block that takes questions and sends results on the user's phone. */
 export const WHATSAPP = 'whatsapp'
 
+/** The block that takes what people on site send to a project's site log. */
+export const SITE_LOG = 'site_log'
+
 /** Blocks whose cards wait for the user's press (GET /v1/confirmations). */
 const HAVE_CARDS = [SCHEDULER]
 
