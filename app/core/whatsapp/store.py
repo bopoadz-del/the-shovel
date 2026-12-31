@@ -84,7 +84,7 @@ def _keyed(what: str, value: str) -> str:
 
 
 def about(message_id: str) -> str:
-    """How a message is named everywhere but in its own row: Meta's id of it
+    """How a message is named here, and nowhere otherwise: Meta's own id of it
     can be read back to the phone number."""
     return _keyed("message", message_id)
 
@@ -238,21 +238,22 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
     sent = min(message.get("sent") or now, now)
     sender, words = message["sender"], message["words"]
     with SessionLocal() as session:
-        row = Inbound(message_id=message["id"], kind=OTHER, state=DONE, sent_at=utc(sent),
+        row = Inbound(message_id=about(message["id"]), kind=OTHER, state=DONE, sent_at=utc(sent),
                       received_at=now.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
         session.add(row)
         try:
-            session.flush()  # Meta's own id: the second time ends here
+            session.flush()  # the second time ends here
         except IntegrityError:
             session.rollback()
             return
-        _alone(session, "strangers" if not sender else f"sender:{sender}")
-        held = session.execute(select(Link).where(  # locked: a press just taken moves the phone
-            Link.wa_user_id == sender).with_for_update()).scalar_one_or_none() if sender else None
+        _alone(session, f"sender:{sender}")
+        whose = Link.wa_user_id == sender if sender else Link.id == (_link_of_number(session, phone) if message["moved"] else None)
+        held = session.execute(select(Link).where(whose).with_for_update()).scalar_one_or_none()  # a press just taken moves the phone
+        if held is not None and held.state != SUSPENDED and (
+                message["moved"] or phone and held.phone_enc and unseal(held.phone_enc) != phone):
+            held.state, held.code_hash = SUSPENDED, None  # the number changed hands or changed, also while it is connected
         if held is not None and held.state == ACTIVE:
-            if message["moved"] or (phone and held.phone_enc and unseal(held.phone_enc) != phone):
-                held.state = SUSPENDED  # the number changed hands or changed
-            elif not _suspended_by_password(session, held):
+            if not _suspended_by_password(session, held):
                 row.link_id, row.kind, row.state = held.id, message["kind"], NEW
                 if _link_of_code(session, words, now) is not None:
                     row.kind = CONNECT  # another account's code: no question, and that code is not used up
@@ -278,6 +279,13 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
             elif sent > now - WINDOW and _may_reply(session, sender, today, most_a_day):
                 row.kind, row.state, row.reply_to_enc = STRANGER, NEW, seal(sender)
         session.commit()
+
+
+def _link_of_number(session, phone: str) -> Optional[str]:
+    """The connection of a number, when Meta names nobody else. Numbers are
+    kept sealed, so each is opened; this is asked only when a number moved."""
+    return next((link_id for link_id, sealed in session.execute(select(Link.id, Link.phone_enc).where(
+        Link.phone_enc.is_not(None))) if unseal(sealed) == phone), None)
 
 
 def _link_of_code(session, words: str, now: datetime) -> Optional[Link]:
@@ -403,9 +411,9 @@ def new_chat(link_id: str, pressed_at: Optional[str] = None) -> None:
 
 def forget_chat(conversation_id: str) -> None:
     """The chat was cleared or deleted: no word of it stays here. The rows do,
-    because Meta's id is what stops a message that comes twice. What was still
-    to be asked there, now or later, goes in a new chat. A question that runs
-    and is not stored there yet is not of what was cleared: it goes on."""
+    because they stop a message that comes twice. What was still to be asked
+    there, now or later, goes in a new chat. A question that runs there ends:
+    its process finds its row done."""
     init_db()
     with SessionLocal() as session:
         links = Link.conversation_id == conversation_id
@@ -417,9 +425,8 @@ def forget_chat(conversation_id: str) -> None:
             session.execute(update(Link).where(links).values(conversation_id=fresh))
             session.execute(update(Inbound).where(waiting).values(conversation_id=fresh))
         session.execute(update(Inbound).where(
-            Inbound.conversation_id == conversation_id, or_(
-                Inbound.state == INTERRUPTED, and_(Inbound.state == RUNNING, Inbound.said_id.is_not(None)))).values(
-                    state=DONE, body_enc=None))
+            Inbound.conversation_id == conversation_id, Inbound.state.in_((INTERRUPTED, RUNNING))).values(
+                state=DONE, body_enc=None))
         session.commit()
 
 
@@ -443,14 +450,18 @@ def interrupted(row: Dict[str, Any], held: Dict[str, Any], question_id: Optional
 
 
 def again_key(message_id: str) -> str:
-    return f"{about(message_id)}:again:"
+    return f"{message_id}:again:"
 
 
 def clean_up(now: Optional[datetime] = None) -> Dict[str, int]:
+    """Rows older than ``KEEP``, and each connection that was not finished
+    while its code was good, with the number and Meta's id of who sent it."""
     init_db()
     old = _now(now) - KEEP
     with SessionLocal() as session:
-        gone = {"inbound": session.execute(delete(Inbound).where(Inbound.received_at < utc(old))).rowcount,
+        gone = {"unfinished": session.execute(delete(Link).where(
+                    Link.state.in_((PENDING, CLAIMED)), Link.code_expires_at < utc(_now(now)))).rowcount,
+                "inbound": session.execute(delete(Inbound).where(Inbound.received_at < utc(old))).rowcount,
                 "strangers": session.execute(delete(Stranger).where(
                     Stranger.replied_on < old.strftime("%Y-%m-%d"))).rowcount}
         session.commit()

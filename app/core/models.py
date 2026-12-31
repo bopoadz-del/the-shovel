@@ -894,7 +894,6 @@ class Delivery(Base):
     worker: Mapped[str | None] = mapped_column(String, nullable=True)
     beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
     outside_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    url: Mapped[str | None] = mapped_column(String, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String, nullable=True)
     counts: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
@@ -944,7 +943,7 @@ class WhatsAppProject(Base):
 
 class WhatsAppInbound(Base):
     """whatsapp_inbound table: one row for each message that came in, by
-    Meta's own id. The words are cleared once they are stored in the chat;
+    Meta's id of it, hashed with a key. The words are cleared once they are stored in the chat;
     those of an unknown sender are never kept. Migration 0049."""
 
     __tablename__ = "whatsapp_inbound"
