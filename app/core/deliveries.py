@@ -168,7 +168,8 @@ async def shown_to(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _may_go_again(row: Dict[str, Any]) -> bool:
-    return row["state"] in (FAILED, UNKNOWN) and bool(row["message_id"]) and not row["part"] and on(row["kind"])
+    return (row["state"] in (FAILED, UNKNOWN) and row["error_code"] != CHAT_DELETED  # its answer is gone
+            and bool(row["message_id"]) and not row["part"] and on(row["kind"]))
 
 
 def row_of(key: str, kind: str, user_id: str, *, project_id: Optional[str], conversation_id: Optional[str],
@@ -331,12 +332,19 @@ def report(delivery_id: str, attempt: int, state: str, outside_id: Optional[str]
     return row is not None
 
 
+def _held_first(*where: Any) -> Any:
+    """Rows held from here to the commit, for what is read of them and their
+    parts to stay true. A write that changes nothing, as SQLite knows no
+    ``FOR UPDATE``; there it lets no other write in until the commit."""
+    return update(Delivery).where(*where).values(state=Delivery.state).execution_options(synchronize_session=False)
+
+
 def settle(key: str) -> None:
     """The whole shows the weakest of its parts once each of them is settled,
     and follows them when a later report says more."""
     with SessionLocal() as session:
-        # Held while its parts are read, so the last report is the one shown.
-        whole = session.execute(select(Delivery).where(Delivery.key == key).with_for_update()).scalar_one_or_none()
+        session.execute(_held_first(Delivery.key == key))  # so the last report is the one shown
+        whole = session.execute(select(Delivery).where(Delivery.key == key)).scalar_one_or_none()
         of = session.execute(select(Delivery).where(
             Delivery.part != "", Delivery.key.startswith(f"{key}:", autoescape=True))).scalars().all()
         if whole is None or not of or whole.state == WAITING or any(p.state in OPEN for p in of):
@@ -406,17 +414,26 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 
 def forget_chat(conversation_id: str) -> int:
-    """The chat was cleared or deleted: what has not left yet does not leave.
-    A process may take one, and write its parts, while this runs: so first
-    what waits, then what is held with no part written, then what waits now."""
-    def waiting() -> int:
-        return _close(rows(Delivery.conversation_id == conversation_id, Delivery.state == WAITING),
-                      FAILED, CHAT_DELETED)
-
-    closed = waiting()
-    held = [r for r in rows(Delivery.conversation_id == conversation_id, Delivery.state == WRITING,
-                            Delivery.part == "", Delivery.message_id.is_not(None)) if not parts(r)]
-    return closed + _close(held, FAILED, CHAT_DELETED) + waiting()
+    """The chat was cleared or deleted: what has not left yet does not leave,
+    whichever process has it and whoever takes it over meanwhile. In one
+    transaction, with the wholes held from its first line: their parts are
+    all written before it, or never."""
+    init_db()
+    here = Delivery.conversation_id == conversation_id
+    with SessionLocal() as session:
+        session.execute(_held_first(here, Delivery.part == "", Delivery.state.in_(OPEN)))
+        parted = {key.rpartition(":")[0] for key in session.execute(select(Delivery.key).where(
+            here, Delivery.part != "")).scalars()}
+        bare = [i for i, key in session.execute(select(Delivery.id, Delivery.key).where(
+            here, Delivery.part == "", Delivery.state == WRITING, Delivery.message_id.is_not(None))) if key not in parted]
+        closed = session.execute(update(Delivery).where(
+            here, (Delivery.state == WAITING) | Delivery.id.in_(bare)).values(
+                state=FAILED, error_code=CHAT_DELETED, updated_at=utc()).returning(
+                    Delivery.key, Delivery.part).execution_options(synchronize_session=False)).all()
+        session.commit()
+    for key in {key.rpartition(":")[0] for key, part in closed if part}:
+        settle(key)
+    return len(closed)
 
 
 def give_up_waiting(now: Optional[datetime] = None) -> int:
