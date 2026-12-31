@@ -50,7 +50,7 @@ _WORKER = uuid.uuid4().hex
 _task: Optional[asyncio.Task] = None
 _serving: Dict[str, asyncio.Task] = {}
 _sending: Dict[str, asyncio.Task] = {}
-_replying: Dict[str, asyncio.Task] = {}  # to unknown senders
+_replying: Dict[str, asyncio.Task] = {}  # to unknown senders, and whether to ask again
 _turns: Dict[str, str] = {}  # link id -> the message whose question runs here
 _stops: Set[str] = set()  # the messages whose Stop was pressed while their question runs here
 _locks: Dict[str, asyncio.Lock] = {}
@@ -456,6 +456,9 @@ async def _press(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any]
             said = "Stopped."  # it waited for room
         else:
             said = "That answer is already over."
+    elif what == "again":
+        if not await off_loop(_again, held, rest):
+            said = "That question was already asked again."
     elif what == "project":
         if any(p["id"] == rest for p in await off_loop(open_projects, held["user_id"])):
             await off_loop(store.choose_project, held["id"], rest, row["received_at"])
@@ -543,6 +546,18 @@ def _asked_and_answered(row: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], 
     return chat[asked], next((m for m in chat if m["id"] == answer_id), None)
 
 
+def _again(held: Dict[str, Any], message_id: str) -> bool:
+    row = next(iter(store.inbound(Inbound.message_id == message_id, Inbound.link_id == held["id"])), None)
+    if row is None:
+        return False
+    asked, answer = _asked_and_answered(row) if row["conversation_id"] else (None, None)
+    if asked and answer:  # it came after all: it is read back and sent, not paid for again
+        return store.move(message_id, store.INTERRUPTED, state=store.RUNNING, said_id=asked["id"])
+    words = store.unseal(row["body_enc"]) or (asked["content"] if asked else "")
+    return bool(words) and store.move(message_id, store.INTERRUPTED, state=store.NEW, said_id=None,
+                                      body_enc=store.seal(words))
+
+
 async def _recover(held: Dict[str, Any], row: Dict[str, Any], clock) -> None:
     """A question that was running when its process died. The chat is read
     first: an answer there is sent, and nothing is paid for twice silently."""
@@ -551,10 +566,23 @@ async def _recover(held: Dict[str, Any], row: Dict[str, Any], clock) -> None:
         row["said_id"] = asked["id"]
     if answer is not None:
         await off_loop(store.answered, row, held, answer["id"], clock())
-    elif await off_loop(store.move, row["message_id"], store.RUNNING, state=store.DONE, body_enc=None) \
-            and _window_open(held, clock()):
-        await _tell(held, f"{store.about(row['message_id'])}:end", _text(
-            "The service stopped while it worked on your question. Send it again if you still need it."), row)
+    elif await off_loop(store.interrupted, row, held, row["said_id"], clock()):
+        await _ask_again(row, clock())
+
+
+async def _ask_again(row: Dict[str, Any], now: datetime) -> None:
+    """Send the question whether to ask again when it is known not to have
+    gone: it waits, or Meta refused it a while ago. One that may have arrived
+    is not repeated."""
+    asked = await off_loop(deliveries.latest, Delivery.key.startswith(store.again_key(row["message_id"]), autoescape=True))
+    held = await off_loop(store.may_use, row["link_id"])
+    if asked is None or held is None or not _window_open(held, now):
+        return
+    refused = asked["state"] == deliveries.FAILED and asked["updated_at"] < utc(now - deliveries.NO_REPORT)
+    if (asked["state"] == deliveries.WAITING or refused) and await off_loop(
+            deliveries.take, asked, now, asked["attempt"] + int(refused)):
+        await _go(asked, _buttons("The service stopped while it worked on your question. Ask it again?",
+                                  [(f"again:{row['message_id']}", "Ask again")]), held["wa_user_id"])
 
 
 async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any], clock) -> bool:
@@ -825,6 +853,9 @@ async def look(clock=_clock) -> None:
     for link_id in dict.fromkeys(r["link_id"] for r in open_rows):
         if link_id not in _serving and await off_loop(store.take_lease, link_id, _WORKER, now):
             _start(_serving, link_id, _serve(link_id, clock))
+    for row in await off_loop(store.inbound, Inbound.state == store.INTERRUPTED,
+                              Inbound.received_at > utc(now - store.WINDOW)):
+        _start(_replying, store.about(row["message_id"]), _ask_again(row, now))
     for whole in await off_loop(deliveries.to_send, KIND, now):
         if whole["id"] not in _sending and whole["target"] not in _serving:
             _start(_sending, whole["id"], deliver(whole, clock))
