@@ -58,7 +58,7 @@ def test_the_notice_is_the_approved_one_in_its_language_and_nothing_more(meta, m
     ((400, {"error": {"code": 131047}}), client.WINDOW_CLOSED), ((400, {"error": {"code": 131042}}), client.NO_PAYMENT),
     ((400, {"error": {"code": 131056}}), client.TOO_FAST), ((401, {"error": {"code": 190}}), client.NO_TOKEN),
     ((200, {"error": {"code": 5}}), client.REFUSED), ((500, {}), None), ((200, []), None), ((200, {"messages": []}), None),
-    ("lost", None)])
+    ("lost", None), ((502, b"<a page>"), None), ((200, b"<a page>"), None), ((200, "a page"), None)])
 def test_a_refusal_has_our_name_and_no_clear_reply_is_lost(meta, reply, ends):
     meta.reply = lambda _m: reply
     with pytest.raises(client.Lost if ends is None else client.Refused) as stop:
@@ -102,9 +102,9 @@ def test_an_address_is_half_hidden(address, shown):
 
 @pytest.mark.parametrize("rows,lines", [
     ([["Item", "Total"]], ["Item | Total"]), ([["", "Total"]], ["Total"]),
-    ([["Item", "Total"], ["Steel", "5 t"], ["Sand", ""]], ["Item", "Steel: Total 5 t", "Sand"]),
-    ([["Item", "Total"], ["", "7"], ["", ""]], ["Item: Total 7"]), ([["Item"], ["Steel", "extra"]], ["Item", "Steel: extra"]),
-    ([["Item", "Total", "Note"], ["Steel", "5 t", ""]], ["Item | Note", "Steel: Total 5 t"])])
+    ([["Item", "Total"], ["Steel", "5 t"], ["Sand", ""]], ["Item", "Steel: Total: 5 t", "Sand"]),
+    ([["Item", "Total"], ["", "7"], ["", ""]], ["Item: Total: 7"]), ([["Item"], ["Steel", "extra"]], ["Item", "Steel: extra"]),
+    ([["Item", "Total", "Note"], ["Steel", "5 t", ""]], ["Item | Note", "Steel: Total: 5 t"])])
 def test_a_table_is_read_row_by_row(rows, lines):
     assert render._table(rows) == lines
 
@@ -135,16 +135,33 @@ def test_every_cell_of_a_table_is_in_the_message(table):
     assert text.startswith("Before") and text.endswith("After")
 
 
+@pytest.mark.parametrize("head,cell,text", [
+    ("Phase 1", "250,000", "Phase 1: 250,000"), ("2024", "500", "2024: 500"), ("Total:", "7", "Total: 7"), ("", "7", "7")])
+def test_a_columns_name_and_its_figure_never_read_as_one_figure(head, cell, text):
+    """render._named"""
+    assert render.as_text(f"| Item | {head} |\n|---|---|\n| Slab | {cell} |").split("\n")[-1] == f"Slab: {text}"
+    assert render._named(head, cell) == text
+
+
+@pytest.mark.parametrize("markdown,text", [
+    (r"| A | B |"+"\n|---|---|\n"+r"| x \| y | 1 |", "A\nx | y: B: 1"),
+    ("````\n```\n**x**\n````\n**y**", "````\n```\n**x**\n````\n*y*"), ("~~~\n```\n**x**\n~~~\n**y**", "~~~\n```\n**x**\n~~~\n*y*"),
+    ("## Rebar 60#", "*Rebar 60#*"), ("## Rebar ##", "*Rebar*"), ("Name ____________", "Name ____________")])
+def test_marks_that_are_not_the_ones_looked_for_stay(markdown, text):
+    """render.as_text, render._cells"""
+    assert render.as_text(markdown) == text
+
+
 @pytest.mark.parametrize("text", ["Either a | b\nor c | d", "| 1 | 2 |\n| 3 | 4 |", "Title | x\n---", "- a | b\n--- | ---"])
 def test_what_the_page_shows_as_words_is_no_table(text):
     """render._is_table"""
     assert render.as_text(text) == text
 
 
-@pytest.mark.parametrize("ends", ["- a point", "> said", "## Next"])
+@pytest.mark.parametrize("ends", ["- a point", "- a | b", "> said", "## Next"])
 def test_a_table_ends_where_another_block_begins(ends):
     said = render.as_text(f"| A | B |\n|---|---|\n| x | 1 |\n{ends}").split("\n")
-    assert said[:2] == ["A", "x: B 1"] and len(said) == 3 and ends.lstrip("# ") in said[2]
+    assert said[:2] == ["A", "x: B: 1"] and len(said) == 3 and ends.lstrip("# ") in said[2]
 
 
 @pytest.mark.parametrize("markdown,text", [
@@ -154,7 +171,7 @@ def test_a_table_ends_where_another_block_begins(ends):
     ("https://a.example/__x__/y **b**", "https://a.example/__x__/y *b*"), ("Clause [3] (see 4)", "Clause [3] (see 4)"),
     ("\ue0000\ue001 `x` \ue000", "\ue0000\ue001 `x` \ue000"), ("**the `a` of b**", "*the `a` of b*")])
 def test_a_link_shows_its_words_and_its_address(markdown, text):
-    """render._plain"""
+    """render._plain, render.link"""
     assert render.as_text(markdown) == text
 
 
@@ -172,7 +189,7 @@ def test_a_piece_never_ends_inside_a_figure(figure, size):
 @pytest.mark.parametrize("markdown,text", [
     ("Area is `3**2 + 4**2` = 25", "Area is `3**2 + 4**2` = 25"), ("See HTQ__A__1.pdf", "See HTQ__A__1.pdf"),
     ("It is 3**2 and 4**2", "It is 3**2 and 4**2"), ("**Total:** 25 and __net__", "*Total:* 25 and *net*"),
-    ("## The `a**b` rule **now**", "*The `a**b` rule now*"), ("| A | B |\n|---|---|\n| **x** | `2**3` |", "A\n*x*: B `2**3`"),
+    ("## The `a**b` rule **now**", "*The `a**b` rule now*"), ("| A | B |\n|---|---|\n| **x** | `2**3` |", "A\n*x*: B: `2**3`"),
     ("```\n# a\n| 1 | 2 |\n**x**\n```\n**y**", "```\n# a\n| 1 | 2 |\n**x**\n```\n*y*")])
 def test_marks_become_bold_only_where_they_are_marks(markdown, text):
     assert render.as_text(markdown) == text
