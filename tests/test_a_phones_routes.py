@@ -157,6 +157,7 @@ def test_metas_address_is_not_counted_against_a_visitors_limit(monkeypatch, web,
 def test_a_failed_statement_prints_its_values_only_while_whatsapp_is_off(monkeypatch, words, is_on):
     """store._no_words_in_an_error"""
     monkeypatch.setenv("WHATSAPP_ENABLED", str(is_on).lower())
+    assert features.on(store.FEATURE.name) is is_on
     from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 
