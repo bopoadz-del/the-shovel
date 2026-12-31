@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 
 import httpx
 import pytest
@@ -249,6 +250,156 @@ def test_a_fault_in_the_reader_loses_nothing_of_the_answer_and_logs_none_of_it(m
     with caplog.at_level(0):
         assert render.as_text(f"**Total** 1,250\n\n{TABLE}") == f"*Total* 1,250\n\n{TABLE}"
     assert fault.__name__ in caplog.text and "1,250" not in caplog.text and "Slab" not in caplog.text
+
+
+#: Read as the page reads them. Each was put to the page's own reader (react-markdown 10.1.0 with remark-gfm 4.0.1):
+#: it finds a table on these lines, with these rows, and nowhere else in the answer.
+AS_THE_PAGE = {
+    "a table in a quote that opens on a point's line, and one set in with a tab": [
+        ('- > | Item | Rate |\n  > |---|---|\n  > | Slab | 1,250 |',
+         '- > Item: Slab; Rate: 1,250'),
+        ('1. > | Item | Rate |\n   > |---|---|\n   > | Slab | 1,250 |\n   > | Beam | 2,300 |',
+         '1. > Item: Slab; Rate: 1,250\n   > Item: Beam; Rate: 2,300'),
+        ('> - > | Item | Rate |\n>   > |---|---|\n>   > | Slab | 1,250 |',
+         '> - > Item: Slab; Rate: 1,250'),
+        ('- | Item | Rate |\n\t|---|---|\n\t| Slab | 1,250 |',
+         '- Item: Slab; Rate: 1,250'),
+        ('1.\t| Item | Rate |\n\t|---|---|\n\t| Slab | 1,250 |\n\t| Beam | 2,300 |',
+         '1.\tItem: Slab; Rate: 1,250\n   Item: Beam; Rate: 2,300'),
+    ],
+    "a tab is measured from the line's beginning, also in a quote in a quote": [
+        ('> > 1.\t| Item | Rate |\n> >     |---|---|\n> >     | Slab | 1,250 |',
+         '> 1.\tItem: Slab; Rate: 1,250'),
+        ('> > > -\t| Item | Rate |\n> > >     |---|---|\n> > >     | Slab | 1,250 |',
+         '> -\tItem: Slab; Rate: 1,250'),
+    ],
+    'a head needs no bar, and a bar after two backslashes divides': [
+        ('Item\n|---|\n1,250',
+         'Item: 1,250'),
+        ('Item | Rate\n---|---\nSlab | 1,250',
+         'Item: Slab; Rate: 1,250'),
+        ('| Item \\\\| Rate |\n|---|---|\n| Slab | 1,250 |',
+         'Item \\\\: Slab; Rate: 1,250'),
+        ('| Item \\| Rate |\n|---|\n| 1,250 |',
+         'Item | Rate: 1,250'),
+        ('Item | Rate\n-|-\nSlab | 1,250',
+         'Item: Slab; Rate: 1,250'),
+        ('Item\n:--\n1,250',
+         'Item: 1,250'),
+    ],
+    'a head may stand left of its point, the rules may not': [
+        ('- Note\n| Item | Rate |\n  |---|---|\n  | Slab | 1,250 |',
+         '- Note\nItem: Slab; Rate: 1,250'),
+        ('| Item |\n    |---|\n| 1,250 |',
+         '| Item |\n    |---|\n| 1,250 |'),
+        ('    | Item |\n|---|\n| 1,250 |',
+         '| Item |\n|---|\n| 1,250 |'),
+    ],
+    'what may not break into a paragraph or set-in code is no point there': [
+        ('    code\n\n10. Item | Rate\n|---|---|\n| Slab | 1,250 |',
+         'code\n\n10. Item: Slab; Rate: 1,250'),
+        ('    code\n\n- 10. Item | Rate\n  |---|---|\n  | Slab | 1,250 |',
+         'code\n\n- 10. Item: Slab; Rate: 1,250'),
+        ('    code\n\n> 10. Item | Rate\n> |---|---|\n> | Slab | 1,250 |',
+         'code\n\n> 10. Item: Slab; Rate: 1,250'),
+        ('Note\n> 10. Item | Rate\n> |---|---|\n> | Slab | 1,250 |',
+         'Note\n> 10. Item: Slab; Rate: 1,250'),
+        ('Note\n- 10. Item | Rate\n  |---|---|\n  | Slab | 1,250 |',
+         'Note\n- 10. Item: Slab; Rate: 1,250'),
+        ('Note\n10. Item | Rate\n---|---\nSlab | 1,250',
+         'Note\n10. Item: Slab; Rate: 1,250'),
+    ],
+    "a line that leaves the paragraph's point first is a point": [
+        ('- Note\n> 10. Item | Rate\n>     |---|---|\n>     | Slab | 1,250 |',
+         '- Note\n> 10. Item: Slab; Rate: 1,250'),
+        ('- a\nb\n\n>  -\n>     | Item | Rate |\n>     |---|---|\n>     | Slab | 1,250 |',
+         '- a\nb\n\n> -\n> Item: Slab; Rate: 1,250'),
+        ('10. Item | Rate\n    ---|---\n    Slab | 1,250',
+         '10. Item: Slab; Rate: 1,250'),
+        ('- Item | Rate\n  --- | ---\n  Slab | 1,250',
+         '- Item: Slab; Rate: 1,250'),
+    ],
+    'a table ends where the page begins something else': [
+        ('| Item | Rate |\n|---|---|\n| Slab | 1,250 |\n10. next',
+         'Item: Slab; Rate: 1,250\n10. next'),
+        ('| Item | Rate |\n|---|---|\n| Slab | 1,250 |\n-\nnext',
+         'Item: Slab; Rate: 1,250\n-\nnext'),
+        ('| Item |\n|---|\n| Slab |\n<br>\n| 1,250 |',
+         'Item: Slab\n<br>\n| 1,250 |'),
+        ('| Item |\n|---|\n| Slab |\n<div>\n| 1,250 |',
+         'Item: Slab\n<div>\n| 1,250 |'),
+        ('| Item |\n|---|\n| Slab |\n# Next\n| 1,250 |',
+         'Item: Slab\n*Next*\n| 1,250 |'),
+        ('| Item |\n|---|\n| Slab |\n=\n| 1,250 |',
+         'Item: Slab\nItem: =\nItem: 1,250'),
+        ('- | Item |\n  |---|\n- | 1,250 |',
+         '- Item\n- | 1,250 |'),
+    ],
+    "a line that only leaves a table's quote is no head, and none without its quote's mark": [
+        ('> | Item |\n> |---|\n| Rate |\n|---|\n| 1,250 |',
+         '> Item\n| Rate |\n|---|\n| 1,250 |'),
+        ('> | Item |\n> |---|\n\n| Rate |\n|---|\n| 1,250 |',
+         '> Item\n\nRate: 1,250'),
+        ('> Note\n| Item |\n|---|\n| 1,250 |',
+         '> Note\n| Item |\n|---|\n| 1,250 |'),
+        ('> | Item |\n> |---|\n     > | 1,250 |',
+         '> Item\n     > | 1,250 |'),
+        ('- - | Item |\n    |---|\n    | 1,250 |\n  | Rate |\n  |---|\n  | 2,300 |',
+         '- - Item: 1,250\n  | Rate |\n  |---|\n  | 2,300 |'),
+    ],
+    'as many rules as cells, and not what the page reads as a list or a rule across': [
+        ('| Item |\n|---|---|\n| 1,250 |',
+         '| Item |\n|---|---|\n| 1,250 |'),
+        ('Item | Rate\n- | -\nSlab | 1,250',
+         'Item | Rate\n- | -\nSlab | 1,250'),
+        ('Item\n---\n1,250',
+         'Item\n---\n1,250'),
+        ('- Item | Rate\n--- | ---',
+         '- Item | Rate\n--- | ---'),
+        ('|\n|---|\n| 1,250 |',
+         '|\n|---|\n| 1,250 |'),
+    ],
+    'a row has the cells it has': [
+        ('| Item | Rate |\n|---|---|\n| Slab | 1,250 | C40 |\n| Beam |',
+         'Item: Slab; Rate: 1,250; C40\nItem: Beam'),
+        ('| Item | Rate |\n|---|---|\n|\n| Slab | 1,250 |',
+         'Item: Slab; Rate: 1,250'),
+        ('> ```\n> | Item | Rate |\n> |---|---|\n> ```\n| Item | Rate |\n|---|---|\n| Slab | 1,250 |',
+         '> ```\n> | Item | Rate |\n> |---|---|\n> ```\nItem: Slab; Rate: 1,250'),
+    ],
+}
+
+
+@pytest.mark.parametrize("markdown,text", [case for cases in AS_THE_PAGE.values() for case in cases])
+def test_a_table_is_one_where_the_page_shows_one_and_nowhere_else(markdown, text):
+    """render._page_table, render._sooner, render._in_paragraph, render._after_code, render._stops, render._quote,
+    render._list, render._read, render._said, render._written"""
+    assert render.as_text(markdown) == text
+
+
+@pytest.mark.parametrize("markdown,text", [
+    (">```\n>| a | b |\n>|---|---|\n>```", "> ```\n> | a | b |\n> |---|---|\n> ```"),
+    (">> ~~~\n>> **x**\n>> ~~~\n>> **y**", "> ~~~\n> **x**\n> ~~~\n> *y*")])
+def test_code_in_a_quote_is_read_with_its_quote(markdown, text):
+    """render._read, render._said: the quote's mark is written as every quote's is, and the code under it as it was typed."""
+    assert render.as_text(markdown) == text
+
+
+@pytest.mark.parametrize("row,cells", [
+    ("| a | b |", ["a", "b"]), ("a | b", ["a", "b"]), ("  | a |  ", ["a"]), (r"a \| b | c", ["a | b", "c"]), ("a \\\\| b", ["a \\\\", "b"]),
+    ("a || b", ["a", "", "b"]), ("a ||", ["a", ""]), ("||", [""]), ("|", []), ("| `x | y` |", ["`x", "y`"]), ("", [])])
+def test_a_row_is_divided_as_the_page_divides_it(row, cells):
+    """render._cells"""
+    assert render._cells(row) == cells
+
+
+@pytest.mark.parametrize("lines", [600, 2500])
+def test_a_long_answer_deep_in_quotes_is_read_in_the_time_of_its_length(lines):
+    """render._stops: the tabs' stops are counted once for a quote, not once for each of its lines."""
+    deep = "\n".join(f"> > > - point {n}\n> > >\t| Item | Rate |\n> > >\t|---|---|\n> > >\t| Slab | {n} |" for n in range(lines // 4))
+    began = time.perf_counter()
+    said = render.as_text(deep)
+    assert said.count("Item: Slab; Rate: ") == lines // 4 and time.perf_counter() - began < 5
 
 
 @pytest.mark.parametrize("ends", ["- a point", "- a | b", "> said", "## Next"])
