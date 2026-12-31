@@ -157,7 +157,7 @@ TABLES = {
 
 @pytest.mark.parametrize("table", TABLES.values(), ids=TABLES)
 def test_every_cell_of_a_table_is_in_the_message(table):
-    """render._table, render._is_table, render._cells, render.as_text"""
+    """render._table, render._read, render._cells, render.as_text"""
     text = render.as_text(f"Before\n\n{table}\n\nAfter")
     cells = [c.strip() for line in table.split("\n") if not re.fullmatch(r"[|:\- ]+", line) for c in line.split("|") if c.strip()]
     assert all(c in text for c in cells) and "|" not in text.replace(" | ", "") and "---" not in text
@@ -183,7 +183,7 @@ def test_marks_that_are_not_the_ones_looked_for_stay(markdown, text):
 
 @pytest.mark.parametrize("text", ["Either a | b\nor c | d", "| 1 | 2 |\n| 3 | 4 |", "Title | x\n---", "- a | b\n--- | ---"])
 def test_what_the_page_shows_as_words_is_no_table(text):
-    """render._is_table"""
+    """render._read"""
     assert render.as_text(text) == text
 
 
@@ -195,6 +195,60 @@ def test_what_the_page_shows_as_words_is_no_table(text):
 def test_a_table_in_a_quote_or_a_point_is_a_table_too(markdown, text):
     """render.as_text, render._written"""
     assert render.as_text(markdown) == text
+
+
+TABLE, AS_LINES = "| Item | Qty |\n|---|---|\n| Slab | 1,250 |", "Item: Slab; Qty: 1,250"
+
+
+@pytest.mark.parametrize("before", [
+    "```V = 30 x 20```",                       # code inside one line: no block is opened
+    "1. ```\n   V = 30 x 20\n   ```",          # a block that opens on the line of a list point
+    "```\n```python\nx\n```",                  # a line inside the block that looks like its end
+    "~~~\n| a | b |\n|---|---|\n~~~",          # a table's lines inside a block are code
+    "```\nV = 30 x 20\n```"])
+def test_a_table_after_code_is_a_table_whatever_the_code_looked_like(before):
+    """render._read, render.as_text"""
+    assert render.as_text(f"{before}\n\n{TABLE}") == f"{before}\n\n{AS_LINES}"
+
+
+@pytest.mark.parametrize("below,said", [("---\n500 is the limit", "---\n500 is the limit"), ("***\n7 more", "***\n7 more")])
+def test_a_rule_under_a_table_ends_it_and_what_follows_is_under_no_column(below, said):
+    """render._read"""
+    assert render.as_text(f"{TABLE}\n{below}") == f"{AS_LINES}\n{said}"
+
+
+@pytest.mark.parametrize("markdown", [f"Shown as typed:\n\n    {TABLE.replace(chr(10), chr(10) + '    ')}",
+                                      f"```\n{TABLE}\n```", f"~~~text\n{TABLE}\n~~~"])
+def test_what_the_page_shows_as_code_stays_as_it_was_typed(markdown):
+    """render._read"""
+    assert render.as_text(markdown) == markdown
+
+
+@pytest.mark.parametrize("markdown,text", [
+    ("| Qty | Rate |\n|---|---|\n| 5 | 100 |\n| 7 | 200 |", "Qty: 5; Rate: 100\nQty: 7; Rate: 200"),
+    ("| 2023 | 2024 |\n|---|---|\n| 100 | 200 |", "2023: 100; 2024: 200"), ("| Total |\n|---|\n| 500 |", "Total: 500"),
+    ("| a | b |\n|---|---|\n| 1 | 2 | 3 |", "a: 1; b: 2; 3")])
+def test_every_figure_of_a_row_stands_after_its_own_column_also_the_first(markdown, text):
+    """render._table, render._named"""
+    assert render.as_text(markdown) == text
+
+
+@pytest.mark.parametrize("markdown,text", [(">a | b\n>--- | ---\n>1 | 2\n>", "> a: 1; b: 2"),
+                                           ("> a | b\n> --- | ---\n> ", "> a | b")])
+def test_an_answer_that_ends_in_a_quotes_mark_is_read(markdown, text):
+    """render._read"""
+    assert render.as_text(markdown) == text
+
+
+@pytest.mark.parametrize("fault", [IndexError, ValueError])
+def test_a_fault_in_the_reader_loses_nothing_of_the_answer_and_logs_none_of_it(monkeypatch, caplog, fault):
+    """render._read"""
+    def broken(_text):
+        raise fault("1,250 Slab")
+    monkeypatch.setattr(render._PAGE, "parse", broken)
+    with caplog.at_level(0):
+        assert render.as_text(f"**Total** 1,250\n\n{TABLE}") == f"*Total* 1,250\n\n{TABLE}"
+    assert fault.__name__ in caplog.text and "1,250" not in caplog.text and "Slab" not in caplog.text
 
 
 @pytest.mark.parametrize("ends", ["- a point", "- a | b", "> said", "## Next"])
