@@ -5,10 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import event
 
 from app.core import agent_memory, cleanup, deliveries, project_purge, projects, users
 from app.core.confirm import utc
-from app.core.db import SessionLocal
+from app.core.db import SessionLocal, engine
 from app.core.models import Delivery, WhatsAppInbound, WhatsAppLink, WhatsAppStranger
 from app.core.whatsapp import store
 from tests._db_watch import RecordedSession, statements
@@ -138,7 +139,7 @@ def _send(sender, words, *, kind=store.TEXT, phone="971500001234", moved=False, 
     message_id = message_id or f"wamid.{len(rows_of(WhatsAppInbound))}"
     store.receive({"id": message_id, "sender": sender, "kind": kind, "words": words, "moved": moved, "sent": sent}, phone,
                   now.strftime("%Y-%m-%d"), most, now)
-    return next(r for r in rows_of(WhatsAppInbound) if r["message_id"] == message_id)
+    return next(r for r in rows_of(WhatsAppInbound) if r["message_id"] == store.about(message_id))
 
 
 @pytest.mark.parametrize("phone_number,tail", [("971500001234", "1234"), ("", None)])
@@ -160,14 +161,35 @@ def test_a_phone_is_connected_by_its_code_in_time_and_a_yes_on_both_sides(phone_
     store.unlink(user["id"])
 
 
-@pytest.mark.parametrize("what", ["number", "moved", "password"])
+@pytest.mark.parametrize("what", ["number", "moved", "password", "moved, nobody named"])
 def test_a_phone_that_changed_hands_is_suspended_and_its_words_are_not_kept(what):
     user, _project, held = phone()
     if what == "password":
         users.set_password(user["id"], "another-" + PASSWORD)
+    if what == "moved, nobody named":  # Meta sends the old number and no person
+        _send("", "", kind=store.OTHER, phone="971500007777", moved=True)
+        assert store.link(held["id"])["state"] == store.ACTIVE  # another's number
+        _send("", "", kind=store.OTHER, moved=True)
+        assert store.link(held["id"])["state"] == store.SUSPENDED
+        return
     row = _send(held["wa_user_id"], QUESTIONS[0], phone="971500009999" if what == "number" else "971500001234", moved=what == "moved")
     assert store.link(held["id"])["state"] == store.SUSPENDED and store.may_use(held["id"]) is None
     assert (row["link_id"], row["body_enc"], row["kind"]) == (None, None, store.OTHER if what == "moved" else store.STRANGER)
+
+
+@pytest.mark.parametrize("state", [store.PENDING, store.CLAIMED])
+@pytest.mark.parametrize("what", ["number", "moved"])
+def test_a_phone_that_changes_hands_while_it_is_connected_is_not_connected(state, what):
+    user = person()
+    code = store.new_code(user["id"], users.password_fingerprint(user), "Asia/Dubai", NOW)
+    sender = f"P.{state}{what}"
+    _send(sender, f"Connect {code}")
+    held = store.link_of(user["id"])
+    store.move_link(held["id"], store.PENDING, state=state)
+    _send(sender, "Hello", phone="971500009999" if what == "number" else "971500001234", moved=what == "moved")
+    assert not store.move_link(held["id"], store.PENDING, state=store.CLAIMED) and not store.connect(user["id"], NOW)
+    assert store.link_of(user["id"])["state"] == store.SUSPENDED
+    store.unlink(user["id"])
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
@@ -214,6 +236,7 @@ def test_of_an_unknown_sender_only_the_address_for_one_reply_is_kept(hours, send
     assert row["body_enc"] is None and (row["kind"] == store.STRANGER) is replied is (row["state"] == store.NEW)
     assert store.unseal(row["reply_to_enc"]) == (sender if replied else "") and "P.x" not in str(rows_of(WhatsAppStranger))
     assert _send(sender, "Hello again")["reply_to_enc"] is None or not replied
+    assert "wamid" not in str(rows_of(WhatsAppInbound))  # Meta's id of a message holds the number
 
 
 @pytest.mark.parametrize("what,may", [("connected", True), ("suspended", False), ("password", False), ("none", False)])
@@ -292,7 +315,7 @@ def test_an_interrupted_question_keeps_its_words_only_when_the_chat_has_none(sto
         assert sorted(d["key"] for d in asked) == [f"{store.again_key(row['message_id'])}{n}" for n in range(1, nth + 1)]
     (after,) = store.inbound(WhatsAppInbound.message_id == row["message_id"])
     assert (after["state"], after["said_id"], after["body_enc"] is None) == (store.INTERRUPTED, stored, bool(stored))
-    assert row["message_id"] not in store.about(row["message_id"]) == store.about(row["message_id"]) != store.about("another")
+    assert "wamid.1" not in store.about("wamid.1") == store.about("wamid.1") != store.about("another")
 
 
 @pytest.mark.parametrize("project", [True, False])
@@ -313,7 +336,7 @@ def test_what_was_written_after_a_press_goes_where_it_leads(project):
     store.choose_project("none", other)
 
 
-@pytest.mark.parametrize("state,said,goes_on", [(store.NEW, None, True), (store.RUNNING, None, True), (store.RUNNING, "q", False)])
+@pytest.mark.parametrize("state,said,goes_on", [(store.NEW, None, True), (store.HELD, None, True), (store.RUNNING, None, False), (store.RUNNING, "q", False)])
 def test_a_deleted_chat_moves_what_was_still_to_be_asked_to_a_new_one(state, said, goes_on):
     user, project, held = phone()
     chat, _ids = chat_of(user, project, ("user", "Before."))
@@ -324,7 +347,7 @@ def test_a_deleted_chat_moves_what_was_still_to_be_asked_to_a_new_one(state, sai
     fresh = store.link(held["id"])["conversation_id"]
     assert fresh != chat and fresh.startswith(f"ws-{project}-")
     assert (after["state"], store.unseal(after["body_enc"])) == ((state, QUESTIONS[0]) if goes_on else (store.DONE, ""))
-    assert after["conversation_id"] == (fresh if state == store.NEW else chat)
+    assert after["conversation_id"] == (fresh if goes_on else chat)
 
 
 @pytest.mark.parametrize("on", ["true", "false"])
@@ -334,5 +357,40 @@ def test_old_rows_go_after_thirty_days_on_or_off(monkeypatch, on):
     for days in (31, 29):
         _send(f"P.{days}", "hello", message_id=f"m{days}", now=now - timedelta(days=days))
     monkeypatch.setenv("WHATSAPP_ENABLED", on)
-    assert dict(cleanup._PARTS)["whatsapp"](now) == {"inbound": 1, "strangers": 1}
-    assert [r["message_id"] for r in rows_of(WhatsAppInbound)] == ["m29"] and len(rows_of(WhatsAppStranger)) == 1
+    assert dict(cleanup._PARTS)["whatsapp"](now) == {"unfinished": 0, "inbound": 1, "strangers": 1}
+    assert [r["message_id"] for r in rows_of(WhatsAppInbound)] == [store.about("m29")] and len(rows_of(WhatsAppStranger)) == 1
+
+
+@pytest.mark.parametrize("state", [store.PENDING, store.CLAIMED])
+@pytest.mark.parametrize("minutes,left", [(9, True), (11, False)])
+def test_a_connection_that_was_not_finished_goes_when_its_code_ran_out(state, minutes, left):
+    user, later = person(), NOW + timedelta(minutes=minutes)
+    _send(f"P.{state}{minutes}", f"Connect {store.new_code(user['id'], 'mark', '', NOW)}")
+    store.move_link(store.link_of(user["id"])["id"], store.PENDING, state=state)
+    _other, _project, finished = phone()
+    store.clean_up(later)
+    assert (store.link_of(user["id"]) is not None) is left and store.link(finished["id"])["state"] == store.ACTIVE
+    store.unlink(user["id"])
+
+
+@pytest.mark.parametrize("words", QUESTIONS)
+def test_a_message_that_comes_while_its_project_is_purged_leaves_no_words(words):
+    """project_purge.delete_project_rows: the phone is moved before its messages are cleared"""
+    _user, project, held = phone()
+    agent_memory.init_db()
+    came = []
+
+    def purge_statement(_conn, _cursor, statement, *_rest):
+        if statement.startswith("UPDATE whatsapp_links") and not came:
+            came.append(1)  # what was being stored until now is there when the next statement looks
+            _conn.exec_driver_sql("UPDATE whatsapp_inbound SET project_id = '%s'" % project)
+    row = arrived(held, words, project_id="not seen yet")
+    event.listen(engine, "after_cursor_execute", purge_statement)
+    try:
+        with SessionLocal() as s:
+            project_purge.delete_project_rows(s, project, [])
+            s.commit()
+    finally:
+        event.remove(engine, "after_cursor_execute", purge_statement)
+    (after,) = store.inbound(WhatsAppInbound.message_id == row["message_id"])
+    assert came and (after["state"], after["body_enc"], after["project_id"]) == (store.DONE, None, None)
