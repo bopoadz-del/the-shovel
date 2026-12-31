@@ -6,17 +6,19 @@ messages goes as its opening and the whole of it in a file.
 """
 from __future__ import annotations
 
+import logging
 import re
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+from markdown_it import MarkdownIt
+
+logger = logging.getLogger(__name__)
 
 MOST = 4
 SIZE = 3500
 
 _CELLS = re.compile(r"(?<!\\)\|")
-_RULE = re.compile(r"^\s*:?-+:?\s*$")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
-#: What ends a table on the page besides an empty line: another block begins.
-_BLOCK = re.compile(r"^\s{0,3}(?:#{1,6}\s|>|[-*+]\s|\d{1,9}[.)]\s|```|~~~)")
 #: Where a piece may end, the best first. A space between two digits is inside
 #: a figure, and is taken only where nothing else is left.
 _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"), re.compile(r" "))
@@ -25,13 +27,14 @@ _BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?
 _QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
 #: The mark of a list's point. What belongs to the point stands below its words.
 _POINT = re.compile(r"^\s*(?:[-*+]|\d{1,9}[.)])\s+")
-_FENCE = re.compile(r"^\s*(```+|~~~+)")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
 _LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:\"([^\"]*)\"|'([^']*)'))?\s*\)")
 #: What stands as it is, whatever marks are in it: code, and an address.
 _CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)|[\ue000\ue001]")
 _ADDRESS = re.compile(r"https?://[^\s<>*\ue000]+")
 _KEPT = re.compile("\ue000(\\d+)\ue001")
+#: How the page reads an answer: which of its lines are code, and which a table.
+_PAGE = MarkdownIt("commonmark").enable("table")
 
 
 def _cells(line: str) -> List[str]:
@@ -39,13 +42,6 @@ def _cells(line: str) -> List[str]:
     if line.endswith("|") and not line.endswith("\\|"):
         line = line[:-1]
     return [c.strip().replace("\\|", "|") for c in _CELLS.split(line)]
-
-
-def _is_table(line: str, below: Optional[str]) -> bool:
-    """The first line of a table as the page takes it: the line of rules with
-    as many cells stands below it. The bars at the edges may be missing."""
-    return below is not None and "|" in below and all(_RULE.match(c) for c in _cells(below)) \
-        and len(_cells(line)) == len(_cells(below)) and not _BLOCK.match(line)
 
 
 def _plain(line: str, mark: str = "*") -> str:
@@ -91,44 +87,68 @@ def _written(table: List[List[str]], point: str) -> List[str]:
     return [f"{' ' * len(point) if n else point}{_plain(row)}" for n, row in enumerate(_table(table))]
 
 
+def _read(lines: Sequence[str]) -> Tuple[Set[int], Dict[int, int]]:
+    """What the page makes of the answer: the lines it shows as code, and for
+    each table its first line and the line after its last. Decided by the
+    page's own rules and not by the look of one line. What stands in a quote
+    is left out: it is read when the quote is, without its marks."""
+    code: Set[int] = set()
+    tables: Dict[int, int] = {}
+    quoted = 0
+    try:
+        # The line's end after the last line: without it the reader fails on an answer that ends in a quote's mark.
+        tokens = _PAGE.parse("\n".join(lines) + "\n")
+    except Exception as exc:  # noqa: BLE001 -- a fault in the reader never loses an answer; its words are not logged
+        logger.warning("an answer's blocks could not be read (%s); its tables go as they were typed", type(exc).__name__)
+        return code, tables
+    for token in tokens:
+        if token.type in ("blockquote_open", "blockquote_close"):
+            quoted += 1 if token.type == "blockquote_open" else -1
+        elif not quoted and token.map and token.type in ("fence", "code_block"):
+            code.update(range(*token.map))
+        elif not quoted and token.map and token.type == "table_open":
+            tables[token.map[0]] = token.map[1]
+    # A line that opens a list point belongs to the list: a table begins on it only when the line of
+    # rules stands under the point's words.
+    return code, {first: end for first, end in tables.items()
+                  if lines[first + 1].startswith(" " * len(_before(lines[first])))}
+
+
+def _before(line: str) -> str:
+    """What a table's first line stands after: the marks of the list points it
+    opens, or nothing."""
+    at = 0
+    while found := _POINT.match(line[at:]):
+        at += found.end()
+    return line[:at]
+
+
 def as_text(markdown: str) -> str:
     out: List[str] = []
-    table: List[List[str]] = []
-    fence, point, lines, at = "", "", (markdown or "").splitlines(), 0
+    lines, at = (markdown or "").splitlines(), 0
+    code, tables = _read(lines)
     while at < len(lines):
-        line, below = lines[at], lines[at + 1] if at + 1 < len(lines) else None
-        at += 1
-        mark = _FENCE.match(line)
-        if fence:
+        line = lines[at]
+        if at in code:
             out.append(line)
-            if mark and mark.group(1).startswith(fence):
-                fence = ""
+            at += 1
             continue
-        if table and line.strip() and not _BLOCK.match(line):
-            table.append(_cells(line))
+        if at in tables:
+            point, rows = _before(line), lines[at:tables[at]]
+            # The second line is the line of rules, which says nothing.
+            out += _written([_cells(row[len(point):] if n == 0 else row) for n, row in enumerate(rows) if n != 1], point)
+            at = tables[at]
             continue
-        out += _written(table, point) if table else []
-        table = []
+        at += 1
         if _QUOTE.match(line):  # read as what it would be with no mark before it
             said = [_QUOTE.sub("", line)]
-            while at < len(lines) and _QUOTE.match(lines[at]):
+            while at < len(lines) and at not in code and at not in tables and _QUOTE.match(lines[at]):
                 said.append(_QUOTE.sub("", lines[at]))
                 at += 1
             out += [f"> {told}" for told in as_text("\n".join(said)).split("\n")]
             continue
-        found = _POINT.match(line)
-        point = found.group(0) if found and below is not None and below.startswith(" " * found.end()) else ""
-        if _is_table(line[len(point):], below):
-            table = [_cells(line[len(point):])]
-            at += 1  # the line of rules says nothing
-            continue
-        if mark:
-            fence = mark.group(1)
-            out.append(line)
-            continue
         heading = _HEADING.match(line)
         out.append(f"*{_plain(heading.group(1), '')}*" if heading and heading.group(1) else _plain(line))
-    out += _written(table, point) if table else []
     return "\n".join(out).strip()
 
 
