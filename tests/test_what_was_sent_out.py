@@ -286,6 +286,7 @@ def test_a_deleted_chat_takes_back_what_has_not_left(out, how_many):
 
 @pytest.mark.parametrize("hours,parted,late", [(5, False, False), (7, False, True), (7, True, False)])
 def test_the_clean_up_closes_what_waited_too_long(out, hours, parted, late):
+    """deliveries.clean_up"""
     at = _ago(hours=hours)
     waiting = out.row(created_at=at)
     bare = out.row(WRITING, created_at=at, beat_at=at)
