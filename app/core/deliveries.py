@@ -92,6 +92,10 @@ class Sender:
 _SENDERS: Dict[str, Sender] = {}
 
 
+#: True of a row whose chat was not cleared or deleted while it had the row (``forget_chat``).
+_THERE = Delivery.gone_at.is_(None)
+
+
 def register(sender: Sender) -> Sender:
     existing = _SENDERS.get(sender.kind)
     if existing is not None and existing != sender:
@@ -157,7 +161,8 @@ def shown(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _may_go_again(row: Dict[str, Any]) -> bool:
-    return row["state"] in (FAILED, UNKNOWN) and bool(row["message_id"]) and not row["part"] and on(row["kind"])
+    return (row["state"] in (FAILED, UNKNOWN) and bool(row["message_id"]) and not row["part"] and not row["gone_at"]
+            and on(row["kind"]))
 
 
 def row_of(key: str, kind: str, user_id: str, *, project_id: Optional[str], conversation_id: Optional[str],
@@ -228,16 +233,16 @@ def split(whole: Dict[str, Any], names: Sequence[str], now: Optional[datetime] =
           instead_of: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
     """The rows of the parts of these names, all written at once before the
     first one goes, in the place of those (``instead_of``) that still wait but
-    are not what goes out now. Parts are of an answer: none are written once
-    the whole was closed or another process has it, and none, whenever the
-    whole was read, once its chat was cleared or deleted."""
+    are not what goes out now. None are written once the whole was closed or
+    another process has it, and none, whenever the whole was read, once its
+    chat was cleared or deleted."""
     try:
         with SessionLocal() as session:
             # Written first, so it is held until the parts are there: ``forget_chat`` comes before or after.
             if not session.execute(update(Delivery).where(
                     Delivery.id == whole["id"], Delivery.state == whole["state"], Delivery.attempt == whole["attempt"],
                     Delivery.worker.is_(None) if whole["worker"] is None else Delivery.worker == whole["worker"],
-                    Delivery.message_id.is_not(None), _same_answer(whole)).values(updated_at=utc())).rowcount:
+                    _THERE).values(updated_at=utc())).rowcount:
                 logger.info("delivery %s is no longer held here, or its chat is gone; no part is written", whole["id"])
                 return parts(whole)
             session.execute(delete(Delivery).where(
@@ -252,13 +257,6 @@ def split(whole: Dict[str, Any], names: Sequence[str], now: Optional[datetime] =
     except IntegrityError:  # a process that died after this step wrote them
         logger.info("the parts of delivery %s are there already", whole["id"])
     return parts(whole)
-
-
-def _same_answer(row: Dict[str, Any]) -> Any:
-    """True of a row that is still of the answer it was read with. The rows of
-    a chat that was cleared or deleted are no answer's any more
-    (``forget_chat``): nothing is started or written for one from then on."""
-    return Delivery.message_id.is_(None) if row["message_id"] is None else Delivery.message_id == row["message_id"]
 
 
 def change(row: Dict[str, Any], *also: Any, **values: Any) -> bool:
@@ -279,8 +277,8 @@ def change(row: Dict[str, Any], *also: Any, **values: Any) -> bool:
 
 def take(row: Dict[str, Any], now: Optional[datetime] = None, attempt: Optional[int] = None) -> bool:
     """Hold the row for this process, from now on writing. False: another has
-    it, or its chat went since it was read."""
-    return change(row, _same_answer(row), state=WRITING, worker=uuid.uuid4().hex, beat_at=utc(_now(now)),
+    it, or its chat was cleared or deleted, whenever the row was read."""
+    return change(row, _THERE, state=WRITING, worker=uuid.uuid4().hex, beat_at=utc(_now(now)),
                   error_code=None, attempt=attempt or row["attempt"])
 
 
@@ -352,9 +350,9 @@ def to_send(kind: str, now: datetime) -> List[Dict[str, Any]]:
     """The wholes of this kind to send now: those that wait, and those whose
     process went silent with parts still to go, or before it wrote any."""
     silent = utc(now - timedelta(seconds=SILENT_S))
-    late = rows(Delivery.kind == kind, Delivery.part == "", Delivery.message_id.is_not(None),
+    late = rows(Delivery.kind == kind, Delivery.part == "", Delivery.message_id.is_not(None), _THERE,
                 Delivery.state == WRITING, Delivery.beat_at < silent)
-    return rows(Delivery.kind == kind, Delivery.part == "", Delivery.message_id.is_not(None),
+    return rows(Delivery.kind == kind, Delivery.part == "", Delivery.message_id.is_not(None), _THERE,
                 Delivery.state == WAITING) + [
         r for r in late if not (of := parts(r)) or any(p["state"] == WAITING for p in of)]
 
@@ -374,7 +372,7 @@ async def again(delivery_id: str, auth: Dict[str, Any]) -> Dict[str, Any]:
     await sender.check(row, auth)
     if not await off_loop(_take_again, row):
         still = await off_loop(get, delivery_id, auth["user_id"])
-        raise HTTPException(409, "This was already pressed." if still and still["message_id"] else "Prepare it again.")
+        raise HTTPException(409, "This was already pressed." if still and not still["gone_at"] else "Prepare it again.")
     await sender.send(row)
     return await off_loop(get, delivery_id, auth["user_id"]) or row
 
@@ -388,7 +386,7 @@ def _take_again(row: Dict[str, Any]) -> bool:
     with SessionLocal() as session:
         if not session.execute(update(Delivery).where(
                 Delivery.id == row["id"], Delivery.state == row["state"], Delivery.attempt == row["attempt"],
-                Delivery.message_id.is_not(None), _same_answer(row)).values(**values)).rowcount:  # not once its chat is gone
+                _THERE).values(**values)).rowcount:  # not once its chat is gone
             return False
         session.execute(update(Delivery).where(
             Delivery.part != "", Delivery.key.startswith(f"{row['key']}:", autoescape=True),
@@ -409,35 +407,35 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 def forget_chat(conversation_id: str) -> int:
     """The chat was cleared or deleted: what has not left yet does not leave,
-    whoever holds it at that moment, and nothing of the chat is sent later.
+    whoever holds it at that moment, and nothing the chat had is started
+    later.
 
     One transaction, and nothing in it asks who holds a row or what a process
-    is about to do with it. Every row of the chat stops being an answer's
-    (``message_id``): the answers are gone, and nothing gives a row an answer
-    again. So from here on none of them is offered to be sent (``to_send``),
-    taken by a process that read it before (``take``), given a part
-    (``split``) or sent again (``again``), also one with a part on its way.
-    What waits is closed, and an answer that is held with no part written. A
-    part that left before this still gets its reports.
+    is about to do with it. Every row the chat has is marked (``gone_at``),
+    and a marked row is never taken (``take``), given a part (``split``),
+    offered to be sent (``to_send``) or sent again (``again``), however and
+    whenever it is read: the mark is on the row, not in what a process
+    remembers of it. What waits is closed, and an answer that is held with no
+    part written. A part that left before this still gets its reports. A row
+    written for the chat after this is a later answer's and is not marked.
 
     The wholes come first and their parts after them, as everywhere else that
     writes both, so two processes never wait for one another. A process that
     is writing the parts of one right now, or starting it again, is waited
-    for; one that comes after finds no answer."""
+    for; one that comes after finds the mark."""
     init_db()
-    of_chat, gone = Delivery.conversation_id == conversation_id, {
-        "state": FAILED, "error_code": CHAT_DELETED, "updated_at": utc()}
+    at = utc()
+    of_chat, gone = Delivery.conversation_id == conversation_id, {"state": FAILED, "error_code": CHAT_DELETED, "updated_at": at}
     with SessionLocal() as session:
-        wholes = session.execute(update(Delivery).where(
-            of_chat, Delivery.part == "", Delivery.message_id.is_not(None)).values(message_id=None).returning(
-                Delivery.id, Delivery.key, Delivery.state)).all()
-        held = [w.id for w in wholes if w.state == WRITING and session.execute(select(Delivery.id).where(
-            Delivery.part != "", Delivery.key.startswith(f"{w.key}:", autoescape=True)).limit(1)).first() is None]
+        wholes = session.execute(update(Delivery).where(of_chat, Delivery.part == "", _THERE).values(gone_at=at).returning(
+            Delivery.id, Delivery.key, Delivery.state, Delivery.message_id)).all()
+        held = [w.id for w in wholes if w.state == WRITING and w.message_id is not None and session.execute(
+            select(Delivery.id).where(Delivery.part != "", Delivery.key.startswith(f"{w.key}:", autoescape=True)).limit(1)).first() is None]
         closed = session.execute(update(Delivery).where(of_chat, Delivery.part == "", or_(
             Delivery.state == WAITING, Delivery.id.in_(held))).values(**gone)).rowcount
         keys = session.execute(update(Delivery).where(
-            of_chat, Delivery.part != "", Delivery.state == WAITING).values(**gone).returning(Delivery.key)).scalars().all()
-        session.execute(update(Delivery).where(of_chat, Delivery.message_id.is_not(None)).values(message_id=None))
+            of_chat, Delivery.part != "", Delivery.state == WAITING).values(gone_at=at, **gone).returning(Delivery.key)).scalars().all()
+        session.execute(update(Delivery).where(of_chat, _THERE).values(gone_at=at))
         session.commit()
     for key in {k.rpartition(":")[0] for k in keys}:
         settle(key)
