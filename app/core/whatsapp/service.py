@@ -2,7 +2,7 @@
 and sends the stored answers out.
 
 The webhook only stores (``take_in``). A loop in the server process, because a
-running turn lives there, takes the rows from the database. One
+running turn and its Stop live there, takes the rows from the database. One
 process answers one user at a time (the lease on their link), so nothing is
 asked or sent twice, and whatever dies half way is read back before anything
 is done again.
@@ -15,11 +15,11 @@ import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Sequence, Set, Tuple
 
 from fastapi import HTTPException
 
-from app.core import ask, audit, deliveries, features, turn_facts, turn_gate, users
+from app.core import ask, audit, confirm, deliveries, features, turn_facts, turn_gate, users
 from app.core.confirm import utc
 from app.core.models import Delivery, WhatsAppInbound as Inbound
 from app.core.offload import off_loop
@@ -52,6 +52,7 @@ _serving: Dict[str, asyncio.Task] = {}
 _sending: Dict[str, asyncio.Task] = {}
 _replying: Dict[str, asyncio.Task] = {}  # to unknown senders
 _turns: Dict[str, str] = {}  # link id -> the message whose question runs here
+_stops: Set[str] = set()  # the messages whose Stop was pressed while their question runs here
 _locks: Dict[str, asyncio.Lock] = {}
 _woken: Optional[asyncio.Event] = None
 
@@ -268,7 +269,7 @@ async def _messages(row: Dict[str, Any]) -> List[Message]:
     if len(foot) > client.MAX_BUTTONS_TEXT:
         *before, foot = render.cut(foot, client.MAX_BUTTONS_TEXT)
         out += [_text(p) for p in before]
-    out.append(_buttons(foot, [("projects:", "Other project")]))
+    out.append(_buttons(foot, [("chat:new", "New chat"), ("projects:", "Other project")]))
     return out
 
 
@@ -330,10 +331,12 @@ async def _send_parts(row: Dict[str, Any]) -> None:
 
 
 async def deliver(row: Dict[str, Any], clock=_clock) -> None:
-    """One whole, once: the process that takes it sends it."""
+    """One whole, once: the process that takes it sends it, and then what
+    waits for the user's press in the chat they asked in."""
     if not await off_loop(deliveries.take, row, clock()):
         return
     await _send(row)
+    await _show_cards(row["target"], row["user_id"], row["conversation_id"])
 
 
 def _place(user_id: str) -> Optional[deliveries.Place]:
@@ -429,21 +432,97 @@ async def _offer_projects(held: Dict[str, Any], about: str) -> None:
         to, f"Which project is this about?{more}", "Projects", rows, mark))
 
 
+async def _stop_turn(auth: Dict[str, Any], conversation_id: str) -> bool:
+    """Whether the turn was stopped; False too while its chat is not there yet."""
+    from app.routers.chat import stop_turn
+
+    try:
+        return bool((await stop_turn(auth, conversation_id))["stopped"])
+    except HTTPException as exc:
+        logger.info("whatsapp: nothing to stop yet (%s)", exc.status_code)
+        return False
+
+
 async def _press(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any], now: datetime) -> None:
     """A button of ours. Its id says what it is about; a typed word never does."""
     what, _, rest = store.unseal(row["body_enc"]).partition(":")
     about, said = store.about(row["message_id"]), ""
-    if what == "project":
+    if what == "stop":
+        asked = next(iter(await off_loop(store.inbound, Inbound.message_id == rest, Inbound.link_id == held["id"])), None)
+        if asked and _turns.get(held["id"]) == rest:
+            _stops.add(rest)  # the question looks here too: its turn may not have begun
+            await _stop_turn(auth, asked["conversation_id"])
+        elif asked and await off_loop(store.move, rest, store.NEW, state=store.DONE, body_enc=None):
+            said = "Stopped."  # it waited for room
+        else:
+            said = "That answer is already over."
+    elif what == "project":
         if any(p["id"] == rest for p in await off_loop(open_projects, held["user_id"])):
             await off_loop(store.choose_project, held["id"], rest, row["received_at"])
         else:
             said = WORDS[NOT_ALLOWED]
     elif what == "projects":
         await _offer_projects(held, about)
+    elif what == "chat":
+        await off_loop(store.new_chat, held["id"], row["received_at"])
+        said = "Your next question opens a new chat."
+    elif what == "card":
+        said = await _press_card(rest, auth)
     elif what == "notme" and rest == held["id"]:
         await _not_theirs(held, now)
     if said:
         await _tell(held, about, _text(said))
+
+
+async def _press_card(rest: str, auth: Dict[str, Any]) -> str:
+    """The same confirm step as on the page (app/core/confirm.py)."""
+    verb, card_id, version = (rest.split(":") + ["", ""])[:3]
+    if verb != "yes":
+        taken_back = await off_loop(confirm.cancel, card_id, auth["user_id"])
+        return "Cancelled. Nothing was done." if taken_back else "This was already pressed or is over."
+    try:
+        card = confirm.shown(await confirm.confirm(card_id, version, auth))
+    except HTTPException as exc:
+        return str(exc.detail)
+    result = card["result"] or {}
+    if card["state"] == confirm.DONE:
+        return str(result.get("said") or "Done.")
+    return str(result.get("reason") or "It is still being done. The page shows how it ends.")
+
+
+async def _show_cards(link_id: str, user_id: str, conversation_id: str) -> None:
+    """What waits for the user's press in this chat, whole, with its buttons.
+    Each message is checked like an answer; a card that may not go, or did not
+    go whole, waits on the page alone."""
+    for card in await off_loop(confirm.listing, user_id, conversation_id):
+        if card["state"] != confirm.WAITING:
+            continue
+        try:
+            await _show_card(card, link_id, user_id)
+        except deliveries.NotNow as exc:
+            logger.info("card %s is not shown on the phone: %s", card["id"], exc.code)
+            return
+
+
+async def _show_card(card: Dict[str, Any], link_id: str, user_id: str) -> None:
+    auth = await _user_of(user_id)
+
+    async def tell(about: str, message: Message) -> bool:
+        held = await _open_to(link_id, user_id, card["project_id"], card["conversation_id"], auth)
+        return await _tell(held, about, message, card)
+
+    about = f"{card['id']}:{card['version'][:12]}"
+    title, button = str(card["card"].get("title") or ""), str(card["card"].get("button") or "Yes")
+    pieces = render.card(card["card"])
+    words = pieces[0]
+    if len(pieces) > 1 or len(words) > client.MAX_BUTTONS_TEXT:
+        for nth, piece in enumerate(render.numbered(pieces), 1):
+            if not await tell(f"{about}:{nth}", _text(piece)):
+                await tell(f"{about}:page", _text("This could not be shown here in full. It waits for you on the page."))
+                return
+        words = f"The buttons are for: {title[:900]}"
+    await tell(about, _buttons(words, [
+        (f"card:yes:{card['id']}:{card['version']}", button), (f"card:no:{card['id']}", "Cancel")]))
 
 
 def _asked_and_answered(row: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -492,7 +571,7 @@ async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, A
         await off_loop(store.move, message_id, store.RUNNING, state=store.DONE, body_enc=None)
         await _tell(held, f"{about}:end", _text("Today's limit for the use of the assistant was reached."), row)
         return True
-    await _tell(held, f"{about}:start", _text("Working on it."), row)
+    await _tell(held, f"{about}:start", _buttons("Working on it.", [(f"stop:{message_id}", "Stop")]), row)
     turn_facts.set(turn_facts.Facts(channel=turn_facts.WHATSAPP, zone=held["time_zone"]))
     history = [{"role": m["role"], "content": m["content"]}
                for m in await off_loop(agent_memory.get_messages, chat, None)]
@@ -508,14 +587,24 @@ async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, A
                 return
             row["said_id"] = stored
 
-    try:
-        reason, stopped = await ask.put(auth, words, row["project_id"], chat, history, note_the_question)
+    async def each_frame() -> None:
+        nonlocal stopped
         await note_the_question()
-    except HTTPException as exc:
-        if exc.status_code == 503:  # no room now: it is asked at a later look
-            await off_loop(store.move, message_id, store.RUNNING, state=store.NEW)
-            return False
-        reason = str(exc.detail)
+        if message_id in _stops and not stopped:  # pressed before the turn was there to be stopped
+            stopped = await _stop_turn(auth, chat)
+
+    if message_id not in _stops:
+        try:
+            reason, by_user = await ask.put(auth, words, row["project_id"], chat, history, each_frame)
+            stopped = stopped or by_user
+            await note_the_question()
+        except HTTPException as exc:
+            if exc.status_code == 503 and message_id not in _stops:  # no room now: it is asked at a later look
+                await off_loop(store.move, message_id, store.RUNNING, state=store.NEW)
+                if message_id not in _stops:
+                    return False
+                await off_loop(store.move, message_id, store.NEW, state=store.RUNNING)  # pressed meanwhile: it ends
+            reason = str(exc.detail)
     asked, answer = await off_loop(_asked_and_answered, row)
     if answer is not None:
         row["said_id"] = asked["id"]
@@ -528,7 +617,7 @@ async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, A
     if await off_loop(store.may_use, held["id"]) is None:
         return True
     words = f"No answer came. {reason}".strip()
-    if stopped:
+    if stopped or message_id in _stops:
         words = "Stopped."
     elif row["said_id"] and asked is None:
         words = "The chat was cleared or deleted on the page while this was worked on. Send the question again if you still need it."
@@ -546,10 +635,13 @@ async def _turn(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any],
     finally:
         if _turns.get(held["id"]) == row["message_id"]:
             del _turns[held["id"]]
+        _stops.discard(row["message_id"])
     done = await off_loop(deliveries.rows, Delivery.target == held["id"],
                           Delivery.state == deliveries.WAITING, Delivery.part == "")
     for whole in done:
         await deliver(whole, clock)
+    if row["conversation_id"]:
+        await _show_cards(held["id"], held["user_id"], row["conversation_id"])
     return True
 
 
@@ -564,7 +656,7 @@ def _in_a_turn(held: Dict[str, Any], row: Dict[str, Any]) -> bool:
 
 async def _serve(link_id: str, clock) -> None:
     """Everything that waits for this link, in the order it came. A button is
-    taken at once, also while a question runs."""
+    taken at once, also while a question runs: Stop is one."""
     turn: Optional[asyncio.Task] = None
     running: Dict[str, Any] = {}  # the question of ``turn``; the link can change or go under it
     user_id = ""
@@ -764,7 +856,7 @@ async def stop() -> None:
     """Stop looking and stop what runs: the rows stay, and the next process
     reads them back."""
     global _task
-    tasks = {t for t in (_task, *_serving.values(), *_sending.values(), *_replying.values()) if t is not None}
+    tasks: Set[asyncio.Task] = {t for t in (_task, *_serving.values(), *_sending.values(), *_replying.values()) if t is not None}
     _task = None
     for task in tasks:
         task.cancel()
