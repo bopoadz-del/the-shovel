@@ -548,7 +548,8 @@ class Message(Base):
     read_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
     # How the turn that made an assistant answer ended (JSON text
     # {"complete": bool, "ended": text or null}); NULL = not known. Recorded
-    # for every page turn, never returned by the messages API. Migration 0047.
+    # for every page turn, never returned by the messages API. A question has
+    # {"channel": name} when nothing may be learned from it. Migration 0047.
     turn_end: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
