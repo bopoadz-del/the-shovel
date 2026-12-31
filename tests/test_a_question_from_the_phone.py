@@ -159,6 +159,7 @@ def test_the_platforms_daily_limit_is_asked_first(monkeypatch, web, meta, model,
 @pytest.mark.parametrize("stored", ["answer", "question", "nothing"])
 @pytest.mark.parametrize("question", QUESTIONS)
 def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web, meta, model, stored, question):
+    """service._recover"""
     user = person()
     project = project_of(user)
     sender = connected(user, project)
@@ -169,8 +170,7 @@ def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web
     place(held["id"], project, chat)
     store.move(store.about(message["id"]), store.NEW, state=store.RUNNING, conversation_id=chat)
     agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=user["id"])
-    if stored != "nothing":
-        agent_memory.append_message(chat, "user", question)
+    asked = agent_memory.append_message(chat, "user", question)["id"] if stored != "nothing" else None
     if stored == "answer":
         agent_memory.append_message(chat, "assistant", "It is 42 days.")
     work(looks=2)
@@ -178,6 +178,7 @@ def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web
     assert model.sent == []
     if stored == "answer":
         assert "It is 42 days." in wa.words(said[0]) and len(wholes(user)) == 1
+        assert _row(store.about(message["id"]))["said_id"] == asked  # so that no equal question takes it for its own
         return
     (over,) = said
     assert "Send it again" in wa.words(over)
@@ -269,6 +270,7 @@ def test_what_comes_at_the_very_end_of_an_answer_is_asked_next_once(monkeypatch,
 
 @pytest.mark.parametrize("question", QUESTIONS)
 def test_a_chat_deleted_while_its_question_runs_is_told_to_the_phone(web, meta, model, question):
+    """service._chat_went"""
     from app.core import agent_memory
 
     user = person()
@@ -605,6 +607,17 @@ def test_a_question_is_asked_where_the_phone_was_when_it_came(meta, answers, the
     sent = deliveries.rows(Delivery.target == held["id"], Delivery.message_id.is_not(None), Delivery.part == "")
     assert sorted((d["project_id"], d["conversation_id"]) for d in sent) == sorted((p, c) for _w, p, c in answers)
     assert store.link(held["id"])["conversation_id"] == now["conversation_id"]  # an older question moves nothing
+
+
+@pytest.mark.parametrize("state", [store.DONE, store.RUNNING])
+def test_a_question_that_does_not_wait_any_more_is_not_asked(meta, answers, state):
+    """service._question: it was ended, or another process took it, after this one read it"""
+    user, _project, held = phone()
+    row = arrived(held, QUESTIONS[0])
+    change(WhatsAppInbound, WhatsAppInbound.message_id == row["message_id"], state=state)
+    auth = {"user_id": user["id"], "role": "user"}
+    assert asyncio.run(service._question(held, row, auth, lambda: NOW)) is True
+    assert answers == [] and meta.sent == [] and _row(row["message_id"])["state"] == state
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
