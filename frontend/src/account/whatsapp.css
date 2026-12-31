@@ -1,0 +1,9 @@
+.whatsapp { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.whatsapp:focus { outline: none; }
+.whatsapp p { margin: 0; overflow-wrap: anywhere; }
+.whatsapp__note { color: var(--text-secondary); }
+.whatsapp__code { font-family: var(--font-mono); font-size: 20px; font-weight: 600; letter-spacing: 0.06em; }
+.whatsapp__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.whatsapp button,
+.whatsapp a.whatsapp__open { padding: 5px 10px; border: 1px solid var(--border-soft); background: transparent; color: var(--text-primary); font: inherit; text-decoration: none; cursor: pointer; }
+.whatsapp button:disabled { opacity: 0.6; cursor: default; }

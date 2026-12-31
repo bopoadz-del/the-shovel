@@ -8,6 +8,9 @@ export const EARLIER_CHATS = 'earlier_chats'
 /** The block that asks the user's own questions again at set times. */
 export const SCHEDULER = 'scheduler'
 
+/** The block that connects the user's phone. */
+export const WHATSAPP = 'whatsapp'
+
 /** Blocks whose cards wait for the user's press (GET /v1/confirmations). */
 const HAVE_CARDS = [SCHEDULER]
 
