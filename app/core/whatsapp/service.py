@@ -525,6 +525,7 @@ async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, A
     try:
         began = await off_loop(store.begin, message_id, _number("WHATSAPP_MAX_TURNS", 2), clock())
     except store.NoRoom:
+        logger.info("whatsapp: the question of %s waits for room", about)
         return False
     if began is None:
         return True
