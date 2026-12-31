@@ -13,7 +13,7 @@ import pytest
 
 from app.core import agent_memory, confirm, deliveries, project_identity, projects
 from app.core.db import SessionLocal
-from app.core.models import Delivery, Project, WhatsAppLink
+from app.core.models import Conversation, Delivery, Project, User, WhatsAppLink
 from app.core.whatsapp import client, render, service, store
 from app.routers import exports
 from app.routers import whatsapp as door
@@ -282,6 +282,28 @@ def test_what_changes_before_a_second_try_stops_it(monkeypatch, meta, ends, code
     assert "42 days" not in "".join(wa.words(m) for m in meta.sent[1:])
     assert {p["state"] for p in deliveries.parts(row)} == {"failed"}
     assert deliveries.parts(row)[0]["error_code"] == code
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_role_taken_away_between_two_messages_or_two_tries_stops_the_rest(meta, again):
+    """service._send_parts: an admin sends a chat another user wrote, and is no admin any more"""
+    admin, owner = person("admin"), person()
+    project = project_of(admin)
+    sender = connected(admin, project)
+    row = to_deliver(admin, project, "It is 42 days.")
+    change(Project, Project.id == project, user_id=owner["id"], origin="admin_drive_approved", is_approved=True)
+    change(Conversation, Conversation.id == row["conversation_id"], owner_id=owner["id"])
+    asked = []
+
+    def reply(message):
+        asked.append(wa.words(message))
+        change(User, User.id == admin["id"], role="user")
+        return wa.refusal(131056) if again and not asked[1:] else None
+    meta.reply = reply
+    work()
+    first, *rest = asked
+    assert "42 days" in first and rest == [service.WORDS["no_access"]] and len(meta.to(sender)) == (1 if again else 2)
+    assert deliveries.parts(row)[0 if again else 1]["error_code"] == "no_access"
 
 
 @pytest.mark.parametrize("template,kinds", [("ready", ["text", "template"]), ("", ["text"])])
@@ -595,6 +617,38 @@ def test_the_file_of_a_long_answer_leaves_no_line_and_no_number_out(name, offer)
     of = Document(io.BytesIO(data)).paragraphs
     held = [p.text for p in of]
     assert ("Slab", "Heading 2") in [(p.text, p.style.name) for p in of] and [line for line in held if line in lines] == lines and any(name in h and "p. 4" in h for h in held)
+
+
+@pytest.mark.parametrize("line", ["Pour: 13*20*1.5 = 390 m3", "- 7*(8)*9 and 2**3**4", "| Bay | 30*20*1.5 |", "| 5\\|6 | 71 |", "(4)**2**(3) and [6]*5*[7]"])
+def test_a_long_answers_file_and_the_phone_have_the_figures_and_signs_as_they_were_written(line):
+    """exports.answer_as_word, render.as_text"""
+    from docx import Document
+
+    table = line.startswith("|")
+    data, _file = exports.answer_as_word("Synthetic", f"Volumes\n\n| 1 | 2 |\n|---|---|\n{line}" if table else f"Volumes\n\n{line}", None, "c-1")
+    made = Document(io.BytesIO(data))
+    held = [[c.text for c in row.cells] for row in made.tables[0].rows][1] if table else [p.text for p in made.paragraphs]
+    said = {"| Bay | 30*20*1.5 |": ["Bay", "30*20*1.5"], "| 5\\|6 | 71 |": ["5|6", "71"]}.get(line, line.removeprefix("- "))
+    assert held == said if table else said in held
+    assert table or line in render.as_text(line)
+
+
+@pytest.mark.parametrize("mark", [";", "|", ",", "/", "*", " ", "-"])
+@pytest.mark.parametrize("figure", ["1000.75", "SAR5.25", "٤٢٠٫٧٥"])
+def test_a_long_run_of_figures_is_cut_between_two_and_never_inside_one(mark, figure):
+    """render.cut"""
+    whole = mark.join([figure] * 400)
+    pieces = render.cut(whole, 101)
+    assert all(len(p) <= 101 for p in pieces) and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
+    assert {f for p in pieces for f in p.split(mark) if f} == {figure}
+
+
+@pytest.mark.parametrize("mark", [";", "/", "*", "=", "|"])
+@pytest.mark.parametrize("figure", ["12 345", "1,234,567", "-5", "$5", "(4)"])
+def test_a_figure_with_a_space_a_comma_or_a_sign_in_it_is_not_cut(mark, figure):
+    """render.cut"""
+    pieces = render.cut(mark.join([figure] * 400), 101)
+    assert {f for p in pieces for f in p.split(mark) if f} == {figure}
 
 
 @pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])
