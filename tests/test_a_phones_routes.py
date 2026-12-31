@@ -123,7 +123,8 @@ def test_a_phone_is_connected_only_when_both_sides_said_yes(web, meta, zone, sho
     done = web.post("/v1/whatsapp/link/confirm", headers=head).json()
     assert (done["state"], done["phone_ending"]) == ("active", "1234")
     (held,) = rows_of(WhatsAppLink)
-    assert held["time_zone"] == shown and "971500001234" not in json.dumps(held, default=str)
+    number = wa.number_of(sender)
+    assert held["time_zone"] == shown and store.unseal(held["phone_enc"]) == number not in json.dumps(held, default=str)
     assert web.post("/v1/whatsapp/link", json={}, headers=head).status_code == 409
     assert web.delete("/v1/whatsapp/link", headers=head).status_code == 200
     assert web.get("/v1/whatsapp", headers=head).json()["state"] is None

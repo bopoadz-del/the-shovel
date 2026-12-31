@@ -13,7 +13,7 @@ from app.core.db import SessionLocal
 from app.core.models import WhatsAppInbound, WhatsAppLink, WhatsAppStranger
 from app.core.whatsapp import store
 from tests._fixture_values import PASSWORD
-from tests.meta_on_this_machine import SETTINGS
+from tests.meta_on_this_machine import SETTINGS, number_of
 
 NOW = datetime(2026, 3, 2, 6, 0, tzinfo=timezone.utc)
 QUESTIONS = ["List the late submittals.", "ما هي المستندات المتأخرة؟"]
@@ -33,12 +33,12 @@ def project_of(user, name="Synthetic", allowed=True):
     return made
 
 
-def connected(user, project=None, phone="971500001234", now=None):
+def connected(user, project=None, phone=None, now=None):
     """The user's phone, connected; what Meta calls the person."""
     sender = f"P.{os.urandom(5).hex()}"
     code = store.new_code(user["id"], users.password_fingerprint(user), "Asia/Dubai", now)
     store.receive({"id": f"wamid.{os.urandom(6).hex()}", "sender": sender, "kind": store.TEXT, "words": f"Connect {code}",
-                   "moved": False}, phone, "2026-01-01", 100, now)
+                   "moved": False}, number_of(sender) if phone is None else phone, "2026-01-01", 100, now)
     held = store.link_of(user["id"])
     for row in store.inbound(WhatsAppInbound.link_id == held["id"]):
         store.move(row["message_id"], store.NEW, state=store.DONE)
