@@ -5,15 +5,16 @@ from __future__ import annotations
 
 import asyncio
 import os
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import update
+from sqlalchemy import event, update
 
 from app.core import agent_memory, cleanup, confirm, deliveries, features, users
-from app.core.db import SessionLocal
+from app.core.db import SessionLocal, get_engine
 from app.core.models import Delivery
 from tests._fixture_values import PASSWORD
 
@@ -314,23 +315,73 @@ def test_only_who_holds_a_delivery_writes_its_parts(out, names):
     assert [p["part"] for p in deliveries.split(row, names)] == list(names)
 
 
-@pytest.mark.parametrize("step", ["taken", "taken and split"])
-def test_an_answer_taken_while_its_chat_is_deleted_does_not_leave(out, monkeypatch, step):
-    row, close, calls = out.row(chat="gone"), deliveries._close, []
+def _at_once(*calls):
+    """All of them at the same moment, each in a thread of its own."""
+    ready = threading.Barrier(len(calls))
 
-    def meanwhile(found, state, code):
-        calls.append(len(found))
-        if len(calls) == 1:  # another process takes it after it was read as one that waits
-            assert deliveries.take(row)
-        if len(calls) == 2 and step == "taken and split":
-            deliveries.split(row, ("1", "2"))
-        return close(found, state, code)
-    monkeypatch.setattr(deliveries, "_close", meanwhile)
-    deliveries.forget_chat("gone")
-    monkeypatch.setattr(deliveries, "_close", close)
-    assert _now(row)["error_code"] == "chat_deleted"
-    assert {p["error_code"] for p in deliveries.parts(row)} == ({"chat_deleted"} if "split" in step else set())
-    assert deliveries.split(row, ("1", "2")) == deliveries.parts(row)
+    def one(call):
+        ready.wait()
+        return call()
+    with ThreadPoolExecutor(len(calls)) as pool:
+        return [f.result() for f in [pool.submit(one, c) for c in calls]]
+
+
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("ends", [agent_memory.clear_conversation, agent_memory.delete_conversation])
+def test_an_answer_another_process_takes_while_its_chat_goes_does_not_leave(out, held, ends):
+    """deliveries.forget_chat, deliveries.split: ``held`` by one that went silent, or by none"""
+    for _ in range(25):
+        chat = agent_memory.new_workspace_chat_id("p")
+        agent_memory.get_or_create_conversation(chat, "a", owner_id=out.user)
+        row = out.row(chat=chat)
+        assert not held or deliveries.take(row, datetime.now(timezone.utc) - timedelta(minutes=5))
+
+        def another(row=dict(row)):
+            if deliveries.take(row):
+                deliveries.split(row, ("1", "2"))
+        _at_once(lambda chat=chat: ends(chat), another)
+        assert not [p for p in deliveries.parts(row) if p["state"] == WAITING]
+        assert _now(row)["error_code"] == "chat_deleted"
+        assert deliveries.split(row, ("1", "2")) == deliveries.parts(row)
+
+
+@pytest.mark.parametrize("step", range(4))
+def test_a_chat_that_goes_closes_an_answer_taken_over_at_any_step(out, step):
+    """deliveries.forget_chat: another process takes over one that went silent,
+    right after this many statements; it waits where the row is held"""
+    row, seen = out.row(chat="gone"), []
+    assert deliveries.take(row, datetime.now(timezone.utc) - timedelta(minutes=5))
+    other, here = _now(row), threading.get_ident()
+    with ThreadPoolExecutor(1) as pool:
+        def after(*_):
+            if threading.get_ident() == here:
+                seen.append(1)
+                if len(seen) == step + 1:
+                    wait([pool.submit(deliveries.take, other)], timeout=0.5)
+        event.listen(get_engine(), "after_cursor_execute", after)
+        try:
+            assert deliveries.forget_chat("gone") == 1
+        finally:
+            event.remove(get_engine(), "after_cursor_execute", after)
+    assert len(seen) > step and _now(row)["error_code"] == "chat_deleted"
+    assert deliveries.split(other, ("1", "2")) == []
+
+
+@pytest.mark.parametrize("last", [DELIVERED, READ])
+def test_two_reports_at_once_leave_the_whole_at_the_later_one(out, last):
+    """deliveries.settle, deliveries._held_first"""
+    for _ in range(25):
+        whole = out.row(WRITING)
+        (part,) = deliveries.split(whole, ("1",), NOW)
+        assert deliveries.take(part, NOW)
+        _at_once(*(lambda s=s: deliveries.report(part["id"], 1, s) for s in (SENT, last)))
+        assert _now(part)["state"] == _now(whole)["state"] == last
+
+
+@pytest.mark.parametrize("code,may", [("chat_deleted", False), ("no_room", True)])
+def test_what_a_deleted_chat_took_back_is_not_offered_again(out, code, may):
+    """deliveries._may_go_again"""
+    assert deliveries.shown(out.row(FAILED, error_code=code))["again"] is may
 
 
 @pytest.mark.parametrize("fails", ["confirm", "deliveries"])
