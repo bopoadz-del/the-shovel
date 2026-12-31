@@ -30,7 +30,7 @@ def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web
     chat = agent_memory.new_workspace_chat_id(project)
     held = store.link_of(user["id"])
     place(held["id"], project, chat)
-    store.move(message["id"], store.NEW, state=store.RUNNING, conversation_id=chat)
+    store.move(store.about(message["id"]), store.NEW, state=store.RUNNING, conversation_id=chat)
     agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=user["id"])
     if stored != "nothing":
         agent_memory.append_message(chat, "user", question)
@@ -121,8 +121,9 @@ def test_asked_again_reads_back_an_answer_that_came_after_all(ends, state, words
     else:
         chat, ids = chat_of(user, project, ("user", QUESTIONS[0]), *([("assistant", "x")] if ends == "answered" else []))
         row = arrived(held, QUESTIONS[0], store.INTERRUPTED, conversation_id=chat, said_id=ids[0], body_enc=None)
-    assert not service._again({"id": "another"}, row["message_id"])
-    assert service._again(held, row["message_id"]) and not service._again(held, row["message_id"])
+    assert "no longer here" in service._again({"id": "another"}, row["message_id"])
+    assert service._again(held, row["message_id"]) == ""
+    assert "already asked again" in service._again(held, row["message_id"])
     (after,) = store.inbound(WhatsAppInbound.message_id == row["message_id"])
     assert after["state"] == state and (words is None or store.unseal(after["body_enc"]) == words)
 
@@ -142,14 +143,46 @@ def test_a_question_whose_process_died_is_answered_from_its_chat_or_asked_about(
     assert [d["state"] for d in sent] == [deliveries.WAITING] * answered
 
 
-@pytest.mark.parametrize("missing", ["the question", "the phone", "the 24 hours"])
+@pytest.mark.parametrize("missing", ["the question", "the phone", "the 24 hours", "the project", "nothing"])
 def test_whether_to_ask_again_is_asked_only_where_it_can_go(meta, missing):
     user, project, held = phone()
-    row = arrived(held, QUESTIONS[0], store.RUNNING, conversation_id="c")
+    row = arrived(held, QUESTIONS[0], store.RUNNING, conversation_id="c", project_id=project)
     if missing != "the question":
         assert store.interrupted(row, held, None)
     if missing == "the phone":
         change(WhatsAppLink, WhatsAppLink.id == held["id"], state=store.SUSPENDED)
+    if missing == "the project":
+        store.allow_project(project, user["id"], False)
     late = timedelta(hours=25 if missing == "the 24 hours" else 0)
     asyncio.run(service._ask_again(row, datetime.now(timezone.utc) + late))
+    assert len(meta.sent) == (missing == "nothing")
+
+
+@pytest.mark.parametrize("end", ["deleted", "cleared"])
+@pytest.mark.parametrize("when", ["before it is read back", "after it was asked about"])
+def test_a_question_whose_chat_goes_is_not_asked_about_or_asked_again(web, meta, model, end, when):
+    user = person()
+    sender = connected(user, project_of(user))
+    message, chat = died(user, web, QUESTIONS[0], [("user", QUESTIONS[0])])
+    if when == "after it was asked about":
+        work()
+    (agent_memory.delete_conversation if end == "deleted" else agent_memory.clear_conversation)(chat)
+    before = meta.to(sender)
+    work(looks=2)
+    (row,) = store.inbound(WhatsAppInbound.message_id == message)
+    assert (row["state"], row["body_enc"]) == ("done", None) and meta.to(sender) == before
+    wa.post(web, wa.message(sender, button=f"again:{message}"))
+    work(looks=2)
+    assert model.sent == [] and "no longer here" in wa.words(meta.to(sender)[-1]) and agent_memory.get_messages(chat) == []
+
+
+@pytest.mark.parametrize("hours", [7, 9])
+def test_whether_to_ask_again_is_not_asked_hours_later(meta, hours):
+    """deliveries.clean_up closes it as too late: Meta did not refuse it"""
+    user, project, held = phone()
+    row, now = arrived(held, QUESTIONS[0], store.RUNNING, conversation_id="c", project_id=project), datetime.now(timezone.utc)
+    assert store.interrupted(row, held, None)
+    change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at=deliveries.utc(now))
+    assert deliveries.clean_up(now + timedelta(hours=hours))["too_late"] == 1
+    asyncio.run(service._ask_again(row, now + timedelta(hours=hours + 1)))
     assert meta.sent == []

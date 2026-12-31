@@ -1613,11 +1613,12 @@ def cited_lines(citations: Any) -> List[str]:
 
 
 def answer_as_word(project_name: str, answer: str, citations: Any, conversation_id: str) -> Tuple[bytes, str]:
-    """A stored answer as the document its Word button makes: the bytes and
-    the file's name."""
+    """A stored answer whole, as it is written, and its sources: the bytes and
+    the file's name. The Word button's document leaves out what is meant for
+    the reader of the chat; this one stands for the answer itself."""
     made = _requested_document(answer, citations, project_name)
-    path = _render_message_docx(project_name, made["body"], conversation_id, -1, _public_base_url(),
-                                title=made["title"], citations=made["citations"])
+    path = _render_message_docx(project_name, answer, conversation_id, -1, _public_base_url(),
+                                citations=made["citations"], own_numbers=True)
     try:
         with open(path, "rb") as held:
             return held.read(), f"{_sanitize_filename(made['title'][:80])}.docx"
@@ -1635,6 +1636,7 @@ def _render_message_docx(
     *,
     title: str | None = None,
     citations: List[str] | None = None,
+    own_numbers: bool = False,
 ) -> str:
     """Render a single assistant message to a temp DOCX and return its path.
 
@@ -1667,7 +1669,7 @@ def _render_message_docx(
 
     doc.add_paragraph()  # spacer
 
-    render_markdown_into_docx(doc, assistant_text or "")
+    render_markdown_into_docx(doc, assistant_text or "", own_numbers)
 
     doc.add_paragraph()
     doc.add_heading("Sources", level=2)

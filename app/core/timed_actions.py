@@ -17,7 +17,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
@@ -374,10 +374,11 @@ def get(item_id: str, user_id: str) -> Optional[Dict[str, Any]]:
 
 
 def save(user_id: str, project_id: str, fields: Dict[str, Any], item_id: Optional[str] = None,
-         now: Optional[datetime] = None, deliver_to: Optional[List[Dict[str, str]]] = None) -> Optional[Dict[str, Any]]:
+         now: Optional[datetime] = None, deliver_to: Optional[List[Dict[str, str]]] = None,
+         dropped: Sequence[Dict[str, str]] = ()) -> Optional[Dict[str, Any]]:
     """Save a new item, or change the user's item ``item_id``, and turn it on.
-    ``deliver_to`` is ``places_for``'s; None keeps what the item has. None
-    when there is no such item of this user."""
+    ``deliver_to`` is ``places_for``'s; None keeps what the item has, without
+    those ``dropped``. None when there is no such item of this user."""
     init_db()
     now = _now(now)
     with SessionLocal() as session:
@@ -396,6 +397,10 @@ def save(user_id: str, project_id: str, fields: Dict[str, Any], item_id: Optiona
             setattr(row, name, value)
         if deliver_to is not None:
             row.deliver_to = json.dumps([*deliver_to, *_of_blocks_on(row.deliver_to, on=False)], ensure_ascii=False)
+        elif dropped:
+            gone = {(p["kind"], p["target"]) for p in dropped}
+            row.deliver_to = json.dumps([p for p in json.loads(row.deliver_to or "[]")
+                                         if (p["kind"], p["target"]) not in gone], ensure_ascii=False)
         session.commit()
         return _dict(row)
 

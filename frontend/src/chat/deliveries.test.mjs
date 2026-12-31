@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { deliveriesOf, deliveryWords, isGoingOut, withRow } from './deliveries.js'
+import { deliveriesOf, deliveryWords, isSame, nextReadIn, withRow } from './deliveries.js'
 
 for (const [row, words] of [
   [{ kind: 'whatsapp', state: 'waiting' }, 'WhatsApp: waiting to be sent'],
@@ -14,9 +14,20 @@ for (const [row, words] of [
   [{ kind: 'desk', state: 'odd' }, 'desk: odd'],
 ]) test(`${row.kind} ${row.state} reads "${words}"`, () => assert.equal(deliveryWords(row), words))
 
-test('only what waits or is being sent is read again', () => {
-  assert.deepEqual(['waiting', 'writing', 'sent', 'delivered', 'read', 'failed', 'unknown'].map((state) => isGoingOut({ state })),
-    [true, true, false, false, false, false, false])
+for (const [states, waits] of [
+  [['waiting'], [10_000, 10_000, 10_000]], [['read', 'writing'], [10_000, 10_000, 10_000]],
+  [['sent'], [30_000, 960_000, null]], [['failed', 'delivered'], [30_000, 960_000, null]], [['unknown'], [30_000, 960_000, null]],
+  [['read', 'failed'], [null, null, null]], [[], [null, null, null]],
+]) test(`with ${states.join(' and ') || 'nothing'} the next reads are in ${waits.join(', ')}`, () => {
+  assert.deepEqual([0, 5, 6].map((quiet) => nextReadIn(states.map((state) => ({ state })), quiet)), waits)
+})
+
+test('a read says something new when a row came, went or changed', () => {
+  const was = [{ id: 'a', state: 'sent', again: false }]
+  assert.ok(isSame(was, [{ id: 'a', state: 'sent', again: false }]) && isSame([], []))
+  for (const now of [[], [...was, ...was], [{ ...was[0], id: 'b' }], [{ ...was[0], state: 'read' }], [{ ...was[0], again: true }]]) {
+    assert.ok(!isSame(was, now))
+  }
 })
 
 test('each answer has its own, and one that changed takes the place of its row', () => {

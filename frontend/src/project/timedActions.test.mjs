@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { isOpen, itemWords, newResults, placesGone, placesTicked, repeatOf, ruleOf, runWords, withPlaces } from './timedActions.js'
+import { isOpen, itemWords, newResults, placesGone, placesTicked, repeatOf, ruleOf, runWords, startOf, withPlaces } from './timedActions.js'
 
 for (const [rule, repeat, days] of [
   ['', 'once', []], [null, 'once', []], ['FREQ=DAILY', 'daily', []], ['FREQ=MONTHLY', 'monthly', []],
@@ -63,4 +63,22 @@ test('places are saved only when there is one to choose', () => {
     assert.deepEqual(withPlaces({ title: 't' }, [PHONE], ticked), { title: 't', deliver_to: ticked })
     assert.deepEqual(withPlaces({ title: 't' }, [], ticked), { title: 't' })
   }
+})
+
+for (const promised of [[PHONE], [PHONE, DESK]]) {
+  test(`a form saved before the places were read asks for what its card promised (${promised.length})`, () => {
+    assert.deepEqual(withPlaces({ title: 't' }, [], [], promised, false), { title: 't', deliver_to: promised.map((p) => p.kind) })
+    assert.deepEqual(withPlaces({ title: 't' }, [], [], promised, true), { title: 't' })
+    assert.deepEqual(withPlaces({ title: 't' }, [], [], [], false), { title: 't' })
+  })
+}
+
+test('a card that names no place opens with those its item has now', () => {
+  const items = [{ id: 'a', deliver_to: [PHONE] }, { id: 'b' }]
+  assert.deepEqual(startOf({ replaces: 'a' }, items).deliver_to, [PHONE])
+  assert.deepEqual(startOf({ replaces: 'a', deliver_to: [DESK] }, items).deliver_to, [DESK])
+  assert.deepEqual(startOf({ replaces: 'a', deliver_to: [] }, items).deliver_to, [])
+  assert.equal(startOf({ replaces: 'b' }, items).deliver_to, undefined)
+  assert.equal(startOf({ replaces: 'a' }, null).deliver_to, undefined)
+  assert.deepEqual(startOf({ title: 't' }, items), { title: 't' })
 })
