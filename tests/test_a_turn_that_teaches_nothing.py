@@ -14,6 +14,7 @@ from app.agents.driver import loop, trace_record
 from app.blocks import learning_engine, ml_loop
 from app.core import agent_memory, learning_capture, turn_facts
 from app.core.rag import dataset_log
+from tests._fixture_values import PASSWORD, STUB_TOKEN_02
 from tests.lane5_core_support import agent, install_driver_stream, scripted
 
 PHONE = turn_facts.WHATSAPP
@@ -39,14 +40,23 @@ def test_capture_is_on_only_when_switched_on_and_allowed(monkeypatch, channel, t
 
 
 @pytest.mark.parametrize("channel,teaches", TEACHES)
-def test_no_correction_is_passed_on_from_a_phone(monkeypatch, channel, teaches):
-    kept = []
-    monkeypatch.setattr(ml_loop, "record", lambda *a, **k: kept.append((a, k)))
-    _over(channel, learning_engine._forward_correction, {"project_id": "p1"}, {}, "steel", 1.0, 2.0)
-    numeric = len(kept)
-    _over(channel, learning_engine._forward_route_correction, "p1", "routing_decisions",
-          {"corrected": True, "text": "What is late?", "action": "b", "original_action": "a"}, "page")
-    assert (numeric, len(kept) - numeric) == ((1, 1) if teaches else (0, 0))
+def test_the_learning_engine_keeps_and_passes_on_nothing_of_a_phone(monkeypatch, tmp_path, channel, teaches):
+    """learning_engine._not_kept, LearningEngineBlock._record_pattern, LearningEngineBlock._record_correction,
+    LearningEngineBlock._tune_coefficients"""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    passed_on, held = [], learning_engine.LearningEngineBlock()
+    monkeypatch.setattr(ml_loop, "record", lambda *a, **_k: passed_on.append(a[0]))
+    before = json.dumps(held._state, default=str)
+
+    def asked(**given):
+        return _over(channel, asyncio.run, held.process(given))["status"]
+    said = [asked(operation="record_correction", formula_id="steel", predicted=1.0, actual=2.0),
+            asked(operation="record_pattern", project_id="p1", category="routing_decisions", observation={
+                "corrected": True, "text": "What is late?", "action": "b", "original_action": "a"}),
+            asked(operation="tune", execution_history=[{"predicted": 1.0, "actual": 2.0}] * 3)]
+    assert said == ["success" if teaches else "skipped"] * 3
+    assert passed_on == (["record_correction", "record_route_correction"] if teaches else [])
+    assert (json.dumps(held._state, default=str) == before) is not teaches
 
 
 @pytest.mark.parametrize("channel,teaches", TEACHES)
@@ -120,3 +130,52 @@ def test_a_turn_with_no_chat_is_answered(monkeypatch, tmp_path, question):
     async def ask():
         return [e async for e in loop.stream(agent(), user_message=question)]
     assert asyncio.run(ask())[-1]["type"] == "end"
+
+
+DOORS = ["/v1/chat/stream", "/v1/agents/project-assistant/chat", "/v1/agents/project-assistant/chat/stream"]
+
+
+@pytest.mark.parametrize("door", DOORS)
+@pytest.mark.parametrize("earlier,taught", [(PHONE, PHONE), (turn_facts.PAGE, "")])
+def test_a_page_turn_in_a_chat_with_a_phones_question_teaches_nothing_anywhere(monkeypatch, door, earlier, taught):
+    """turn_facts.of_chat, turn_facts.unteachable: whatever the turn starts reads the same answer"""
+    from fastapi.testclient import TestClient
+
+    from app.agents import runtime
+    from app.core import jwt_auth, projects, users
+    from app.main import app
+
+    seen = []
+
+    async def say(self, messages, api_key, project_id=None, **kwargs):
+        seen.append((turn_facts.unteachable(), turn_facts.may_teach()))
+        return {"status": "success", "choice": {"message": {"content": "Nothing.", "tool_calls": []}}, "raw": {}}
+    monkeypatch.setattr(runtime.Agent, "_call_llm", say)
+    monkeypatch.setattr(runtime, "project_is_rag_ready", lambda _pid: True)
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", STUB_TOKEN_02)
+    with TestClient(app) as web:
+        row = users.get_user_by_id(users.create_user(f"t{uuid.uuid4().hex[:10]}@example.com", PASSWORD)["id"])
+        project = projects.create_project("Synthetic", user_id=row["id"])["id"]
+        chat = f"ws-{project}-1700000000000"
+        agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=row["id"])
+        _over(earlier, agent_memory.append_message, chat, "user", "What is late?")
+        reply = web.post(door, json={"message": "How deep is the trench?", "project_id": project, "conversation_id": chat},
+                         headers={"Authorization": f"Bearer {jwt_auth.create_token(row['id'], pw_version=row['pw_version'])}"})
+    assert reply.status_code == 200 and seen and set(seen) == {(taught, not taught)}
+    assert turn_facts.may_teach()  # and nothing of it is left to the next turn
+
+
+@pytest.mark.parametrize("channel,teaches", TEACHES)
+def test_the_nightly_pass_leaves_out_a_chat_that_teaches_nothing(channel, teaches):
+    """hydration._collect_project_messages"""
+    from app.core import projects, users
+    from app.core.learning import hydration
+
+    row = users.create_user(f"n{uuid.uuid4().hex[:10]}@example.com", PASSWORD)
+    project = projects.create_project("Synthetic", user_id=row["id"])["id"]
+    for chat, asked_over in ((f"ws-{project}-1700000000001", turn_facts.PAGE), (f"ws-{project}-1700000000002", channel)):
+        agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=row["id"])
+        _over(asked_over, agent_memory.append_message, chat, "user", f"Asked over {asked_over}.")
+    read = [m["content"] for m in hydration._collect_project_messages(project, "2000", "2999")]
+    assert sorted(read) == sorted(["Asked over page."] + ([f"Asked over {channel}."] if teaches else []))
