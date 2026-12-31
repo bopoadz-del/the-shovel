@@ -31,6 +31,17 @@ logger = logging.getLogger(__name__)
 
 #: Meta sends up to 3 MB.
 MAX_WEBHOOK = 3 * 1024 * 1024
+WEBHOOK = "/v1/whatsapp/webhook"
+
+
+def _without_the_query(record: logging.LogRecord) -> bool:
+    """What Meta asks this address with stands in no line of the server's log."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(WEBHOOK if isinstance(a, str) and a.startswith(f"{WEBHOOK}?") else a for a in record.args)
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_without_the_query)
 
 
 def _on() -> None:
@@ -44,15 +55,14 @@ async def _person(auth: Dict[str, Any] = Depends(require_user)) -> Dict[str, Any
     return auth
 
 
-async def _connected(auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
-    _on()
+async def _connected(_is_on: None = Depends(_on), auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
     return auth
 
 
 router = APIRouter()
 
 
-@router.get("/v1/whatsapp/webhook", dependencies=[Depends(_on)])
+@router.get(WEBHOOK, dependencies=[Depends(_on)])
 async def webhook_check(request: Request):
     """Meta asks once whether this address is ours."""
     asked = request.query_params
@@ -62,7 +72,7 @@ async def webhook_check(request: Request):
     return PlainTextResponse(asked.get("hub.challenge") or "")
 
 
-@router.post("/v1/whatsapp/webhook", dependencies=[Depends(_on)])
+@router.post(WEBHOOK, dependencies=[Depends(_on)])
 async def webhook(request: Request):
     body = b""
     async for piece in request.stream():

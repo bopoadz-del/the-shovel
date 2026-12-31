@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 
 import pytest
@@ -14,6 +15,7 @@ from app.core.models import WhatsAppInbound, WhatsAppLink, WhatsAppStranger
 from app.core.whatsapp import service
 from app.routers import whatsapp as door
 from tests import meta_on_this_machine as wa
+from tests._dev_key import DEV_KEY
 from tests._fixture_values import PASSWORD
 from tests._routes import served
 from tests.whatsapp_people import QUESTIONS, connected, kept, person, phone, rows_of  # noqa: F401 -- kept is a fixture
@@ -42,16 +44,15 @@ def test_each_route_is_where_it_is_asked_for_and_asks_who_is_there(function, met
 def test_a_key_has_no_phone_and_off_is_not_there(monkeypatch, method, allowed):
     auth = {"user_id": "u", "auth_method": method}
     if allowed:
-        assert asyncio.run(door._person(auth)) is auth is asyncio.run(door._connected(auth))
+        assert asyncio.run(door._person(auth)) is auth is asyncio.run(door._connected(None, auth))
     else:
         with pytest.raises(door.HTTPException) as stop:
             asyncio.run(door._person(auth))
         assert stop.value.status_code == 403
     monkeypatch.setenv("WHATSAPP_ENABLED", "false")
-    for asked in (door._on, lambda: asyncio.run(door._connected(auth))):
-        with pytest.raises(door.HTTPException) as stop:
-            asked()
-        assert stop.value.status_code == 404
+    with pytest.raises(door.HTTPException) as stop:
+        door._on()
+    assert stop.value.status_code == 404
     assert not features.on("whatsapp")
 
 
@@ -95,6 +96,7 @@ def test_only_what_meta_signed_for_our_number_is_stored(web, question):
     assert wa.post(web, message, secret="another").status_code == 401
     assert web.post("/v1/whatsapp/webhook", content=b"{}").status_code == 401
     assert wa.post(web, message, number="999").status_code == 200
+    service.take_in(wa.payload([message], account="another"))  # our number, not our account
     body = b" " * (3 * 1024 * 1024 + 1)
     assert web.post("/v1/whatsapp/webhook", content=body, headers=wa.signed(body)).status_code == 413
     assert rows_of(WhatsAppInbound) == [] and rows_of(WhatsAppStranger) == []
@@ -158,3 +160,27 @@ def test_a_failed_statement_prints_its_values_only_while_whatsapp_is_off(monkeyp
     with pytest.raises(SQLAlchemyError) as failed, SessionLocal() as s:
         s.execute(text("INSERT INTO no_such_table (words) VALUES (:words)"), {"words": words})
     assert (words in str(failed.value)) is not is_on and "no_such_table" in str(failed.value)
+
+
+@pytest.mark.parametrize("asker", ["nobody", "a key"])
+def test_while_off_no_route_tells_who_may_ask(monkeypatch, web, asker):
+    head = {} if asker == "nobody" else {"Authorization": f"Bearer {DEV_KEY}"}
+    monkeypatch.setenv("WHATSAPP_ENABLED", "false")
+    for method, path in (("GET", "/v1/whatsapp"), ("POST", "/v1/whatsapp/link"), ("POST", "/v1/whatsapp/link/confirm"),
+                         ("DELETE", "/v1/whatsapp/link")):
+        assert web.request(method, path, headers=head, json={}).status_code == 404
+
+
+@pytest.mark.parametrize("asked", ["/v1/whatsapp/webhook?hub.verify_token=told-by-meta", "/v1/whatsapp?chat=1"])
+def test_the_servers_log_does_not_hold_what_meta_asks_with(caplog, asked):
+    """door._without_the_query"""
+    log = logging.getLogger("uvicorn.access")
+    with caplog.at_level(logging.INFO, "uvicorn.access"):
+        before, log.propagate = log.propagate, True
+        try:
+            log.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", asked, "1.1", 200)
+            log.info("started")
+        finally:
+            log.propagate = before
+    assert "told-by-meta" not in caplog.text and "started" in caplog.text and asked.split("hub")[0].rstrip("?") in caplog.text
+    assert ("chat=1" in caplog.text) is ("chat" in asked)

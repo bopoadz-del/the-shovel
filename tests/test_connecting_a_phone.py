@@ -94,10 +94,58 @@ def test_many_unknown_senders_stop_at_the_total_of_the_day(monkeypatch, web, met
 def test_a_process_that_died_over_the_fixed_reply_sends_no_second_one(web, meta, silent, state):
     message = wa.message("P.died", text="hello")
     wa.post(web, message)
-    store.move(message["id"], store.NEW, state=store.RUNNING)
+    store.move(store.about(message["id"]), store.NEW, state=store.RUNNING)
     work(lambda: datetime.now(timezone.utc) + silent)
     (row,) = rows_of(WhatsAppInbound)
     assert row["state"] == state and meta.sent == [] and (row["reply_to_enc"] is None) is (state == "done")
+
+
+@pytest.mark.parametrize("hours,replies", [(1, 1), (20, 0)])
+def test_a_fixed_reply_that_could_not_go_on_its_day_does_not_go_on_the_next(web, meta, hours, replies):
+    """service.look: one reply a day, also after a stop of the server"""
+    came = datetime.now(timezone.utc).replace(hour=12, minute=0)
+    store.receive({"id": "late", "sender": "P.late", "kind": store.TEXT, "words": "hello", "moved": False}, "", service.today(came), 100, came)
+    work(lambda: came + timedelta(hours=hours))
+    (row,) = rows_of(WhatsAppInbound)
+    assert len(meta.sent) == replies and (row["state"], row["reply_to_enc"]) == (store.DONE, None)
+
+
+@pytest.mark.parametrize("times", [1, 2])
+def test_a_message_waits_while_the_database_is_away(monkeypatch, meta, caplog, times):
+    """service._serve"""
+    from sqlalchemy.exc import OperationalError
+
+    _user, _project, held = phone()
+    row, real, faults = arrived(held, QUESTIONS[0]), deliveries.add, []
+
+    def add(made):
+        if len(faults) < times:
+            faults.append(1)
+            raise OperationalError("INSERT", {"id": "P.not-told"}, Exception("away"))
+        return real(made)
+    monkeypatch.setattr(deliveries, "add", add)
+    work(looks=times)
+    assert meta.sent == [] and store.inbound(WhatsAppInbound.message_id == row["message_id"])[0]["state"] == store.NEW
+    work()
+    assert len(meta.to(held["wa_user_id"])) == 1 and "P.not-told" not in caplog.text
+    assert store.inbound(WhatsAppInbound.message_id == row["message_id"])[0]["state"] == store.DONE
+
+
+@pytest.mark.parametrize("first,second,state", [("connect", "notme", None), ("notme", "connect", None), ("connect", "connect", "claimed")])
+def test_each_press_sees_what_the_one_before_it_did(meta, first, second, state):
+    """service._serve: the link is read again for each row"""
+    user = person()
+    code = store.new_code(user["id"], users.password_fingerprint(user), "")
+    store.receive({"id": "m0", "sender": "P.quick", "kind": store.TEXT, "words": code, "moved": False}, "", "2026-03-02", 100)
+    held = store.link_of(user["id"])
+    work()
+    for nth, press in enumerate((first, second), 1):
+        store.receive({"id": f"m{nth}", "sender": "P.quick", "kind": store.BUTTON, "words": f"{press}:{held['id']}", "moved": False},
+                      "", "2026-03-02", 100)
+    work()
+    left = store.link_of(user["id"])
+    assert (left and left["state"]) == state
+    store.unlink(user["id"])
 
 
 @pytest.mark.parametrize("sender", ["P.first-person", "P.second-person"])
@@ -246,7 +294,7 @@ def test_a_connected_phone_is_answered_once_in_words(web, meta, what, words_back
         work(looks=2)
     (said,) = meta.to(held["wa_user_id"])
     assert words_back in wa.words(said) and store.link(held["id"])["turn_owner"] is None
-    assert [(r["state"], r["body_enc"]) for r in store.inbound(WhatsAppInbound.message_id == came["id"])] == [(store.DONE, None)]
+    assert [(r["state"], r["body_enc"]) for r in store.inbound(WhatsAppInbound.message_id == store.about(came["id"]))] == [(store.DONE, None)]
     (row,) = deliveries.rows(Delivery.user_id == user["id"])
     assert (row["state"], row["outside_id"]) == (deliveries.WRITING, "wamid.out1") and said["biz_opaque_callback_data"] == f"{row['id']}:1"
     service.take_in(wa.payload(statuses=[wa.report(f"{row['id']}:1", "read"), wa.report("x", "read"), wa.report(f"{row['id']}:1", "seen")]))
@@ -272,7 +320,8 @@ def test_a_message_that_did_not_go_is_kept_as_it_ended(meta, how, state, code):
 def test_a_message_that_broke_off_holds_up_nothing(monkeypatch, meta, caplog, fault):
     """service._go, service._serve"""
     user, _project, held = phone()
-    first = [arrived(held, q)["message_id"] for q in QUESTIONS]
+    for question in QUESTIONS:
+        arrived(held, question)
     real, broken = service._text, []
 
     def text(said):
@@ -281,7 +330,7 @@ def test_a_message_that_broke_off_holds_up_nothing(monkeypatch, meta, caplog, fa
         return real(said) if broken else broken.append(1) or breaks
     monkeypatch.setattr(service, "_text", text)
     work()
-    assert len(meta.to(held["wa_user_id"])) == 1 and "broke off" in caplog.text and first[0] not in caplog.text
+    assert len(meta.to(held["wa_user_id"])) == 1 and "broke off" in caplog.text and "wamid." not in caplog.text
     assert sorted(r["state"] for r in deliveries.rows(Delivery.user_id == user["id"])) == [deliveries.WAITING, deliveries.WRITING]
 
 
