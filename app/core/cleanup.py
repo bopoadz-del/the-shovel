@@ -8,12 +8,14 @@ import logging
 from typing import Any, Callable, Dict, List, Tuple
 
 from app.core import confirm, deliveries
+from app.core.whatsapp import store as whatsapp
 
 logger = logging.getLogger(__name__)
 
 _PARTS: List[Tuple[str, Callable[[], Any]]] = [
     ("confirmations", confirm.clean_up),
     ("deliveries", deliveries.clean_up),
+    ("whatsapp", whatsapp.clean_up),
 ]
 
 

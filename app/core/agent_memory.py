@@ -572,7 +572,8 @@ def _clear_chat_scratch(conversation_id: str) -> None:
             conversation_id, exc_info=True,
         )
     from app.core import confirm, deliveries
-    for waits in (confirm, deliveries):  # each by itself: a fault in one keeps nothing waiting in the next
+    from app.core.whatsapp import store as whatsapp
+    for waits in (confirm, deliveries, whatsapp):  # each by itself: a fault in one keeps nothing waiting in the next
         try:
             waits.forget_chat(conversation_id)
         except Exception:

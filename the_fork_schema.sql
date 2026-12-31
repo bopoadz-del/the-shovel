@@ -351,3 +351,56 @@ CREATE TABLE deliveries (
 CREATE INDEX ix_deliveries_user_id ON deliveries (user_id);
 CREATE INDEX idx_deliveries_state ON deliveries (state, kind);
 CREATE INDEX idx_deliveries_chat ON deliveries (conversation_id);
+
+-- ── WhatsApp (alembic 0049) ─────────────────────────────────────────────────
+
+CREATE TABLE whatsapp_links (
+    id                   TEXT PRIMARY KEY,
+    user_id              TEXT NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE,
+    state                TEXT NOT NULL,
+    code_hash            TEXT,
+    code_expires_at      TEXT,
+    wa_user_id           TEXT UNIQUE,
+    phone_enc            TEXT,
+    shown_tail           TEXT,
+    password_mark        TEXT NOT NULL,
+    time_zone            TEXT NOT NULL DEFAULT '',
+    project_id           TEXT,
+    conversation_id      TEXT,
+    last_inbound_at      TEXT,
+    turn_owner           TEXT,
+    turn_lease_until     TEXT,
+    created_at           TEXT NOT NULL
+);
+
+CREATE INDEX ix_whatsapp_links_code_hash ON whatsapp_links (code_hash);
+
+CREATE TABLE whatsapp_projects (
+    project_id TEXT PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+    allowed_by TEXT NOT NULL,
+    allowed_at TEXT NOT NULL
+);
+
+CREATE TABLE whatsapp_inbound (
+    message_id      TEXT PRIMARY KEY,
+    link_id         TEXT REFERENCES whatsapp_links (id) ON DELETE CASCADE,
+    project_id      TEXT,
+    conversation_id TEXT,
+    kind            TEXT NOT NULL,
+    body_enc        TEXT,
+    reply_to_enc    TEXT,
+    received_at     TEXT NOT NULL,
+    sent_at         TEXT NOT NULL,
+    state           TEXT NOT NULL,
+    said_id         TEXT
+);
+
+CREATE INDEX ix_whatsapp_inbound_link_id ON whatsapp_inbound (link_id);
+CREATE INDEX idx_whatsapp_inbound_open ON whatsapp_inbound (state, received_at);
+
+CREATE TABLE whatsapp_strangers (
+    sender_hash TEXT PRIMARY KEY,
+    replied_on  TEXT NOT NULL
+);
+
+CREATE INDEX ix_whatsapp_strangers_replied_on ON whatsapp_strangers (replied_on);
