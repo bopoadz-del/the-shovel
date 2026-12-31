@@ -418,7 +418,7 @@ def test_stop_leaves_the_pages_own_question_in_the_same_chat_alone(monkeypatch, 
 
     async def frames(name):
         try:
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(60 if name == "phone" else 0.6)  # the phone's ends by Stop alone
             ended[name] = "answered"
         except asyncio.CancelledError:
             ended[name] = "stopped"
