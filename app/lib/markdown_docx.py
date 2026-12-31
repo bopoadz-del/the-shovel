@@ -84,10 +84,7 @@ def _is_table_row(line: str) -> bool:
 
 
 def _is_table_separator(line: str) -> bool:
-    if not _is_table_row(line):
-        return False
-    cells = cells_of(line)
-    return bool(cells) and all(_TABLE_SEP_CELL_RE.match(c.replace(" ", "")) for c in cells)
+    return all(_TABLE_SEP_CELL_RE.match(c.replace(" ", "")) for c in cells_of(line))
 
 
 def iter_inline(text: str) -> Iterable[Tuple[str, str]]:
@@ -150,12 +147,12 @@ def split_blocks(text: str) -> List[dict]:
         if _is_table_row(line):
             flush_para()
             rows: List[List[str]] = []
+            under = i + 1  # the line of rules stands under the head; a row of "-" further down says something
             while i < len(lines) and _is_table_row(lines[i]):
-                if not _is_table_separator(lines[i]):
+                if i != under or not _is_table_separator(lines[i]):
                     rows.append(cells_of(lines[i]))
                 i += 1
-            if rows:
-                blocks.append({"kind": "table", "rows": rows})
+            blocks.append({"kind": "table", "rows": rows})
             continue
 
         if not line.strip():

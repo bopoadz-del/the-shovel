@@ -143,9 +143,14 @@ def test_a_heading_keeps_what_belongs_to_its_words(raw, text):
     assert split_blocks(raw)[0]["text"] == text
 
 
-@pytest.mark.parametrize("row,cells", [(r"| 5\|6 | 7 |", ["5|6", "7"]), ("| | 7 |", ["", "7"]), ("|| 7 |", ["", "7"]), ("| 7 | |", ["7", ""])])
+@pytest.mark.parametrize("row,cells", [(r"| 5\|6 | 7 |", ["5|6", "7"]), ("| | 7 |", ["", "7"]), ("|| 7 |", ["", "7"]), ("| 7 | |", ["7", ""]), ("| - | -- |", ["-", "--"])])
 def test_a_figure_stays_under_its_own_column(row, cells):
     assert split_blocks(f"| A | B |\n|---|---|\n{row}")[0]["rows"][1] == cells
+
+
+@pytest.mark.parametrize("under,rows", [("|:--|--:|", 2), ("| - | - |", 2), ("| - | 5 |", 3), ("|---|", 2)])
+def test_only_the_line_of_rules_under_a_head_is_left_out(under, rows):
+    assert len(split_blocks(f"| A | B |\n{under}\n| 1 | 2 |")[0]["rows"]) == rows
 
 
 def test_bold_wins_over_italic_on_a_double_delimiter():
