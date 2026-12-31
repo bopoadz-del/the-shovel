@@ -157,8 +157,7 @@ def shown(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _may_go_again(row: Dict[str, Any]) -> bool:
-    return (row["state"] in (FAILED, UNKNOWN) and row["error_code"] != CHAT_DELETED  # its answer is gone
-            and bool(row["message_id"]) and not row["part"] and on(row["kind"]))
+    return row["state"] in (FAILED, UNKNOWN) and bool(row["message_id"]) and not row["part"] and on(row["kind"])
 
 
 def row_of(key: str, kind: str, user_id: str, *, project_id: Optional[str], conversation_id: Optional[str],
@@ -321,22 +320,18 @@ def report(delivery_id: str, attempt: int, state: str, outside_id: Optional[str]
     return row is not None
 
 
-def _held_first(*where: Any) -> Any:
-    """Rows held from here to the commit, for what is read of them and their
-    parts to stay true. A write that changes nothing, as SQLite knows no
-    ``FOR UPDATE``; there it lets no other write in until the commit."""
-    return update(Delivery).where(*where).values(state=Delivery.state).execution_options(synchronize_session=False)
-
-
 def settle(key: str) -> None:
     """The whole shows the weakest of its parts once each of them is settled,
     and follows them when a later report says more."""
     with SessionLocal() as session:
-        session.execute(_held_first(Delivery.key == key))  # so the last report is the one shown
+        # Written first, so it is held while its parts are read and the last report is the one shown: a
+        # database with one writer at a time holds nothing for a read.
+        held = session.execute(update(Delivery).where(Delivery.key == key).values(
+            updated_at=Delivery.updated_at)).rowcount
         whole = session.execute(select(Delivery).where(Delivery.key == key)).scalar_one_or_none()
         of = session.execute(select(Delivery).where(
             Delivery.part != "", Delivery.key.startswith(f"{key}:", autoescape=True))).scalars().all()
-        if whole is None or not of or whole.state == WAITING or any(p.state in OPEN for p in of):
+        if not held or not of or whole.state == WAITING or any(p.state in OPEN for p in of):
             return
         weakest = min(of, key=lambda p: _WEAKEST.index(p.state))
         whole.state, whole.error_code, whole.updated_at = weakest.state, weakest.error_code, utc()
@@ -404,25 +399,33 @@ def _close(found: Sequence[Dict[str, Any]], state: str, code: str) -> int:
 
 def forget_chat(conversation_id: str) -> int:
     """The chat was cleared or deleted: what has not left yet does not leave,
-    whichever process has it and whoever takes it over meanwhile. In one
-    transaction, with the wholes held from its first line: their parts are
-    all written before it, or never."""
+    whoever holds it at that moment. One transaction, and nothing in it asks
+    who holds a row. An answer that is held with no part written is closed
+    while its row is held here, so the process that has it, or one that takes
+    it over, writes no part afterwards (``split``); one that is writing its
+    parts right now is waited for. The parts that wait are closed last, so
+    those are closed with the rest."""
     init_db()
-    here = Delivery.conversation_id == conversation_id
+    of_chat, gone = Delivery.conversation_id == conversation_id, {
+        "state": FAILED, "error_code": CHAT_DELETED, "updated_at": utc()}
     with SessionLocal() as session:
-        session.execute(_held_first(here, Delivery.part == "", Delivery.state.in_(OPEN)))
-        parted = {key.rpartition(":")[0] for key in session.execute(select(Delivery.key).where(
-            here, Delivery.part != "")).scalars()}
-        bare = [i for i, key in session.execute(select(Delivery.id, Delivery.key).where(
-            here, Delivery.part == "", Delivery.state == WRITING, Delivery.message_id.is_not(None))) if key not in parted]
+        # The first write: from here no other process writes where the database has one writer at a time.
         closed = session.execute(update(Delivery).where(
-            here, (Delivery.state == WAITING) | Delivery.id.in_(bare)).values(
-                state=FAILED, error_code=CHAT_DELETED, updated_at=utc()).returning(
-                    Delivery.key, Delivery.part).execution_options(synchronize_session=False)).all()
+            of_chat, Delivery.part == "", Delivery.state == WAITING).values(**gone)).rowcount
+        for whole in session.execute(select(Delivery).where(
+                of_chat, Delivery.part == "", Delivery.message_id.is_not(None),
+                Delivery.state == WRITING).with_for_update()).scalars().all():
+            if session.execute(select(Delivery.id).where(Delivery.part != "", Delivery.key.startswith(
+                    f"{whole.key}:", autoescape=True)).limit(1)).first() is None:
+                whole.state, whole.error_code, whole.updated_at = gone["state"], gone["error_code"], gone["updated_at"]
+                closed += 1
+        session.flush()
+        keys = session.execute(update(Delivery).where(
+            of_chat, Delivery.part != "", Delivery.state == WAITING).values(**gone).returning(Delivery.key)).scalars().all()
         session.commit()
-    for key in {key.rpartition(":")[0] for key, part in closed if part}:
+    for key in {k.rpartition(":")[0] for k in keys}:
         settle(key)
-    return len(closed)
+    return closed + len(keys)
 
 
 def give_up_waiting(now: Optional[datetime] = None) -> int:
