@@ -1,6 +1,6 @@
 """A stored answer as phone messages.
 
-Nothing is dropped or reworded: a table row becomes "head: column value", and
+Nothing is dropped or reworded: a table row becomes "head: column: value", and
 marks a phone does not show are taken off. An answer longer than ``MOST``
 messages goes as its opening and the whole of it in a file.
 """
@@ -14,14 +14,14 @@ SIZE = 3500
 
 _CELLS = re.compile(r"(?<!\\)\|")
 _RULE = re.compile(r"^\s*:?-+:?\s*$")
-_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 #: What ends a table on the page besides an empty line: another block begins.
 _BLOCK = re.compile(r"^\s{0,3}(?:#{1,6}\s|>|[-*+]\s|\d{1,9}[.)]\s|```|~~~)")
 #: Where a piece may end, the best first. A space between two digits is inside
 #: a figure, and is taken only where nothing else is left.
 _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"), re.compile(r" "))
 #: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
-_BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=\S)(.+?)(?<=\S)__(?![\w])")
+_BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
 _LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
@@ -66,6 +66,12 @@ def _plain(line: str, mark: str = "*") -> str:
     return back(_BOLD.sub(lambda m: f"{mark}{m.group(1) or m.group(2)}{mark}", line))
 
 
+def _named(head: str, cell: str) -> str:
+    """A cell under its column's name, with a mark between: a name that ends
+    in a digit and a figure after it would read as one figure."""
+    return f"{head}{'' if head.endswith(':') else ':'} {cell}" if head else cell
+
+
 def _table(rows: List[List[str]]) -> List[str]:
     """The name of the first column, then each row on its own: its first cell,
     and every other cell under the name of its column. A name that no row
@@ -74,7 +80,7 @@ def _table(rows: List[List[str]]) -> List[str]:
     heads, body = rows[0], rows[1:]
     out, told = [], set()
     for row in body:
-        named = [f"{heads[i]} {cell}".strip() if i < len(heads) else cell
+        named = [_named(heads[i], cell) if i < len(heads) else cell
                  for i, cell in enumerate(row) if cell and i]
         told |= {i for i, cell in enumerate(row) if cell and i}
         if named and not row[0]:
