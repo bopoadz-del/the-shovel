@@ -28,9 +28,9 @@ on or off:
 
 | Table | What it holds | How long |
 |-------|---------------|----------|
-| `whatsapp_links` | The one phone a user connected: Meta's id of the person, the number encrypted, its last four digits, the project and chat it asks in | Until it is disconnected |
+| `whatsapp_links` | The one phone a user connected: Meta's id of the person, the number encrypted, its last four digits, the project and chat it asks in | Until it is disconnected; one that was not finished, until the next hourly clean-up after its code ran out |
 | `whatsapp_projects` | Which projects may go there, who allowed it and when | Until it is withdrawn |
-| `whatsapp_inbound` | One row for each message by Meta's id. A connected user's words are encrypted and cleared once they are stored in the chat; an unknown sender's words are never stored, and the address for the fixed reply goes once the reply went or was refused | 30 days |
+| `whatsapp_inbound` | One row for each message, by Meta's id of it hashed with a key: the id itself can be read back to the number. A connected user's words are encrypted and cleared once they are stored in the chat; an unknown sender's words are never stored, and the address for the fixed reply goes once the reply went or was refused | 30 days |
 | `whatsapp_strangers` | That an unknown sender got the fixed reply that day: Meta's id, hashed with a key | 30 days |
 
 ## Encryption at rest

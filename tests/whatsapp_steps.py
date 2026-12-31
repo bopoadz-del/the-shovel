@@ -120,10 +120,10 @@ def died(user, web, question, stored=(), said=None):
     chat = held["conversation_id"] or agent_memory.new_workspace_chat_id(project)
     place(held["id"], project, chat)
     agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=user["id"])
-    store.move(message["id"], store.NEW, state=store.RUNNING, conversation_id=chat)
+    store.move(store.about(message["id"]), store.NEW, state=store.RUNNING, conversation_id=chat)
     for role, words in stored:
         agent_memory.append_message(chat, role, words)
-    return message["id"], chat
+    return store.about(message["id"]), chat
 
 
 def someone():
