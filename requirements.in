@@ -130,3 +130,5 @@ markdown-it-py==4.2.0
 tzdata>=2026.1
 # Repeat rules (RFC 5545) of the Scheduler: app/core/timed_actions.py.
 python-dateutil>=2.9.0
+# The site log's link as a QR code to print: app/routers/site_log.py.
+segno>=1.6.6

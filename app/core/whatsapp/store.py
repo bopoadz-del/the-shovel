@@ -24,8 +24,8 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from app.core import agent_memory, deliveries, features, file_crypto, users
 from app.core.confirm import utc
 from app.core.db import SessionLocal, engine, get_database_url
-from app.core.models import (WhatsAppInbound as Inbound, WhatsAppLink as Link, WhatsAppProject,
-                             WhatsAppStranger as Stranger, User)
+from app.core.models import (SiteEntry, SiteLog, SiteSender, WhatsAppInbound as Inbound, WhatsAppLink as Link,
+                             WhatsAppProject, WhatsAppStranger as Stranger, User)
 from app.core.whatsapp import FEATURE, client
 
 PENDING, CLAIMED, ACTIVE, SUSPENDED = "pending", "claimed", "active", "suspended"
@@ -40,7 +40,7 @@ MAX_WORDS = 20_000
 
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CODE = re.compile(r"\b[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}\b")
-_TABLES = (Link, WhatsAppProject, Inbound, Stranger)
+_TABLES = (Link, WhatsAppProject, Inbound, Stranger, SiteLog, SiteSender, SiteEntry)
 _initialized_for_url: Optional[str] = None
 _init_lock = threading.Lock()
 
@@ -81,6 +81,12 @@ def unseal(sealed: Optional[str]) -> str:
 def _keyed(what: str, value: str) -> str:
     key = client.setting("WHATSAPP_APP_SECRET").encode("utf-8")
     return hmac.new(key, f"{what}:{value}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def mark_of(sender: str) -> str:
+    """How a person who is connected to no account is named where their
+    address may not stand."""
+    return _keyed("sender", sender)
 
 
 def about(message_id: str) -> str:
@@ -233,6 +239,8 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
     answer it. ``message``: ``id``, ``sender`` (Meta's id of the person),
     ``kind``, ``words`` and ``sent``, when the person sent it, or None: a
     message can come days late. ``phone`` may be missing."""
+    from app.core.whatsapp import site_log
+
     init_db()
     now = _now(now)
     sent = min(message.get("sent") or now, now)
@@ -256,6 +264,8 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
                 row.link_id, row.kind, row.state = held.id, message["kind"], NEW
                 if _link_of_code(session, words, now) is not None:
                     row.kind = CONNECT  # another account's code: no question, and that code is not used up
+                elif site_log.on() and message["kind"] == TEXT and site_log.log_of_code(session, words) is not None:
+                    row.kind = site_log.CONNECTED  # a site log's link: no question, and this phone joins nothing
                 else:
                     row.project_id, row.conversation_id = held.project_id, held.conversation_id
                     row.body_enc = seal(words[:MAX_WORDS]) if words else None
@@ -275,6 +285,8 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
                 asked.phone_enc, asked.shown_tail = (seal(phone), phone[-4:]) if phone else (None, None)
                 asked.last_inbound_at = utc(sent)
                 row.link_id, row.kind, row.state = asked.id, CONNECT, NEW
+            elif site_log.take(session, row, message, phone, today, sent, now):
+                pass  # the site log of a project has it
             elif sent > now - WINDOW and _may_reply(session, sender, today, most_a_day):
                 row.kind, row.state, row.reply_to_enc = STRANGER, NEW, seal(sender)
         session.commit()
@@ -295,7 +307,7 @@ def _link_of_code(session, words: str, now: datetime) -> Optional[Link]:
 def _may_reply(session, sender: str, today: str, most: int) -> bool:
     """One fixed reply a day to one unknown sender, and ``most`` to all."""
     _alone(session, "strangers")
-    who = _keyed("sender", sender)
+    who = mark_of(sender)
     known = session.get(Stranger, who)
     if known is not None and known.replied_on == today:
         return False
