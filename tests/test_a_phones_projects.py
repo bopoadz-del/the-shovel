@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.core.models import Project, WhatsAppProject
 from app.core.whatsapp import client, service, store
@@ -61,6 +62,51 @@ def test_only_an_allowed_project_is_open_to_the_phone(allowed):
     assert service.open_projects(person()["id"]) == []
 
 
+@pytest.mark.parametrize("allowed", [True, False])
+def test_an_allowed_project_that_the_list_leaves_out_is_open_to_the_phone(allowed):
+    user = person()
+    project = project_of(user, allowed=allowed)
+    change(Project, Project.id == project, hidden_from_sidebar=True)
+    assert [p["id"] for p in service.open_projects(user["id"])] == ([project] if allowed else [])
+
+
+@pytest.mark.parametrize("names,offered", [([("a", "a"), ("b", "b")], ["a", "b"]), ([("alias", "a"), ("a", "a")], ["alias"])])
+def test_one_project_under_two_names_is_offered_once(monkeypatch, names, offered):
+    """service.open_projects"""
+    monkeypatch.setattr(service.projects, "list_projects", lambda *_a, **_k: [{"id": name} for name, _stored in names])
+    monkeypatch.setattr(service.projects, "storage_project_id", dict(names).get)
+    monkeypatch.setattr(store, "allowed_projects", lambda: {"a", "b"})
+    assert [p["id"] for p in service.open_projects("u")] == offered
+
+
+@pytest.mark.parametrize("wish", [True, False])
+def test_an_allowance_changed_twice_at_once_is_changed_once(monkeypatch, wish):
+    """store.allow_project"""
+    user = person()
+    project = project_of(user, allowed=not wish)
+    commit, others = Session.commit, [wish]
+
+    def another_is_first(session):
+        if others:
+            others.pop()
+            session.rollback()
+            assert store.allow_project(project, user["id"], wish)
+            session.add(WhatsAppProject(project_id=project, allowed_by=user["id"], allowed_at="t")) if wish else None
+        commit(session)
+    monkeypatch.setattr(Session, "commit", another_is_first)
+    assert store.allow_project(project, user["id"], wish) and store.allowed(project) is wish
+
+
+@pytest.mark.parametrize("still", [True, False])
+def test_a_project_gone_meanwhile_is_not_found(web, monkeypatch, still):
+    """door.allow_project"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    monkeypatch.setattr(store, "allow_project", lambda *_a: still)
+    reply = web.put(f"/v1/projects/{project}/whatsapp", json={"allowed": True}, headers=signed_in(owner))
+    assert reply.status_code == (200 if still else 404)
+
+
 @pytest.mark.parametrize("theirs", [True, False])
 def test_only_who_can_open_a_project_is_told_of_it(theirs):
     """door._project"""
@@ -85,6 +131,7 @@ def test_a_phone_with_no_project_is_offered_those_allowed(monkeypatch, meta, cou
     (said,) = meta.to(held["wa_user_id"])
     assert wa.buttons(said) == {p["name"]: f"project:{p['id']}" for p in found[:client.MAX_LIST]}
     assert wa.words(said).startswith("None of your projects" if not count else "Which project")
+    assert ("under Calendar, on the project's page" in wa.words(said)) is (not count)
     assert (f"of your {count}" in wa.words(said)) is (count > client.MAX_LIST)
 
 

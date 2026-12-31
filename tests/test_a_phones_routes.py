@@ -142,6 +142,31 @@ def test_a_webhook_that_cannot_be_stored_is_sent_again_and_logs_no_words(web, mo
         assert web.post("/v1/whatsapp/webhook", content=body, headers=wa.signed(body)).status_code == status
 
 
+HALF = "\ud83d"  # half of a character pair: JSON can hold it, a database cannot
+
+
+@pytest.mark.parametrize("odd,kept_as", [
+    ({"id": f"wamid.{HALF}1"}, 1), ({"id": HALF}, 0), ({"id": {"a": 1}}, 0), ({"id": 7}, 1), ({"from_user_id": f"P{HALF}\0"}, 1),
+    ({"from_user_id": ["P"]}, 1), ({"from": HALF}, 1), ({"timestamp": {"a": HALF}}, 1), ({"timestamp": "9" * 5000}, 1), ({"text": {"body": [HALF]}}, 1),
+    ({"type": "interactive", "interactive": {"button_reply": {"id": f"project:{HALF}\0"}}}, 1)])
+def test_a_signed_message_in_an_odd_shape_is_answered(web, odd, kept_as):
+    """service._said, service._message"""
+    assert wa.post(web, {**wa.message("P.1", text="hello"), **odd}).status_code == 200
+    assert len(rows_of(WhatsAppInbound)) == kept_as
+
+
+@pytest.mark.parametrize("about", [f"d:{HALF}", "d:²", "d:" + "9" * 30, {"d": 1}, f"{HALF}:1"])
+def test_a_report_on_nothing_of_ours_is_answered(web, about):
+    """service.take_in"""
+    body = json.dumps(wa.payload([], [{"id": HALF, "status": "sent", "biz_opaque_callback_data": about}])).encode()
+    assert web.post("/v1/whatsapp/webhook", content=body, headers=wa.signed(body)).status_code == 200
+
+
+@pytest.mark.parametrize("deep", [b"[" * 200_000, b'{"entry":' * 200_000], ids=["lists", "objects"])
+def test_what_is_too_deep_to_read_is_refused(web, deep):
+    assert web.post("/v1/whatsapp/webhook", content=deep, headers=wa.signed(deep)).status_code == 400
+
+
 @pytest.mark.parametrize("path,counted", [("/v1/whatsapp/webhook", False), ("/v1/whatsapp", True), ("/v1/whatsapp/link", True)])
 def test_metas_address_is_not_counted_against_a_visitors_limit(monkeypatch, web, path, counted):
     from app.core import rate_limit
@@ -173,7 +198,9 @@ def test_while_off_no_route_tells_who_may_ask(monkeypatch, web, asker):
         assert web.request(method, path, headers=head, json={}).status_code == 404
 
 
-@pytest.mark.parametrize("asked", ["/v1/whatsapp/webhook?hub.verify_token=told-by-meta", "/v1/whatsapp?chat=1"])
+@pytest.mark.parametrize("asked", ["/v1/whatsapp/webhook?hub.verify_token=told-by-meta", "/v1/whatsapp?chat=1",
+                                   "/v1/whatsapp/webhook/?hub.verify_token=told-by-meta", "/v1/WhatsApp/webhook?hub%2Everify_token=told-by-meta",
+                                   "//v1/whatsapp/webhook?hub.verify_token=told-by-meta"])
 def test_the_servers_log_does_not_hold_what_meta_asks_with(caplog, asked):
     """door._without_the_query"""
     log = logging.getLogger("uvicorn.access")

@@ -15,7 +15,7 @@ import hmac
 import json
 import logging
 from typing import Any, Dict
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -35,9 +35,11 @@ WEBHOOK = "/v1/whatsapp/webhook"
 
 
 def _without_the_query(record: logging.LogRecord) -> bool:
-    """What Meta asks this address with stands in no line of the server's log."""
+    """What Meta asks with stands in no line of the server's log, also when
+    the address is written a little differently and nothing answers there."""
     if isinstance(record.args, tuple):
-        record.args = tuple(WEBHOOK if isinstance(a, str) and a.startswith(f"{WEBHOOK}?") else a for a in record.args)
+        record.args = tuple(a.partition("?")[0] if isinstance(a, str) and (
+            a.startswith(WEBHOOK) or "hub." in unquote(a).lower()) else a for a in record.args)
     return True
 
 
@@ -84,7 +86,7 @@ async def webhook(request: Request):
         raise HTTPException(401, "Not accepted")
     try:
         payload = json.loads(body)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:  # the second: too deep to be Meta's
         raise HTTPException(400, "Not JSON") from exc
     if isinstance(payload, dict):
         try:
@@ -180,5 +182,6 @@ class Allow(BaseModel):
 async def allow_project(project_id: str, allow: Allow, auth: dict = Depends(_connected)):
     if not await _project(project_id, auth):
         raise HTTPException(403, "Only the project's owner or an admin can change this.")
-    await off_loop(store.allow_project, projects.storage_project_id(project_id), auth["user_id"], allow.allowed)
+    if not await off_loop(store.allow_project, projects.storage_project_id(project_id), auth["user_id"], allow.allowed):
+        raise HTTPException(404, "Not found")
     return {"allowed": allow.allowed, "may_change": True}

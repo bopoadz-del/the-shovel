@@ -202,15 +202,20 @@ def refuse(link_id: str, today: str, most_a_day: int) -> Optional[str]:
 
 # -- the projects whose content may go there -------------------------------
 
-def allow_project(project_id: str, user_id: str, allowed: bool, now: Optional[datetime] = None) -> None:
+def allow_project(project_id: str, user_id: str, allowed: bool, now: Optional[datetime] = None) -> bool:
+    """Asked twice at once, it is done once. False: there is no such project any more."""
     init_db()
     with SessionLocal() as session:
-        row = session.get(WhatsAppProject, project_id)
-        if not allowed and row is not None:
-            session.delete(row)
-        elif allowed and row is None:
+        if not allowed:
+            session.execute(delete(WhatsAppProject).where(WhatsAppProject.project_id == project_id))
+        elif session.get(WhatsAppProject, project_id) is None:
             session.add(WhatsAppProject(project_id=project_id, allowed_by=user_id, allowed_at=utc(_now(now))))
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return session.get(WhatsAppProject, project_id) is not None
+    return True
 
 
 def allowed_projects() -> set:
