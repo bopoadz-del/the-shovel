@@ -98,7 +98,7 @@ def test_a_project_is_chosen_on_the_phone_while_it_is_allowed(meta, open_still):
     assert [wa.words(m) for m in meta.sent] == ["This phone asks in Another now." if open_still else service.NOT_ALLOWED]
 
 
-@pytest.mark.parametrize("pressed,connected", [("notme:", False), ("notme:another", True), ("card:yes", True)])
+@pytest.mark.parametrize("pressed,connected", [("notme:", False), ("notme:another", True), ("nothing:yes", True)])
 def test_a_phone_is_taken_off_by_its_own_not_me_alone(meta, pressed, connected):
     """service._press"""
     user, _project, held = phone()
