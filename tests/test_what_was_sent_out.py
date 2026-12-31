@@ -362,13 +362,31 @@ def test_a_cleared_or_deleted_chat_takes_back_an_answer_whoever_holds_it(out, ho
     assert deliveries.split(row, ("1",)) == [] and deliveries.to_send("test", datetime.now(timezone.utc)) == []
 
 
-@pytest.mark.parametrize("names", [("1",), ("1", "2")])
-@pytest.mark.parametrize("state", [WAITING, WRITING, FAILED])
-def test_parts_are_written_only_of_an_answer(out, state, names):
-    """A message of the service itself is one message: it has no parts."""
-    alone, answer = out.row(state, worker="w", message=None), out.row(state, worker="w")
-    assert deliveries.split(alone, names) == [] and deliveries.split({**alone, "message_id": "m"}, names) == []
-    assert [p["part"] for p in deliveries.split(answer, names)] == list(names)
+@pytest.mark.parametrize("call", ["clear", "delete"])
+@pytest.mark.parametrize("message", ["m", None])
+@pytest.mark.parametrize("state", [WAITING, WRITING, FAILED, UNKNOWN, SENT])
+def test_no_row_a_chat_had_when_it_went_is_taken_however_it_is_read(out, call, message, state):
+    """Read before the chat went or after it, an answer's row or a message of
+    the service itself, whatever became of it: the mark is on the row."""
+    chat, another = _chat(out), _chat(out)
+    row, elsewhere = out.row(state, chat=chat, message=message), out.row(state, chat=another, message=message)
+    getattr(agent_memory, f"{call}_conversation")(chat)
+    after = _now(row)
+    assert after["gone_at"] and not _now(elsewhere)["gone_at"]
+    assert not deliveries.take(dict(row)) and not deliveries.take(dict(after)) and deliveries.split(after, ("1",)) == []
+    assert (_now(row)["state"], _now(row)["error_code"]) == (after["state"], after["error_code"])  # and nothing of it changed
+    assert deliveries.take(elsewhere) and [p["part"] for p in deliveries.split(elsewhere, ("1",))] == ["1"]
+
+
+@pytest.mark.parametrize("call", ["clear", "delete"])
+def test_a_chat_that_was_cleared_goes_on_with_what_is_agreed_after_that(out, call):
+    """A row written after the chat went is a later answer's: it is not marked."""
+    chat = _chat(out)
+    before = out.row(chat=chat)
+    getattr(agent_memory, f"{call}_conversation")(chat)
+    later = out.row(chat=chat)
+    assert not deliveries.take(_now(before)) and deliveries.take(later) and not _now(later)["gone_at"]
+    assert [r["id"] for r in deliveries.to_send("test", datetime.now(timezone.utc) + timedelta(hours=1))] == [later["id"]]
 
 
 def _chat(out):
@@ -394,11 +412,12 @@ def test_a_part_on_its_way_when_the_chat_goes_is_the_last_of_that_answer(out, ho
     late = {**whole, "beat_at": _ago(minutes=5)}  # as another process read it, to take it over
     _set(whole, beat_at=late["beat_at"])
     getattr(agent_memory, f"{call}_conversation")(chat)
-    assert not deliveries.take(late) and not deliveries.take(dict(two))
-    assert not deliveries.take(dict(one))  # nor is the part that left started a second time
+    # However and whenever each row is read: before the chat went, or after it.
+    for read in (late, _now(whole), dict(one), _now(one), dict(two), _now(two)):
+        assert not deliveries.take(read)
     assert [p["part"] for p in deliveries.split(whole, ("a",), instead_of=[two])] == ["1", "2"]
-    for read in (_now(whole), {**_now(whole), "message_id": "m"}, {**late, "worker": _now(whole)["worker"]}):
-        assert [p["part"] for p in deliveries.split(read, ("b",))] == ["1", "2"]  # however it is read after that
+    for read in (late, _now(whole)):
+        assert [p["part"] for p in deliveries.split(read, ("b",))] == ["1", "2"]
     assert deliveries.rows(Delivery.conversation_id == chat, Delivery.state == WAITING) == []
     assert (_now(one)["state"], _now(two)["state"], _now(two)["error_code"]) == (WRITING, FAILED, "chat_deleted")
     assert deliveries.report(one["id"], 1, SENT) and (_now(whole)["state"], _now(whole)["error_code"]) == (FAILED, "chat_deleted")
