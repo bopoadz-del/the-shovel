@@ -19,6 +19,10 @@ host; uploaded document **files** still live under `DATA_DIR` unless you mount
 object storage separately. There is no third-party data processor for chat
 inference beyond the LLM providers you configure.
 
+What a block sends off the platform for a user is recorded in the `deliveries`
+table: ids, counts, a state and a reason code, never contents. A row goes with
+its user or its project.
+
 ## Encryption at rest
 
 Uploaded document files in `DATA_DIR` can be encrypted at rest with symmetric

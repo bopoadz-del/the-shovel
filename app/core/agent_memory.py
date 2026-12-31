@@ -571,8 +571,9 @@ def _clear_chat_scratch(conversation_id: str) -> None:
             conversation_id, exc_info=True,
         )
     try:
-        from app.core import confirm
+        from app.core import confirm, deliveries
         confirm.forget_chat(conversation_id)
+        deliveries.forget_chat(conversation_id)
     except Exception:
         logger.warning(
             "could not cancel what waited in conversation %s; the hourly clean-up closes it",
