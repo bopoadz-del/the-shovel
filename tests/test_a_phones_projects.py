@@ -3,10 +3,12 @@ chooses one on the page or on the phone."""
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy import delete
 
+from app.core.db import SessionLocal
 from app.core.models import Project, WhatsAppProject
 from app.core.whatsapp import client, service, store
 from app.routers import whatsapp as door
@@ -79,32 +81,34 @@ def test_one_project_under_two_names_is_offered_once(monkeypatch, names, offered
     assert [p["id"] for p in service.open_projects("u")] == offered
 
 
-@pytest.mark.parametrize("wish", [True, False])
-def test_an_allowance_changed_twice_at_once_is_changed_once(monkeypatch, wish):
+@pytest.mark.parametrize("wishes", [[True], [False], [True, False]])
+def test_an_allowance_changed_many_times_at_once_breaks_none(wishes):
     """store.allow_project"""
     user = person()
-    project = project_of(user, allowed=not wish)
-    commit, others = Session.commit, [wish]
-
-    def another_is_first(session):
-        if others:
-            others.pop()
-            session.rollback()
-            assert store.allow_project(project, user["id"], wish)
-            session.add(WhatsAppProject(project_id=project, allowed_by=user["id"], allowed_at="t")) if wish else None
-        commit(session)
-    monkeypatch.setattr(Session, "commit", another_is_first)
-    assert store.allow_project(project, user["id"], wish) and store.allowed(project) is wish
+    project = project_of(user, allowed=wishes == [False])
+    with ThreadPoolExecutor(8) as many:
+        assert all(many.map(lambda n: store.allow_project(project, user["id"], wishes[n % len(wishes)]), range(40)))
+    assert len(rows_of(WhatsAppProject)) in ([1] if wishes == [True] else [0] if wishes == [False] else [0, 1])
 
 
-@pytest.mark.parametrize("still", [True, False])
-def test_a_project_gone_meanwhile_is_not_found(web, monkeypatch, still):
-    """door.allow_project"""
+@pytest.mark.parametrize("wish", [True, False])
+@pytest.mark.parametrize("goes_after", [None, "can_access_project", "may_change_calendar"])
+def test_a_project_gone_meanwhile_is_not_found(web, monkeypatch, wish, goes_after):
+    """door._project, door.allow_project"""
     owner = person()
     project = project_of(owner, allowed=False)
-    monkeypatch.setattr(store, "allow_project", lambda *_a: still)
-    reply = web.put(f"/v1/projects/{project}/whatsapp", json={"allowed": True}, headers=signed_in(owner))
-    assert reply.status_code == (200 if still else 404)
+    if goes_after:
+        step = getattr(door.projects, goes_after)
+
+        def then_it_goes(*args):
+            said = step(*args)
+            with SessionLocal() as s:
+                s.execute(delete(Project).where(Project.id == project))
+                s.commit()
+            return said
+        monkeypatch.setattr(door.projects, goes_after, then_it_goes)
+    reply = web.put(f"/v1/projects/{project}/whatsapp", json={"allowed": wish}, headers=signed_in(owner))
+    assert reply.status_code == (404 if goes_after else 200) and store.allowed(project) is (wish and not goes_after)
 
 
 @pytest.mark.parametrize("theirs", [True, False])

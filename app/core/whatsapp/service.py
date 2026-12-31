@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 KIND = FEATURE.name
 LOOK_S, PAIR_S = 3.0, 6.0
+MAX_NAME = 512
 NOT_ALLOWED = "This project's content may not go over WhatsApp. Its owner can allow it."
 _WORKER = uuid.uuid4().hex
 
@@ -74,11 +75,17 @@ def _said(of: Dict[str, Any], name: str) -> str:
     return str(found).encode("utf-8", "ignore").decode().replace("\0", "") if isinstance(found, (str, int)) else ""
 
 
+def _who(of: Dict[str, Any], name: str) -> str:
+    """Meta's name or number of somebody; one longer than any of Meta's is none."""
+    found = _said(of, name)
+    return found if len(found) <= MAX_NAME else ""
+
+
 def _message(raw: Dict[str, Any], people: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, Any], str]:
     """One of Meta's messages as this service reads it, and the phone number
     when it was sent along."""
-    phone = _said(raw, "from")
-    sender = _said(raw, "from_user_id") or _said(people.get(phone, {}), "user_id")
+    phone = _who(raw, "from")
+    sender = _who(raw, "from_user_id") or _who(people.get(phone, {}), "user_id")
     phone = phone if phone.isdigit() else ""
     kind, words = store.OTHER, ""
     if raw.get("type") == "text":
@@ -116,7 +123,7 @@ def take_in(payload: Dict[str, Any], now: Optional[datetime] = None) -> None:
             if attempt.isdecimal() and len(attempt) < 10 and status.get("status") in (
                     deliveries.SENT, deliveries.DELIVERED, deliveries.READ, deliveries.FAILED):
                 failed = status["status"] == deliveries.FAILED
-                deliveries.report(ours, int(attempt), status["status"], _said(status, "id") or None,
+                deliveries.report(ours, int(attempt), status["status"], _who(status, "id") or None,
                                   client.code_of(status.get("errors")) if failed else None)
 
 
