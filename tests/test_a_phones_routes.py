@@ -28,6 +28,9 @@ pytestmark = pytest.mark.usefixtures("on")
     (door.webhook_check, "GET", "/v1/whatsapp/webhook", door._on),
     (door.webhook, "POST", "/v1/whatsapp/webhook", door._on),
     (door.read, "GET", "/v1/whatsapp", door._connected),
+    (door.choose_project, "PATCH", "/v1/whatsapp", door._connected),
+    (door.read_project, "GET", "/v1/projects/{project_id}/whatsapp", door._connected),
+    (door.allow_project, "PUT", "/v1/projects/{project_id}/whatsapp", door._connected),
     (door.begin, "POST", "/v1/whatsapp/link", door._connected),
     (door.finish, "POST", "/v1/whatsapp/link/confirm", door._connected),
     (door.disconnect, "DELETE", "/v1/whatsapp/link", door._connected)])
@@ -55,13 +58,14 @@ def test_a_key_has_no_phone_and_off_is_not_there(monkeypatch, method, allowed):
 
 @pytest.mark.parametrize("ends", ["password", "none"])
 def test_the_page_reads_how_the_phone_stands(ends):
-    user, _project, held = phone()
+    user, project, held = phone()
     shown = door._shown(user["id"])
-    assert shown == {"state": "active", "phone_ending": "1234", "code_expires_at": None}
+    assert shown == {"state": "active", "phone_ending": "1234", "code_expires_at": None, "project_id": project,
+                     "projects": [{"id": project, "name": "Synthetic"}]}
     if ends == "password":
         users.set_password(user["id"], "another-" + PASSWORD)
     assert door._shown(user["id"])["state"] == ("suspended" if ends == "password" else "active")
-    assert door._shown("nobody") == {"state": None, "phone_ending": None, "code_expires_at": None}
+    assert door._shown("nobody") == {"state": None, "phone_ending": None, "code_expires_at": None, "project_id": None, "projects": []}
 
 
 @pytest.mark.parametrize("missing", ["WHATSAPP_ENABLED", *features.get("whatsapp").needs])
@@ -72,7 +76,8 @@ def test_off_or_with_one_setting_missing_there_is_nothing(web, monkeypatch, miss
     head = signed_in(user)
     assert wa.post(web, wa.message("P.1", text="hello")).status_code == 404
     assert web.get("/v1/whatsapp/webhook").status_code == 404
-    for method, path, body in [("get", "/v1/whatsapp", None),
+    for method, path, body in [("get", "/v1/whatsapp", None), ("patch", "/v1/whatsapp", {"project_id": "p"}),
+                               ("get", "/v1/projects/p/whatsapp", None), ("put", "/v1/projects/p/whatsapp", {"allowed": True}),
                                ("post", "/v1/whatsapp/link", {}), ("delete", "/v1/whatsapp/link", None),
                                ("post", "/v1/whatsapp/link/confirm", {})]:
         reply = getattr(web, method)(path, headers=head, **({"json": body} if body is not None else {}))

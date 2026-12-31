@@ -20,6 +20,7 @@ import WorkspaceShell from '../layout/WorkspaceShell'
 import LeftPanel from '../layout/LeftPanel'
 import CalendarPanel from '../project/CalendarPanel'
 import Modal from '../components/Modal'
+import WhatsAppAllowance from '../project/WhatsAppAllowance'
 import WhatsAppPanel from '../account/WhatsAppPanel'
 import TimedActionsPanel from '../project/TimedActionsPanel'
 import { useTimedActions } from '../project/useTimedActions'
@@ -2386,6 +2387,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           </div>
           <div className="ws-modal__body">
             <CalendarPanel projectId={id ?? ''} />
+            {isOn(blocksOn, WHATSAPP) && <WhatsAppAllowance projectId={id ?? ''} />}
           </div>
         </div>
       </div>

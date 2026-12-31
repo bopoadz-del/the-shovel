@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Se
 
 from sqlalchemy.exc import OperationalError
 
-from app.core import audit, deliveries, features, users
+from app.core import audit, deliveries, features, projects, users
 from app.core.confirm import utc
 from app.core.models import Delivery, WhatsAppInbound as Inbound
 from app.core.offload import off_loop
@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 KIND = FEATURE.name
 LOOK_S, PAIR_S = 3.0, 6.0
+NOT_ALLOWED = "This project's content may not go over WhatsApp. Its owner can allow it."
 _WORKER = uuid.uuid4().hex
 
 _task: Optional[asyncio.Task] = None
@@ -226,6 +227,50 @@ async def _not_theirs(held: Dict[str, Any], now: datetime) -> None:
         await _send_fixed(to)
 
 
+# -- the projects it asks in -----------------------------------------------------
+
+def _stored_as(project_id: Optional[str]) -> str:
+    return projects.storage_project_id(project_id) if project_id else ""
+
+
+def open_projects(user_id: str) -> List[Dict[str, Any]]:
+    """The user's projects whose content may go over WhatsApp."""
+    may = store.allowed_projects()
+    return [p for p in projects.list_projects(user_id, include_admin_approved=True) if _stored_as(p["id"]) in may]
+
+
+async def _offer_projects(held: Dict[str, Any], about: str) -> None:
+    found = await off_loop(open_projects, held["user_id"])
+    if not found:
+        await _tell(held, about, _text(
+            "None of your projects may be read on WhatsApp yet. A project's owner allows it on the project's page."))
+        return
+    more = (f" These are {client.MAX_LIST} of your {len(found)}; choose another one on the page."
+            if len(found) > client.MAX_LIST else "")
+    rows = [(f"project:{p['id']}", p["name"]) for p in found]
+    await _tell(held, about, lambda to, mark: client.send_list(
+        to, f"Which project is this about?{more}", "Projects", rows, mark))
+
+
+async def _in_an_open_project(project_id: Optional[str], user_id: str) -> bool:
+    return bool(project_id) and await off_loop(store.allowed, _stored_as(project_id)) \
+        and await off_loop(projects.can_access_project, project_id, user_id, True)
+
+
+async def _press(held: Dict[str, Any], row: Dict[str, Any], now: datetime) -> None:
+    """A button of ours on a connected phone. Its id says what it is about; a
+    typed word never does."""
+    what, _, rest = store.unseal(row["body_enc"]).partition(":")
+    about = row["message_id"]
+    if what == "project":
+        found = next((p for p in await off_loop(open_projects, held["user_id"]) if p["id"] == rest), None)
+        if found is not None:
+            await off_loop(store.choose_project, held["id"], rest, row["received_at"])
+        await _tell(held, about, _text(f"This phone asks in {found['name']} now." if found else NOT_ALLOWED))
+    elif what == "notme" and rest == held["id"]:
+        await _not_theirs(held, now)
+
+
 # -- one user, by one process ---------------------------------------------------
 
 async def _serve(link_id: str, clock) -> None:
@@ -260,7 +305,9 @@ async def _quick(held: Dict[str, Any], row: Dict[str, Any], connected: bool, now
         if held["state"] == store.PENDING:
             await _ask_to_connect(held, row)
     elif row["kind"] == store.BUTTON:
-        await _connecting(held, row, now)
+        await (_press if connected else _connecting)(held, row, now)
+    elif connected and not await _in_an_open_project(held["project_id"], held["user_id"]):
+        await _offer_projects(held, about)
     elif connected:
         await _tell(held, about, _text("This phone is connected. Questions are answered on the page, not here."))
 

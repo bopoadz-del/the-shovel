@@ -1,6 +1,6 @@
 // node --test src/account/WhatsApp.visible.test.mjs
 // WhatsApp on the page, through the real workspace against a fake server: the
-// phone's panel. Off: nothing of it is shown or asked for.
+// phone's panel and the project's allowance. Off: nothing of it is shown or asked for.
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { after, afterEach, beforeEach, test } from 'node:test'
@@ -38,11 +38,11 @@ const { AuthProvider } = await server.ssrLoadModule('/src/auth/AuthContext.tsx')
 const { ThemeProvider } = await server.ssrLoadModule('/src/theme/ThemeContext.tsx')
 
 const CHAT = 'ws-p7-1782639600000123456'
-const link = (more = {}) => ({ state: null, phone_ending: null, code_expires_at: null, ...more })
+const link = (more = {}) => ({ state: null, phone_ending: null, code_expires_at: null, project_id: null, projects: [], ...more })
 
 let api
 beforeEach(() => {
-  api = { on: ['scheduler', 'whatsapp'], link: link(), items: [], wait: {}, chats: {}, asked: [], refuse: null }
+  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [], wait: {}, chats: {}, asked: [], refuse: null }
   dom.window.localStorage.clear()
   dom.window.sessionStorage.clear()
   dom.window.localStorage.setItem('tf_token', 't')
@@ -63,6 +63,9 @@ globalThis.fetch = async (url, init = {}) => {
     case 'GET /livez': return json({ status: 'alive' })
     case 'GET /v1/features': return json({ on: api.on })
     case 'GET /v1/whatsapp': return api.link ? json(api.link) : json({ detail: 'Not found' }, 404)
+    case 'PATCH /v1/whatsapp': api.link = { ...api.link, project_id: body.project_id }; return json(api.link)
+    case 'GET /v1/projects/p7/whatsapp': return api.allow ? json(api.allow) : json({ detail: 'Not found' }, 404)
+    case 'PUT /v1/projects/p7/whatsapp': api.allow = { ...api.allow, allowed: body.allowed }; return json(api.allow)
     case 'POST /v1/whatsapp/link':
       api.link = { ...api.link, state: 'pending', phone_ending: null }
       return json({ code: 'ABCDE-FGH23', minutes: api.minutes ?? 10, url: 'https://wa.me/15550100?text=Connect%20ABCDE-FGH23' })
@@ -110,6 +113,14 @@ async function open(at = '/projects/p7') {
 }
 const button = (host, words) => [...host.querySelectorAll('button')].find((b) => b.textContent === words)
 const press = async (el) => { assert.ok(el, 'the control is there'); await act(async () => el.click()); await settle() }
+const fill = async (el, value) => {
+  const proto = { TEXTAREA: dom.window.HTMLTextAreaElement, SELECT: dom.window.HTMLSelectElement }[el.tagName] ?? dom.window.HTMLInputElement
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, value)
+    el.dispatchEvent(new dom.window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+  })
+  await settle()
+}
 const newChat = (host) => [...host.querySelectorAll('button')].find((b) => /new chat/i.test(b.textContent + (b.getAttribute('aria-label') ?? '')))
 const asked = (what) => api.asked.filter((a) => a.what === what)
 const panel = (host) => host.querySelector('[role=dialog] .whatsapp')
@@ -121,6 +132,7 @@ for (const on of [[], ['scheduler']]) {
     api.chats = { [CHAT]: talk('m1', 'An answer.') }
     const host = await open(`/projects/p7?chat=${CHAT}`)
     assert.ok(!button(host, 'WhatsApp'))
+    await press(button(host, 'Calendar'))
     assert.ok(!host.querySelector('.whatsapp'))
     assert.ok(!api.asked.some((a) => /whatsapp/.test(a.what)))
   })
@@ -279,21 +291,29 @@ for (const which of ['WhatsApp', 'Scheduler']) {
   })
 }
 
-for (const yes of [false, true]) {
-  test(`a connected phone is taken off only after a yes (${yes})`, async () => {
-    api.link = link({ state: 'active', phone_ending: '5678' })
-    const host = await open()
-    await press(button(host, 'WhatsApp'))
+test('a connected phone: its project is chosen from the list, and it is taken off after a yes', async () => {
+  api.link = link({ state: 'active', phone_ending: '5678', project_id: 'gone', projects: [{ id: 'p7', name: 'Quay' }, { id: 'p8', name: 'Tower' }] })
+  const host = await open()
+  await press(button(host, 'WhatsApp'))
+  const select = () => panel(host).querySelector('select')
+  assert.deepEqual([...select().options].map((o) => o.textContent), ['Choose a project', 'Quay', 'Tower'])
+  assert.equal(select().value, '')
+  for (const id of ['p8', 'p7']) {
+    await fill(select(), id)
+    assert.deepEqual(asked('PATCH /v1/whatsapp').at(-1).body, { project_id: id })
+    assert.equal(select().value, id)
+  }
+  for (const [yes, times] of [[false, 0], [true, 1]]) {
     dom.window.confirm = () => yes
     await press(button(panel(host), 'Disconnect'))
-    assert.equal(asked('DELETE /v1/whatsapp/link').length, Number(yes))
-    assert.equal(Boolean(button(panel(host), 'Connect')), yes)
-  })
-}
+    assert.equal(asked('DELETE /v1/whatsapp/link').length, times)
+  }
+  assert.ok(button(panel(host), 'Connect'))
+})
 
 for (const [held, words] of [
   [link({ state: 'suspended', phone_ending: '5678' }), /ending 5678 is no longer connected, because its number or your password changed/],
-  [link({ state: 'active' }), /Your phone is connected\./], [link({ state: 'pending' }), /A code was made earlier/],
+  [link({ state: 'active' }), /None of your projects may be used on WhatsApp yet/], [link({ state: 'pending' }), /A code was made earlier/],
 ]) {
   test(`the panel says how it stands (${held.state})`, async () => {
     api.link = held
@@ -302,3 +322,32 @@ for (const [held, words] of [
     assert.match(panel(host).textContent, words)
   })
 }
+
+for (const [allow, has, words] of [
+  [{ allowed: false, may_change: true }, true, /pass through WhatsApp, which Meta runs/],
+  [{ allowed: true, may_change: true }, true, /pass through WhatsApp, which Meta runs/],
+  [{ allowed: true, may_change: false }, false, /is allowed on WhatsApp\. Only its owner/],
+  [{ allowed: false, may_change: false }, false, /is not allowed on WhatsApp\. Only its owner/],
+]) {
+  test(`the project's switch is there only for who may change it (${JSON.stringify(allow)})`, async () => {
+    api.allow = allow
+    const host = await open()
+    await press(button(host, 'Calendar'))
+    const part = host.querySelector('.whatsapp--project')
+    assert.match(part.textContent, words)
+    const tick = part.querySelector('input')
+    assert.equal(Boolean(tick), has)
+    if (!has) return
+    assert.equal(tick.checked, allow.allowed)
+    await press(tick)
+    assert.deepEqual(asked('PUT /v1/projects/p7/whatsapp').map((a) => a.body), [{ allowed: !allow.allowed }])
+    assert.equal(part.querySelector('input').checked, !allow.allowed)
+  })
+}
+
+test('the calendar has nothing of WhatsApp when the server does not know it', async () => {
+  api.allow = null
+  const host = await open()
+  await press(button(host, 'Calendar'))
+  assert.ok(!host.querySelector('.whatsapp'))
+})

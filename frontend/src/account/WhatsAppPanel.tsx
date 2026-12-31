@@ -1,6 +1,7 @@
-/* The user's phone on WhatsApp: connect it and take it off. The phone says yes first; the last yes is pressed here. */
+/* The user's phone on WhatsApp: connect it, choose the project it asks in,
+ * take it off. The phone says yes first; the last yes is pressed here. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiDelete, apiGet, apiPost, ApiError } from '../lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost, ApiError } from '../lib/api'
 import { browserZone } from '../chat/blocks'
 import { isWaiting, numberIn, phoneWords, stepOf, type LinkCode, type WhatsAppLink } from './whatsapp.js'
 import './whatsapp.css'
@@ -116,7 +117,7 @@ export default function WhatsAppPanel() {
       {step === 'none' && (
         <>
           <p>
-            Connect your phone to your account on WhatsApp. No phone is connected.
+            Connect your phone to your account on WhatsApp, and choose the project it asks in. No phone is connected.
           </p>
           <div className="whatsapp__actions">{button('Connect', () => void begin())}</div>
         </>
@@ -189,6 +190,30 @@ export default function WhatsAppPanel() {
           <p role="status">
             {link.phone_ending ? `The phone ending ${link.phone_ending} is connected.` : 'Your phone is connected.'}
           </p>
+          {link.projects.length ? (
+            <label>
+              Project it asks in
+              <select
+                value={link.projects.some((p) => p.id === link.project_id) ? link.project_id ?? '' : ''}
+                disabled={busy}
+                onChange={(ev) => {
+                  const project_id = ev.target.value
+                  void act(async () => {
+                    await apiPatch('/v1/whatsapp', { project_id })
+                    return null
+                  })
+                }}
+              >
+                <option value="" disabled>Choose a project</option>
+                {link.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="whatsapp__note">
+              None of your projects may be used on WhatsApp yet. A project’s owner allows it under Calendar, on the
+              project’s page.
+            </p>
+          )}
           <div className="whatsapp__actions">
             {button('Disconnect', () => {
               if (window.confirm(`Disconnect ${phone}? Nothing more is sent to it.`)) void end()

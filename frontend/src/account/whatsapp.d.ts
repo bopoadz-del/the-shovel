@@ -3,6 +3,9 @@ export interface WhatsAppLink {
   phone_ending: string | null
   /** When the code of a phone not connected yet ends, in UTC. */
   code_expires_at: string | null
+  project_id: string | null
+  /** The user's projects whose answers may go over WhatsApp. */
+  projects: { id: string; name: string }[]
 }
 export interface LinkCode { code: string; url: string; minutes: number; until: number }
 export type LinkStep = 'none' | 'refused' | 'waiting' | 'code' | 'expired' | 'asked' | 'claimed' | 'active' | 'suspended'

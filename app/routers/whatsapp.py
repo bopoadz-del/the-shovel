@@ -1,11 +1,12 @@
-"""WhatsApp (app/core/whatsapp): Meta's webhook and the user's own phone.
-Every route answers 404 while the block is off.
+"""WhatsApp (app/core/whatsapp): Meta's webhook, the user's own phone, and
+which projects may go there. Every route answers 404 while the block is off.
 
 - ``GET``, ``POST /v1/whatsapp/webhook``: Meta's, with no sign-in; the
   signature over the raw bytes guards it. It stores and answers, and nothing
   is asked of Meta inside the request.
-- ``GET /v1/whatsapp``: the phone.
+- ``GET``, ``PATCH /v1/whatsapp``: the phone, and the project it asks in.
 - ``POST``, ``DELETE /v1/whatsapp/link`` and ``POST /v1/whatsapp/link/confirm``.
+- ``GET``, ``PUT /v1/projects/{id}/whatsapp``: its owner or an admin allows it.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core import features, turn_facts, users
+from app.core import features, projects, turn_facts, users
 from app.core.offload import off_loop
 from app.core.whatsapp import FEATURE, client, service, store
 from app.dependencies import require_user
@@ -101,11 +102,30 @@ def _shown(user_id: str) -> Dict[str, Any]:
         held = store.link_of(user_id)
     return {"state": held["state"] if held else None,
             "code_expires_at": held["code_expires_at"] if held else None,
-            "phone_ending": held["shown_tail"] if held else None}
+            "phone_ending": held["shown_tail"] if held else None,
+            "project_id": held["project_id"] if held else None,
+            "projects": [{"id": p["id"], "name": p["name"]} for p in service.open_projects(user_id)]}
 
 
 @router.get("/v1/whatsapp")
 async def read(auth: dict = Depends(_connected)):
+    return await off_loop(_shown, auth["user_id"])
+
+
+class Change(BaseModel):
+    project_id: str
+
+
+@router.patch("/v1/whatsapp")
+async def choose_project(change: Change, auth: dict = Depends(_connected)):
+    """The project the phone asks in from now on, in a new chat."""
+    held = await off_loop(store.link_of, auth["user_id"])
+    if held is None or held["state"] != store.ACTIVE:
+        raise HTTPException(409, "No phone is connected.")
+    if not any(p["id"] == change.project_id for p in await off_loop(service.open_projects, auth["user_id"])):
+        raise HTTPException(404, "Not found")
+    await off_loop(store.choose_project, held["id"], change.project_id)
+    service.wake()
     return await off_loop(_shown, auth["user_id"])
 
 
@@ -137,3 +157,28 @@ async def disconnect(auth: dict = Depends(_connected)):
     if not await off_loop(store.unlink, auth["user_id"]):
         raise HTTPException(404, "Not found")
     return {"status": "ok"}
+
+
+async def _project(project_id: str, auth: Dict[str, Any]) -> bool:
+    """Whether this user may change it; 404 when they cannot open it."""
+    if not await off_loop(projects.can_access_project, project_id, auth["user_id"], True):
+        raise HTTPException(404, "Not found")
+    return await off_loop(projects.may_change_calendar, project_id, auth["user_id"], auth.get("role"))
+
+
+@router.get("/v1/projects/{project_id}/whatsapp")
+async def read_project(project_id: str, auth: dict = Depends(_connected)):
+    may_change = await _project(project_id, auth)
+    return {"allowed": await off_loop(store.allowed, projects.storage_project_id(project_id)), "may_change": may_change}
+
+
+class Allow(BaseModel):
+    allowed: bool
+
+
+@router.put("/v1/projects/{project_id}/whatsapp")
+async def allow_project(project_id: str, allow: Allow, auth: dict = Depends(_connected)):
+    if not await _project(project_id, auth):
+        raise HTTPException(403, "Only the project's owner or an admin can change this.")
+    await off_loop(store.allow_project, projects.storage_project_id(project_id), auth["user_id"], allow.allowed)
+    return {"allowed": allow.allowed, "may_change": True}
