@@ -385,6 +385,20 @@ def test_code_in_a_quote_is_read_with_its_quote(markdown, text):
     assert render.as_text(markdown) == text
 
 
+@pytest.mark.parametrize("inside", ["\u2028", "\u2029", "\x0b", "\x0c", "\x85", "\x1c", "\x1d", "\x1e"])
+def test_a_line_ends_where_the_page_ends_it_and_not_inside_a_cell(inside):
+    """render.as_text: these are no ends of a line on the page, so the cells after them keep their columns."""
+    table = f"| Item | Note | Qty | Rate |\n|---|---|---|---|\n| Slab | C40{inside}wet | 5 | 1250 |"
+    assert render.as_text(table) == f"Item: Slab; Note: C40{inside}wet; Qty: 5; Rate: 1250"
+
+
+@pytest.mark.parametrize("end", ["\r\n", "\r", "\n"])
+def test_every_end_of_a_line_that_the_page_knows_is_one(end):
+    """render.as_text"""
+    assert render.as_text(end.join(["Before", "", "| Item | Rate |", "|---|---|", "| Slab | 1,250 |", "| Beam | 2,300 |"])) == (
+        "Before\n\nItem: Slab; Rate: 1,250\nItem: Beam; Rate: 2,300")
+
+
 @pytest.mark.parametrize("row,cells", [
     ("| a | b |", ["a", "b"]), ("a | b", ["a", "b"]), ("  | a |  ", ["a"]), (r"a \| b | c", ["a | b", "c"]), ("a \\\\| b", ["a \\\\", "b"]),
     ("a || b", ["a", "", "b"]), ("a ||", ["a", ""]), ("||", [""]), ("|", []), ("| `x | y` |", ["`x", "y`"]), ("", [])])
