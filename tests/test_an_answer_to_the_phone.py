@@ -69,7 +69,7 @@ def test_every_figure_of_the_answer_reaches_the_phone_and_none_is_new(meta, answ
         text = "\n".join(re.sub(r"^\(\d/\d\) ", "", b) for b in body)
         assert 1 < len(body) <= render.MOST or len(answer) < render.SIZE
         assert sorted(re.findall(figures, text)) == sorted(re.findall(figures, answer))
-        assert "Rate" not in answer or "Break out slab 7; Unit m²; Qty 91; Rate 7.75; Amount 7001" in text
+        assert "Rate" not in answer or "Break out slab 7; Unit: m²; Qty: 91; Rate: 7.75; Amount: 7001" in text
 
 
 @pytest.mark.parametrize("states,ends", [
