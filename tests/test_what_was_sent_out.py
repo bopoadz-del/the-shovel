@@ -284,6 +284,36 @@ def test_a_deleted_chat_takes_back_what_has_not_left(out, how_many):
     assert (_now(gone)["state"], _now(other)["state"]) == (SENT, WAITING)
 
 
+@pytest.mark.parametrize("names", [("1",), ("1", "2")])
+def test_a_deleted_chat_takes_back_an_answer_whose_parts_are_not_written(out, names):
+    """deliveries.forget_chat, deliveries.split"""
+    chat = agent_memory.new_workspace_chat_id("p")
+    agent_memory.get_or_create_conversation(chat, "a", owner_id=out.user)
+    early = datetime.now(timezone.utc) - timedelta(minutes=5)
+    held, silent, going = (out.row(chat=chat) for _ in range(3))
+    alone = out.row(WRITING, chat=chat, message_id=None)  # one message by itself: it may have left
+    assert deliveries.take(held) and deliveries.take(silent, early) and deliveries.take(going)
+    sent, *_ = deliveries.split(going, ("1", "2"))
+    assert deliveries.take(sent)
+    agent_memory.delete_conversation(chat)
+    assert [_now(r)["error_code"] for r in (held, silent)] == ["chat_deleted"] * 2
+    assert deliveries.split(held, names) == [] and deliveries.split(silent, names) == []
+    assert not {held["id"], silent["id"], going["id"]} & {r["id"] for r in deliveries.to_send(held["kind"], datetime.now(timezone.utc))}
+    assert [p["state"] for p in deliveries.parts(going)] == [WRITING, FAILED]
+    assert (_now(alone)["state"], _now(going)["state"]) == (WRITING, WRITING)
+
+
+@pytest.mark.parametrize("names", [("1",), ("1", "2")])
+def test_only_who_holds_a_delivery_writes_its_parts(out, names):
+    row = out.row()
+    late = dict(row)
+    assert deliveries.take(late, datetime.now(timezone.utc) - timedelta(minutes=5))
+    row = _now(row)
+    assert deliveries.take(row)  # its process went silent and another took it
+    assert deliveries.split(late, names) == []
+    assert [p["part"] for p in deliveries.split(row, names)] == list(names)
+
+
 @pytest.mark.parametrize("hours,parted,late", [(5, False, False), (7, False, True), (7, True, False)])
 def test_the_clean_up_closes_what_waited_too_long(out, hours, parted, late):
     """deliveries.clean_up"""
