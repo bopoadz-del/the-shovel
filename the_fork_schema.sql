@@ -323,3 +323,31 @@ CREATE TABLE timed_action_runs (
 CREATE INDEX ix_timed_action_runs_user_id ON timed_action_runs (user_id);
 CREATE INDEX idx_timed_action_runs_state ON timed_action_runs (state, due_at);
 CREATE INDEX idx_timed_action_runs_chat ON timed_action_runs (conversation_id);
+
+-- ── what was sent off the platform (alembic 0048) ───────────────────────────
+
+CREATE TABLE deliveries (
+    id              TEXT PRIMARY KEY,
+    key             TEXT NOT NULL UNIQUE,
+    user_id         TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    project_id      TEXT,
+    conversation_id TEXT,
+    message_id      TEXT,
+    kind            TEXT NOT NULL,
+    target          TEXT NOT NULL,
+    part            TEXT NOT NULL,
+    state           TEXT NOT NULL,
+    attempt         INTEGER NOT NULL DEFAULT 1,
+    worker          TEXT,
+    beat_at         TEXT,
+    outside_id      TEXT,
+    error_code      TEXT,
+    counts          TEXT,
+    gone_at         TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX ix_deliveries_user_id ON deliveries (user_id);
+CREATE INDEX idx_deliveries_state ON deliveries (state, kind);
+CREATE INDEX idx_deliveries_chat ON deliveries (conversation_id);

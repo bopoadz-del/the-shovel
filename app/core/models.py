@@ -868,6 +868,40 @@ class TimedActionRun(Base):
     seen_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class Delivery(Base):
+    """deliveries table: what was sent off the platform for a user, or is
+    agreed and waits (app/core/deliveries.py). Ids, counts and a state, never
+    contents. Migration 0048."""
+
+    __tablename__ = "deliveries"
+    __table_args__ = (Index("idx_deliveries_state", "state", "kind"), Index("idx_deliveries_chat", "conversation_id"))
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    #: Unique, so one thing agreed is one row whoever writes it.
+    key: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    target: Mapped[str] = mapped_column(String, nullable=False)
+    #: "" is the whole; its parts are "1", "2", ...
+    part: Mapped[str] = mapped_column(String, nullable=False, default="")
+    #: waiting | writing | sent | delivered | read | failed | unknown
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    outside_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String, nullable=True)
+    counts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When its chat was cleared or deleted while it had this row: nothing is started for it from then on.
+    gone_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class IngestionJob(Base):
     """ingestion_jobs table — tracks async document ingestion status.
 
