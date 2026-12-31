@@ -22,6 +22,7 @@ pytestmark = pytest.mark.usefixtures("on")
 @pytest.mark.parametrize("stored", ["answer", "question", "nothing"])
 @pytest.mark.parametrize("question", QUESTIONS)
 def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web, meta, model, stored, question):
+    """service._recover"""
     user = person()
     project = project_of(user)
     sender = connected(user, project)
@@ -32,8 +33,7 @@ def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web
     place(held["id"], project, chat)
     store.move(store.about(message["id"]), store.NEW, state=store.RUNNING, conversation_id=chat)
     agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=user["id"])
-    if stored != "nothing":
-        agent_memory.append_message(chat, "user", question)
+    asked = agent_memory.append_message(chat, "user", question)["id"] if stored != "nothing" else None
     if stored == "answer":
         agent_memory.append_message(chat, "assistant", "It is 42 days.")
     work(looks=2)
@@ -41,6 +41,8 @@ def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web
     assert model.sent == []
     if stored == "answer":
         assert "It is 42 days." in wa.words(said[0]) and len(wholes(user)) == 1
+        (row,) = store.inbound(WhatsAppInbound.message_id == store.about(message["id"]))
+        assert row["said_id"] == asked  # so that no equal question takes it for its own
         return
     (again,) = said
     assert "Ask again" in wa.buttons(again)
