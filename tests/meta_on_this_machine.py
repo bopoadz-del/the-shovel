@@ -88,8 +88,13 @@ def buttons(message):
 
 # -- what Meta posts to us --------------------------------------------------
 
-def message(sender, message_id=None, text=None, button=None, phone="971500001234", **more):
-    raw = {"from": phone, "from_user_id": sender, "id": message_id or f"wamid.{os.urandom(6).hex()}", "timestamp": str(int(time.time()))}
+def number_of(sender):
+    """Each person has a number of their own, as on WhatsApp."""
+    return f"971{int(hashlib.sha256(sender.encode()).hexdigest()[:8], 16) % 10 ** 8:08d}1234"
+
+
+def message(sender, message_id=None, text=None, button=None, phone=None, **more):
+    raw = {"from": number_of(sender) if phone is None else phone, "from_user_id": sender, "id": message_id or f"wamid.{os.urandom(6).hex()}", "timestamp": str(int(time.time()))}
     if text is not None:
         raw.update(type="text", text={"body": text})
     elif button is not None:

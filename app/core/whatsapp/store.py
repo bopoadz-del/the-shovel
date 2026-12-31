@@ -255,11 +255,9 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
             session.rollback()
             return
         _alone(session, f"sender:{sender}")
-        whose = Link.wa_user_id == sender if sender else Link.id == (_link_of_number(session, phone) if message["moved"] else None)
-        held = session.execute(select(Link).where(whose).with_for_update()).scalar_one_or_none()  # a press just taken moves the phone
-        if held is not None and held.state != SUSPENDED and (
-                message["moved"] or phone and held.phone_enc and unseal(held.phone_enc) != phone):
-            held.state, held.code_hash = SUSPENDED, None  # the number changed hands or changed, also while it is connected
+        if phone:
+            _alone(session, f"number:{phone}")
+        held = _changed_hands(session, sender, phone, message["moved"])
         if held is not None and held.state == ACTIVE:
             if not _suspended_by_password(session, held):
                 row.link_id, row.kind, row.state = held.id, message["kind"], NEW
@@ -293,11 +291,31 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
         session.commit()
 
 
-def _link_of_number(session, phone: str) -> Optional[str]:
-    """The connection of a number, when Meta names nobody else. Numbers are
-    kept sealed, so each is opened; this is asked only when a number moved."""
-    return next((link_id for link_id, sealed in session.execute(select(Link.id, Link.phone_enc).where(
-        Link.phone_enc.is_not(None))) if unseal(sealed) == phone), None)
+def _changed_hands(session, sender: str, phone: str, moved: bool) -> Optional[Link]:
+    """The sender's connection, after every connection this message speaks
+    against is suspended, finished or not: Meta says the person or the number
+    ``moved``, the person writes from another number, or another person writes
+    from the number."""
+    held = None
+    for one in session.execute(select(Link).where(or_(
+            Link.wa_user_id == sender if sender else false(), Link.id.in_(_of_number(session, phone)))).order_by(
+                Link.id).with_for_update()).scalars().all():  # a press just taken moves the phone
+        own = bool(sender) and one.wa_user_id == sender
+        held = one if own else held
+        if one.state == SUSPENDED:
+            continue
+        if moved or (phone and one.phone_enc and unseal(one.phone_enc) != phone if own else sender):
+            one.state, one.code_hash = SUSPENDED, None
+        elif own and phone and not one.phone_enc:
+            one.phone_enc, one.shown_tail = seal(phone), phone[-4:]  # it was not sent along until now
+    return held
+
+
+def _of_number(session, phone: str) -> List[str]:
+    """Every connection of a number. Numbers are kept sealed, so those that
+    end the same are opened."""
+    return [link_id for link_id, sealed in session.execute(select(Link.id, Link.phone_enc).where(
+        Link.shown_tail == phone[-4:], Link.phone_enc.is_not(None))) if unseal(sealed) == phone] if phone else []
 
 
 def _link_of_code(session, words: str, now: datetime) -> Optional[Link]:
@@ -503,12 +521,14 @@ def again_key(message_id: str) -> str:
 
 def clean_up(now: Optional[datetime] = None) -> Dict[str, int]:
     """Rows older than ``KEEP``, and each connection that was not finished
-    while its code was good, with the number and Meta's id of who sent it."""
+    while its code was good, with the number and Meta's id of who sent it. Only
+    a finished one has no time on it any more (``connect``), so what became of
+    it meanwhile is not asked."""
     init_db()
     old = _now(now) - KEEP
     with SessionLocal() as session:
         gone = {"unfinished": session.execute(delete(Link).where(
-                    Link.state.in_((PENDING, CLAIMED)), Link.code_expires_at < utc(_now(now)))).rowcount,
+                    Link.code_expires_at < utc(_now(now)))).rowcount,
                 "inbound": session.execute(delete(Inbound).where(Inbound.received_at < utc(old))).rowcount,
                 "strangers": session.execute(delete(Stranger).where(
                     Stranger.replied_on < old.strftime("%Y-%m-%d"))).rowcount}
