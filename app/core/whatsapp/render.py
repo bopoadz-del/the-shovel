@@ -31,6 +31,7 @@ _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"), re.compile(r" "))
 #: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
 _BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
+_LINES = re.compile(r"\r\n|\r|\n")
 _QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
 _LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:\"([^\"]*)\"|'([^']*)'))?\s*\)")
@@ -260,7 +261,8 @@ def _read(lines: Sequence[str]) -> Tuple[Dict[int, int], Dict[int, Tuple[int, st
 
 
 def as_text(markdown: str) -> str:
-    lines = (markdown or "").splitlines()
+    # Divided where the page ends a line and nowhere else: not at a form feed or a line separator inside a cell.
+    lines = _LINES.split(markdown or "")
     code, tables = _read(lines)
     return "\n".join(_said(list(lines), 0, len(lines), lines, code, tables)).strip()
 
