@@ -138,6 +138,10 @@ CHANGING = [
     'op.add_column("people", sa.Column("place", sa.String(), nullable=False))',
     'op.add_column("people", sa.Column("place", sa.String(), unique=True))', 'op.add_column("people", place)',
     'op.add_column("people", sa.Column("place", sa.String(), sa.CheckConstraint("place > 1")))',
+    'op.add_column("people", sa.Column("place", sa.String(), nullable=False, server_default=None))',
+    'op.add_column("people", sa.Column("place", sa.String(), **more))', 'op.add_column("people", sa.Column("place", *more))',
+    TABLE + "\nsa.Table('people', sa.MetaData()).drop(conn)", TABLE + "\nsa.MetaData().drop_all(op.get_bind())",
+    TABLE + "\nother = conn", TABLE + "\ndowngrade()",
     TABLE + "\nhelp_with(op)", "pass", "x = ("]
 
 
@@ -161,6 +165,8 @@ def test_a_migration_that_does_anything_else_runs_everything(small, up):
 @pytest.mark.parametrize("path, status, text", [
     ("alembic/versions/0001_first.py", "M", _migration(TABLE)), ("alembic/versions/0001_first.py", "D", None),
     ("alembic/env.py", "A", _migration(TABLE)), ("alembic/versions/notes.sql", "A", "x"),
+    ("alembic/versions/2.py", "A", _migration(TABLE + "\no.drop_table('people')", "from alembic import op as o")),
+    ("alembic/versions/2.py", "A", _migration(TABLE + "\ndrop_table('people')", "from alembic.op import drop_table")),
     ("alembic/versions/2.py", "A", _migration(TABLE, "from app.core import models")),
     ("alembic/versions/2.py", "A", _migration("o.drop_table('people')", "from alembic import op as o"))])
 def test_only_a_new_migration_that_shows_all_it_does_counts_as_adding(path, status, text):

@@ -80,7 +80,6 @@ EVERY_TEST = (
 )
 MIGRATIONS = "alembic/versions/"
 ADDS = {"create_table", "create_index", "add_column", "get_bind"}  # alembic operations that only add
-RUNS_SQL = {"execute", "executemany", "exec_driver_sql", "scalar", "scalars", "connection", "cursor"}
 SUITE = ("tests/", "--ignore=tests/browser")
 NOT_IN_SUITE = "tests/browser/"
 FAR_BEHIND = 25  # commits on main since the map was built
@@ -105,7 +104,7 @@ def only_adds(path: str, status: str, new: str | None) -> bool:
     it are reached through the code that does, and every PostgreSQL job runs
     the migration before its first test. Whatever is not plainly one of these
     (SQL of its own, a change, a removal) is not."""
-    if status != "A" or not path.startswith(MIGRATIONS) or not path.endswith(".py"):
+    if status != "A" or not path.startswith(MIGRATIONS):
         return False
     try:
         tree = ast.parse(new or "")
@@ -116,14 +115,14 @@ def only_adds(path: str, status: str, new: str | None) -> bool:
     for node in nodes:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
-            if any(n.partition(".")[0] not in ("alembic", "sqlalchemy", "__future__") for n in names):
+            if any(n != "alembic" and n.partition(".")[0] not in ("sqlalchemy", "__future__") for n in names):
                 return False
-            if any(a.name == "op" and a.asname for a in node.names):
+            if any(a.asname for a in node.names if "alembic" in (a.name, *names)):
                 return False
     of_op = {id(n.value): n.attr for n in nodes if isinstance(n, ast.Attribute)}
     if any(isinstance(n, ast.Name) and n.id == "op" and of_op.get(id(n)) not in ADDS for n in nodes):
         return False
-    if any(isinstance(n, ast.Attribute) and n.attr in RUNS_SQL for n in nodes):
+    if any(isinstance(n, ast.Name) and n.id == "downgrade" for n in nodes) or not _only_looks(nodes):
         return False
     calls = [(n.func.attr, n) for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and isinstance(n.func.value, ast.Name) and n.func.value.id == "op"]
@@ -131,6 +130,17 @@ def only_adds(path: str, status: str, new: str | None) -> bool:
         return False
     made = {ast.dump(c.args[0]) for name, c in calls if name == "create_table" and c.args}
     return all(_adds_safely(name, call, made) for name, call in calls)
+
+
+def _only_looks(nodes: Sequence[ast.AST]) -> bool:
+    """Whether the connection is asked only what is there: it goes to
+    ``inspect`` and nowhere else, so nothing but ``op`` can write."""
+    looked = {id(a) for n in nodes if isinstance(n, ast.Call) and ast.unparse(n.func).rpartition(".")[2] == "inspect" for a in n.args}
+    binds = {id(n) for n in nodes if isinstance(n, ast.Call) and ast.unparse(n.func) == "op.get_bind"}
+    held = [n for n in nodes if isinstance(n, ast.Assign) and id(n.value) in binds]
+    names = {t.id for n in held for t in n.targets if isinstance(t, ast.Name)}
+    return binds <= looked | {id(n.value) for n in held} and all(
+        id(n) in looked for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in names)
 
 
 def _adds_safely(name: str, call: ast.Call, made: set[str]) -> bool:
@@ -148,7 +158,9 @@ def _adds_safely(name: str, call: ast.Call, made: set[str]) -> bool:
     bound = given.keys() & {"unique", "primary_key"} or any(
         isinstance(a, ast.Starred) or (isinstance(a, ast.Call) and "Constraint" in ast.unparse(a.func)) for a in column.args)
     may_be_empty = "nullable" not in given or (isinstance(given["nullable"], ast.Constant) and given["nullable"].value is True)
-    return not bound and (may_be_empty or "server_default" in given)
+    default = given.get("server_default")
+    filled = default is not None and not (isinstance(default, ast.Constant) and default.value is None)
+    return not bound and (may_be_empty or filled)
 
 
 class CannotKnow(Exception):
