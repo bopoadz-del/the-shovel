@@ -75,7 +75,7 @@ def test_an_unknown_sender_gets_one_reply_that_day_and_nothing_of_theirs_is_kept
     assert [wa.words(m) for m in meta.to(sender)] == [service._fixed_reply()]
     kept = json.dumps([rows_of(t) for t in (WhatsAppInbound, WhatsAppStranger, Delivery)], default=str, ensure_ascii=False)
     assert words not in kept and words not in caplog.text and sender not in kept and sender not in caplog.text
-    assert "971500001234" not in kept and all(r["reply_to_enc"] is None for r in rows_of(WhatsAppInbound))
+    assert wa.number_of(sender) not in kept and all(r["reply_to_enc"] is None for r in rows_of(WhatsAppInbound))
     service.take_in(wa.payload([wa.message(sender, text="tomorrow")]), now + timedelta(days=1))
     work(lambda: now + timedelta(days=1))
     assert len(meta.to(sender)) == 2
