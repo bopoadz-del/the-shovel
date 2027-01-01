@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -385,3 +387,20 @@ def test_a_run_offers_send_again_only_where_it_is_taken(web, meta, model, stoppe
     (run,) = web.get(f"/v1/timed-actions/{item['id']}/runs", headers=head).json()["runs"]
     assert [d["again"] for d in run["deliveries"]] == [not stopped]
     assert web.post(f"/v1/deliveries/{whole['id']}/again", headers=head).status_code == (409 if stopped else 200)
+
+
+@pytest.mark.parametrize("callers", [2, 4])
+def test_first_calls_at_the_same_moment_create_the_table_one_after_another(monkeypatch, callers):
+    """timed_actions.init_db"""
+    inside, most = [], []
+
+    def create(**_how):
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.05)
+        inside.pop()
+    monkeypatch.setattr(timed_actions.TimedAction.__table__, "create", create)
+    monkeypatch.setattr(timed_actions, "_initialized_for_url", None)
+    with ThreadPoolExecutor(callers) as pool:
+        list(pool.map(lambda _n: timed_actions.init_db(), range(callers)))
+    assert set(most) == {1}
