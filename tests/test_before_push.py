@@ -52,6 +52,10 @@ HERE = "HERE = Path(__file__).resolve().parent\nROOT = HERE.parents[1]\n"
     # by module
     'setattr("scripts.x.f", None)', 'M = "scripts.x"\nsetattr(f"{M}.f", None)', 'import_module("scripts." + "x")',
     "from scripts import x", 'sys.path.insert(0, "scripts")\nimport x',
+    # the folder is not known here and the file's name is put in later
+    'def load(stem):\n    return Path(folder(), stem + ".py")\nload("x")', 'def load(root, name):\n    return root / f"{name}.py"\nload(1, "x")',
+    # what is not known is joined on with no "/" of its own
+    'def f(root):\n    open(root + "scripts/x.py")', 'def f(root):\n    open(root + "x.py")', 'def f(root):\n    open(f"{root}scripts/x.py")',
 ])
 def test_a_file_named_in_the_code_is_named_however_its_path_is_put_together(text):
     one = bp.names_in("tests/sub/test_a.py", text)
@@ -65,6 +69,9 @@ def test_a_file_named_in_the_code_is_named_however_its_path_is_put_together(text
     'setattr("scripts.x_old.f", None)', 'setattr("my.scripts.x.f", None)', 'say("x")', "import x", "from other import x",
     'S = "scripts"\nS = "other"\nopen(S + "/x.py.bak")', 'def load(name):\n    return ROOT / "scripts" / f"{name}.py"\nload("y")',
     ", ".join(['A = A + "scripts"', "B = Path(__file__).parents[9]"]).replace(", ", "\n"),
+    # a name put in later that is another's, and an end that is only the end of a longer name
+    'def load(stem):\n    return Path(folder(), stem + ".py")\nload("y")', 'def load(stem):\n    return Path(folder(), stem + ".md")\nload("x")',
+    'def f(root):\n    open(root + "pts/x.py")', 'def f(root):\n    open(root + "x.pyc")', 'def f(root):\n    open(f"{root}/my-x.py")',
 ])
 def test_a_word_a_comment_or_a_longer_name_names_nothing(text):
     one = bp.names_in("tests/sub/test_a.py", text)
@@ -80,6 +87,21 @@ def test_a_word_a_comment_or_a_longer_name_names_nothing(text):
     ('open("docs/a plan (new).md")', "docs/a plan (new).md", True), ("import app.core.x", "app/core/__init__.py", True),
 ])
 def test_a_file_that_is_not_a_module_is_named_by_its_path(text, target, named):
+    assert bp.names_in("tests/sub/test_a.py", text).names(target) is named
+
+
+@pytest.mark.parametrize("text,target,named", [
+    ('for n in ("lib/deep/x.py", "b.py"):\n    (ROOT / "app" / n).read_text()', "app/lib/deep/x.py", True),
+    ('for n in ("lib/deep/x.py",):\n    open(f"app/{n}")', "app/lib/deep/x.py", True),
+    ('for m in ("lib/deep",):\n    open(f"app/{m}/x.py")', "app/lib/deep/x.py", True),
+    ('def f(a, b):\n    open(f"app/{a}/deep/{b}.py")\nf("lib", "x")', "app/lib/deep/x.py", True),
+    ('def f(a, b):\n    open(f"app/{a}/deep/{b}.py")\nf("lib", "y")', "app/lib/deep/x.py", False),
+    ('for m in ("lib/deep",):\n    open(f"app/{m}/y.py")', "app/lib/deep/x.py", False),
+    ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1926.md", True),
+    ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1927.md", False),
+    ('P = "app"\ndef f(m):\n    import_module(f"{P}.lib.{m}.x")\nf("deep")', "app/lib/deep/x.py", True),
+])
+def test_a_part_put_in_later_may_be_a_name_or_several_folders(text, target, named):
     assert bp.names_in("tests/sub/test_a.py", text).names(target) is named
 
 
@@ -130,6 +152,7 @@ OF_THE_STORE = ["tests/test_by_text.py", "tests/test_direct.py", "tests/test_dou
     # a changed conftest brings what is beside and below it
     (["tests/sub/conftest.py"], ["tests/sub/test_below.py"]),
     (["tests/conftest.py"], sorted(p for p in SOURCES if "/test_" in p)),
+    (["conftest.py"], sorted(p for p in SOURCES if "/test_" in p)),
     # a change under a watched path brings the tests it has always tripped
     (["app/agents/driver/catalogue.py"], ["tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
     (["catalogue_packs/commercial.json", "app/core/store.py"],
