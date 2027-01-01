@@ -37,12 +37,6 @@ USER_STOPPED = "The answer was stopped."
 
 _task: Optional[asyncio.Task] = None
 _runs: Set[asyncio.Task] = set()
-#: The loop the runner's tasks belong to. A task outlives its loop as a
-#: reference in ``_runs``/``_task``, but it can never run or be awaited on a
-#: different loop -- gathering one raises "attached to a different loop". A
-#: process has one loop for its life, so this only changes when a new loop
-#: takes over (a test, or a restart), where the old tasks are already dead.
-_loop_owner: Optional[asyncio.AbstractEventLoop] = None
 
 
 class _Lost(Exception):
@@ -53,22 +47,22 @@ def _clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _this_loop() -> asyncio.AbstractEventLoop:
-    """The running loop, having dropped any task the runner kept from an
-    earlier one. Those tasks are pending on a loop that is gone; they cannot
-    finish here, and awaiting them raises."""
-    global _loop_owner, _task
-    loop = asyncio.get_running_loop()
-    if loop is not _loop_owner:
-        _loop_owner = loop
-        _runs.clear()
-        _task = None
-    return loop
+def _forget_dead_loops() -> None:
+    """Forget run tasks the runner kept from an event loop that is now closed.
+    A task outlives its loop as a reference in ``_runs``, but it can never run
+    or be awaited again -- gathering one raises "attached to a different loop".
+    A process keeps one loop for its life, so this finds something only once a
+    loop has been replaced (a test, or a restart); those tasks are dead. A task
+    on another loop that is still open is left alone: a live scheduler on one
+    loop and a direct look() on another (as tests drive it) do not disturb each
+    other."""
+    for task in [t for t in _runs if t.get_loop().is_closed()]:
+        _runs.discard(task)
 
 
 async def look(clock=_clock) -> None:
     """One look: claim what is due, then start what may start."""
-    _this_loop()
+    _forget_dead_loops()
     await off_loop(store.claim_due, clock())
     while len(_runs) < AT_ONCE:
         run = await off_loop(store.take_run, clock(), uuid.uuid4().hex)
@@ -211,7 +205,6 @@ async def _loop() -> None:
 
 def start() -> None:
     global _task
-    _this_loop()
     if features.on(store.FEATURE.name) and (_task is None or _task.done()):
         _task = asyncio.create_task(_loop(), name="timed-runner")
 
