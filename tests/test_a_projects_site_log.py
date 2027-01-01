@@ -3,20 +3,23 @@ project reads it. Meta is a server on this machine (tests/meta_on_this_machine.p
 the webhook, the store and the loop are the real ones."""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
 
+from app.agents.base import site_log_tools
 from app.agents.core import tool_registry
-from app.core import agent_memory, features, projects
+from app.core import agent_memory, features, projects, turn_facts
 from app.core.db import SessionLocal
 from app.core.models import SiteEntry, SiteLog, SiteSender, WhatsAppInbound
 from app.core.whatsapp import service, site_log, store
 from tests import meta_on_this_machine as wa
-from tests.whatsapp_people import QUESTIONS, connected, kept, person, project_of  # noqa: F401 -- a fixture
+from tests.whatsapp_people import QUESTIONS, change, connected, kept, person, project_of  # noqa: F401 -- a fixture
 from tests.whatsapp_steps import meta, model, on, signed_in, web, work  # noqa: F401 -- fixtures
 
 
@@ -275,7 +278,36 @@ def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, m
     assert said["content"].endswith("Reported from site, not verified: Site log") and "Calculated with" not in said["content"]
 
 
-@pytest.mark.parametrize("entries", [0, 2])
+@pytest.mark.parametrize("zone,local", [("Asia/Dubai", "10:29"), ("America/New_York", "01:29"), ("", "06:29")])
+def test_a_time_is_read_on_the_users_clock(web, meta, zone, local):
+    """site_log_tools.handle_read_site_log, site_log_tools._utc"""
+    owner = person()
+    project = project_of(owner)
+    code = _code(_open(web, owner, project)["url"])
+    site, sent = _someone(), datetime(2027, 1, 4, 6, 29, tzinfo=timezone.utc)
+    _join(web, site, code)
+    wa.post(web, wa.message(site, text="Slab L3: 185 m3 poured."))
+    change(SiteEntry, SiteEntry.project_id == project, sent_at="2027-01-04T06:29:00Z")
+    assert local == (sent.astimezone(ZoneInfo(zone)) if zone else sent).strftime("%H:%M")
+    hour, minute = int(local[:2]), local[3:]
+    before, after = (f"2027-01-04T{hour + step:02}:{minute}" for step in (-1, 1))
+
+    def count(**args):
+        token = turn_facts.set(turn_facts.Facts(zone=zone))
+        try:
+            got = asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+                agent=None, name="read_site_log", args=args, project_id=project)))
+        finally:
+            turn_facts._CURRENT.reset(token)
+        return got["result"].get("count", "refused")
+    assert count(since=before) == count(until=after) == count(since=before, until=after) == 1
+    assert count(since=after) == count(until=before) == 0
+    assert count(since="2027-01-04T07:29+01:00", until="2027-01-04T07:30+01:00") == 1
+    assert count(since="last week") == "refused"
+    assert count(since="0001-01-01T00:00+14:00") == "refused"
+
+
+@pytest.mark.parametrize("entries", [0, 1, 2])
 def test_a_turn_is_told_that_there_is_a_site_log_only_when_something_is_in_it(web, meta, model, entries):
     owner = person()
     project = project_of(owner, "Tower B")
@@ -288,6 +320,6 @@ def test_a_turn_is_told_that_there_is_a_site_log_only_when_something_is_in_it(we
     wa.post(web, wa.message(asker, text=QUESTIONS[0]))
     work(looks=3)
     system = "\n".join(m["content"] for m in model.sent[0] if m["role"] == "system")
-    assert (f"This project has a site log: {entries} entries" in system) == bool(entries)
+    assert (f"This project has a site log: {entries} {'entry' if entries == 1 else 'entries'} sent" in system) == bool(entries)
     assert "Note 0." not in system
 

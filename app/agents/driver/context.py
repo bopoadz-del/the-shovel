@@ -121,8 +121,8 @@ def site_log_line(project_id: Optional[str]) -> str:
         return ""
     if not held:
         return ""
-    return (f"This project has a site log: {held['count']} entries sent over WhatsApp by people on site, "
-            f"the last one sent {held['last_sent_at']} (UTC). Read them with read_site_log.")
+    return (f"This project has a site log: {held['count']} {'entry' if held['count'] == 1 else 'entries'} sent over "
+            f"WhatsApp by people on site, the last one sent {held['last_sent_at']} (UTC). Read them with read_site_log.")
 
 
 #: The teaching last built, under the key it was built from (``_teaching_key``).

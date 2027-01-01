@@ -32,7 +32,10 @@ def _utc(local: Any, zone: Optional[ZoneInfo]) -> Optional[str]:
         raise ValueError(f"{local!r} is not a time written as YYYY-MM-DD or YYYY-MM-DDTHH:MM.") from exc
     if read.tzinfo is None:
         read = read.replace(tzinfo=zone or timezone.utc)
-    return utc(read)
+    try:
+        return utc(read.astimezone(timezone.utc))
+    except OverflowError as exc:  # the first or last day there is, moved past it
+        raise ValueError(f"{local!r} is too far off to be a time in the log.") from exc
 
 
 def _shown(stored: str, zone: Optional[ZoneInfo]) -> str:
