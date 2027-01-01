@@ -8,29 +8,45 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock, blockquote, fence, heading, hr, html_block, list_block
 from markdown_it.rules_block.html_block import HTML_SEQUENCES
 
+from app.lib.markdown_docx import cells_of
+
+from app.lib.markdown_docx import CLOSES, OPENS
+
 logger = logging.getLogger(__name__)
 
 MOST = 4
 SIZE = 3500
 
-#: A bar that divides two cells. One after a backslash stands in its cell, and two backslashes are a backslash.
-_BAR = re.compile(r"\\[\\|]|(\|)")
 #: The line of rules under a table's head: for each column a run of "-", with ":" at its ends or not.
 _RULES = re.compile(r"(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?")
 #: What the page reads a line as before it reads it as a table's.
 _SOONER = (fence, blockquote, hr, list_block, html_block, heading)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
-#: Where a piece may end, the best first. A space between two digits is inside
-#: a figure, and is taken only where nothing else is left.
-_ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"), re.compile(r" "))
-#: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
-_BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
+#: Where a piece may end, the best first: where a part, a line, a sentence or a
+#: phrase ends. A point after letters and before a figure ends no sentence ("No. 5").
+_ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"(?:[!?؟]|(?<=[\d)\]*])\.|\.(?! ?\W?\d)) "), re.compile(r"[,;،؛] "))
+#: A number, with the marks that group its digits or begin its decimals.
+_NUMBER = re.compile(r"\d+(?:[.,٫٬]\d+)*")
+_WORD = re.compile(r"\S+")
+#: The rest reads the kinds of the characters (``_kinds``), not the characters.
+_POWER = re.compile(r"(?<![Aad])A?a+d(?!d)")  # "m2": its digit is part of the word
+_OWN = re.compile(r"(?:AA+|A?a+p|\$|m)[bo]* ?[bo]*$")  # what goes with the figure after it: a code, an abbreviation, money, a sign
+_NEXT = re.compile(r"(?<=[smbo])(?:AA+|A*\$m?|A?a+p|m)b?$|(?<=[Aa])m$|(?<=a)(?:AA+|Aa+p)b?$|(?<=[sm])b$")  # the same, after the sign that divides
+_WRITTEN_ON = re.compile(r"(?<=[smb])A?a+$")  # a word that the next figure is written onto: "+Rs" in "Rs735+Rs736"
+_LEADS = re.compile(r"[bmo$]*(?:AA+|A*\$)?[bmo$]*|s")
+#: Only where figures stand so close that they read as one longer than a piece:
+#: a space or a comma that does not group three digits, then any, then the size.
+_INSIDE = (re.compile(r" (?!\d{3}(?!\d))"), re.compile(r",(?!\d{3}(?!\d))"), re.compile(r" "), re.compile(r","))
+_AHEAD = 64
+#: Only where words begin and end: "__" inside a file's name, "**" of a power and a sign between two figures are not marks.
+_BOLD = re.compile(rf"{OPENS}\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*){CLOSES}|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
 _LINES = re.compile(r"\r\n|\r|\n")
 _QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
@@ -39,18 +55,6 @@ _LINK = re.compile(r"!?\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:
 _CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)|[\ue000\ue001]")
 _ADDRESS = re.compile(r"https?://[^\s<>*\ue000]+")
 _KEPT = re.compile("\ue000(\\d+)\ue001")
-
-
-def _cells(line: str) -> List[str]:
-    """The cells of one row, divided as the page divides them. What stands
-    before the first bar or after the last is a cell only when it says something."""
-    bars = [found.start(1) for found in _BAR.finditer(line) if found.group(1)]
-    cells = [line[a:b] for a, b in zip([0, *(bar + 1 for bar in bars)], [*bars, len(line)])]
-    if not cells[0].strip(" \t"):
-        cells = cells[1:]
-    if cells and not cells[-1].strip(" \t"):
-        cells = cells[:-1]
-    return [cell.strip().replace("\\|", "|") for cell in cells]
 
 
 def _line(state: StateBlock, at: int) -> str:
@@ -105,7 +109,7 @@ def _page_table(state: StateBlock, start: int, end: int, silent: bool) -> bool:
     rules = _line(state, under)
     if not _RULES.fullmatch(rules) or not ("|" in rules or ":" in rules):
         return False
-    if len(_cells(_line(state, start))) != len(re.findall(r"-+", rules)):
+    if len(cells_of(_line(state, start))) != len(re.findall(r"-+", rules)):
         return False
     last, depth, tokens = state.env.get(_AFTER, (None, 0, 0))
     if last == start and state.level < depth and not any(token.nesting == 1 for token in state.tokens[tokens:]):
@@ -256,7 +260,7 @@ def _read(lines: Sequence[str]) -> Tuple[Dict[int, int], Dict[int, Tuple[int, st
             code.update(dict.fromkeys(range(*token.map), quotes))
         elif token.type == "table_open":
             rows = token.meta["rows"]
-            tables[token.map[0]] = (token.map[1], lines[rows[0][0]][:rows[0][1]], [_cells(lines[n][at:]) for n, at in rows])
+            tables[token.map[0]] = (token.map[1], lines[rows[0][0]][:rows[0][1]], [cells_of(lines[n][at:]) for n, at in rows])
     return code, tables
 
 
@@ -308,15 +312,105 @@ def _said(texts: List[str], at: int, end: int, lines: Sequence[str], code: Dict[
     return out
 
 
+def _kinds(text: str) -> str:
+    """The kind of each character, as Unicode gives it: d a digit, A a capital,
+    a another letter, $ a currency, m a sign of mathematics or a dash, o what
+    opens, b the mark of bold, p a point, s another sign."""
+    def kind(at: int, c: str) -> str:
+        if c.isspace() or c.isdecimal():
+            return " " if c.isspace() else "d"
+        if c == "x" and not text[at + 1:at + 2].islower() and (text[at + 1:at + 2].strip() or not text[at - 1:at].isalpha()):
+            return "s"  # between two figures it is a sign
+        if c.isalpha():
+            return "A" if c.isupper() else "a"
+        what = unicodedata.category(c)
+        return {"*": "b", ".": "p"}.get(c) or {"Sc": "$", "Sm": "m", "Pd": "m", "Ps": "o", "Pi": "o"}.get(what) \
+            or ("a" if what[0] in "MN" else "s")
+
+    found = "".join(kind(at, c) for at, c in enumerate(text))
+    return _POWER.sub(lambda m: m.group(0)[:-1] + "a", found)
+
+
+def _beside(held: str) -> int:
+    """Where two figures divide that have ``held`` between them and no space:
+    after the sign, else after the unit of the first."""
+    follows = _NEXT.search(held) or _WRITTEN_ON.search(held)
+    if follows:
+        return follows.start()
+    if re.search("[Aa]", held):
+        return 0 if re.fullmatch("AA+[bo]*", held) else len(held)
+    sign = re.search(r"(?:s|b+|m)", held)
+    return sign.end() if sign else 0
+
+
+def _quantities(text: str) -> Tuple[List[int], List[int], List[int], List[int]]:
+    """Where a piece may end by its words and figures: between two words,
+    before the next quantity, at a sign between two figures with no space, and
+    where only letters stand between them. Never between a number and the word
+    beside it: of two figures with one word between them it is the first's,
+    unless that one has its own before it ("5 mm 6 mm", "SAR 5 SAR 6")."""
+    kinds = _kinds(text)
+    figures = [m for m in _NUMBER.finditer("".join("a" if k == "a" else c for c, k in zip(text, kinds)))]
+    words: List[int] = []
+    before: List[int] = []
+    signs: List[int] = []
+    letters: List[int] = []
+    edges = [(0, figures[0].start())] if figures else []
+    edges += [(a.end(), b.start()) for a, b in zip(figures, figures[1:])] + [(figures[-1].end() if figures else 0, len(text))]
+    own = False  # whether the figure before has what goes before it
+    for n, (start, end) in enumerate(edges):
+        held = kinds[start:end]
+        first, final = bool(figures) and n == 0, n == len(edges) - 1
+        found = [m.span() for m in _WORD.finditer(held)]
+        if " " not in held:
+            at = _beside(held)
+            if not first and not final:
+                (signs if re.search("[smb$]", held) or not held.islower() else letters).append(start + at)
+            own = bool(_OWN.search(held[0 if first else at:]))
+            continue
+        spaces = [m.end() for m in re.finditer(" +", held)]
+        left, right = held[:held.index(" ")], held[held.rindex(" ") + 1:]
+        inner = [held[a:b] for a, b in found if a >= spaces[0] and b < spaces[-1]]
+        if first or final or len(inner) > 1:
+            for at in spaces[0 if first or not figures else 1:len(spaces) if final else -1]:
+                a, b = held[:at].split()[-1:], held[at:].split()[:1]
+                (words if re.search("[Aa]", "".join(a)) and re.search("[Aa]", "".join(b)) else before).append(start + at)
+        else:
+            whole = inner[0] if inner else left
+            base = spaces[0] if inner else 0
+            follows = _NEXT.search(whole)
+            if follows:
+                before.append(start + base + follows.start())
+            elif inner and own and _OWN.search(whole) and not re.search(r"[A$]", right):
+                before.append(start + spaces[0])
+            elif not _LEADS.fullmatch(right):
+                before.append(start + spaces[-1] + _beside(right))
+            elif held != " " or not (re.fullmatch(r"\d{1,3}", figures[n - 1].group(0)) and re.match(r"\d{3}(?!\d)", text[end:])):
+                before.append(start + spaces[-1])
+        cut_at = max((at for at in before if at > start), default=start) - start
+        own = bool(_OWN.search(held[cut_at:].rstrip()))
+    return words, before, signs, letters
+
+
+def _end(rest: str, size: int) -> int:
+    """Where the piece that begins ``rest`` ends: at the best end there is in
+    its last two thirds, never between a figure and what belongs to it."""
+    def last(ends: Sequence[int]) -> int:
+        return max((at for at in ends if size // 3 <= at <= size), default=0)
+
+    def after(marks: Sequence["re.Pattern[str]"]) -> int:
+        return next((at for mark in marks if (at := last([m.end() for m in mark.finditer(rest, 0, size + _AHEAD)]))), 0)
+
+    return after(_ENDS) or next(filter(None, map(last, _quantities(rest[:size + _AHEAD]))), 0) or after(_INSIDE)
+
+
 def cut(text: str, size: int = SIZE) -> List[str]:
     """``text`` in pieces of at most ``size``, cut where a line ends, else
-    where a word does: never inside a figure."""
+    where a word does: never inside a figure, but one longer than a piece."""
     out: List[str] = []
     rest = text.strip()
     while len(rest) > size:
-        # Looked for one place further: whether an end is one is told by what follows it.
-        at = next((ends[-1] for mark in _ENDS
-                   if (ends := [m.end() for m in mark.finditer(rest, size // 3, size + 1) if m.end() <= size])), size)
+        at = _end(rest, size) or size
         out.append(rest[:at].rstrip())
         rest = rest[at:].lstrip()
     return [*out, rest] if rest else out
