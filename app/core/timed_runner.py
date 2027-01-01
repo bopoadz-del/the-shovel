@@ -47,22 +47,8 @@ def _clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _forget_dead_loops() -> None:
-    """Forget run tasks the runner kept from an event loop that is now closed.
-    A task outlives its loop as a reference in ``_runs``, but it can never run
-    or be awaited again -- gathering one raises "attached to a different loop".
-    A process keeps one loop for its life, so this finds something only once a
-    loop has been replaced (a test, or a restart); those tasks are dead. A task
-    on another loop that is still open is left alone: a live scheduler on one
-    loop and a direct look() on another (as tests drive it) do not disturb each
-    other."""
-    for task in [t for t in _runs if t.get_loop().is_closed()]:
-        _runs.discard(task)
-
-
 async def look(clock=_clock) -> None:
     """One look: claim what is due, then start what may start."""
-    _forget_dead_loops()
     await off_loop(store.claim_due, clock())
     while len(_runs) < AT_ONCE:
         run = await off_loop(store.take_run, clock(), uuid.uuid4().hex)

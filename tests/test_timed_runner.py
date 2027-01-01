@@ -807,26 +807,3 @@ def test_a_runs_next_try_is_held_while_the_last_one_leaves(monkeypatch, ends):
         await asyncio.wait_for(timed_runner.stop(), 4)
     asyncio.run(go())
     assert stopped == [1 - ends]
-
-
-@pytest.mark.parametrize("stranded", [1, 3])
-def test_a_run_task_left_on_a_dead_loop_is_dropped_before_the_next_look(web, stranded):
-    """timed_runner._this_loop: tasks the runner kept from a loop that is gone
-    are dropped on the next loop, not gathered (which would raise)."""
-    async def strand():
-        async def forever():
-            await asyncio.sleep(3600)
-        for _ in range(stranded):
-            timed_runner._runs.add(asyncio.create_task(forever()))
-
-    dead = asyncio.new_event_loop()
-    dead.run_until_complete(strand())
-    dead.close()
-    assert len(timed_runner._runs) == stranded  # still referenced, now on a loop that is gone
-
-    async def go():  # as tests/timed_support.run_what_is_due does it
-        await timed_runner.look(lambda: NOW)
-        await asyncio.gather(*timed_runner._runs)
-
-    asyncio.run(go())  # before the fix: RuntimeError, Future attached to a different loop
-    assert timed_runner._runs == set()
