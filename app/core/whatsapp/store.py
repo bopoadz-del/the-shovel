@@ -247,11 +247,14 @@ def allowed(project_id: Optional[str]) -> bool:
 # -- what comes in ----------------------------------------------------------
 
 def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
-            now: Optional[datetime] = None) -> None:
+            now: Optional[datetime] = None, asking: bool = True) -> None:
     """Store one message, once, and decide in the same transaction what may
     answer it. ``message``: ``id``, ``sender`` (Meta's id of the person),
     ``kind``, ``words`` and ``sent``, when the person sent it, or None: a
-    message can come days late. ``phone`` may be missing."""
+    message can come days late. ``phone`` may be missing. ``asking`` off:
+    users do not ask from their phones, so nothing is asked, connected or
+    answered, and no reply goes to an unknown sender; a site log still takes
+    what is its own."""
     from app.core.whatsapp import site_log
 
     init_db()
@@ -271,7 +274,7 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
         if phone:
             _alone(session, f"number:{phone}")
         held = _changed_hands(session, sender, phone, message["moved"])
-        if held is not None and held.state == ACTIVE:
+        if asking and held is not None and held.state == ACTIVE:
             if not _suspended_by_password(session, held):
                 row.link_id, row.kind, row.state = held.id, message["kind"], NEW
                 if _link_of_code(session, words, now) is not None:
@@ -284,11 +287,11 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
                 held.last_inbound_at = max(held.last_inbound_at or "", utc(sent))
                 session.commit()
                 return
-        if held is not None and message["kind"] == BUTTON and (
+        if asking and held is not None and message["kind"] == BUTTON and (
                 held.state in (PENDING, CLAIMED) or held.state == SUSPENDED and words == f"notme:{held.id}"):
             row.link_id, row.kind, row.state, row.body_enc = held.id, BUTTON, NEW, seal(words)
         elif sender and not message["moved"]:
-            asked = _link_of_code(session, words, now)
+            asked = _link_of_code(session, words, now) if asking else None
             if asked is not None:
                 session.flush()  # a connection just suspended here is one of those that go
                 session.execute(delete(Link).where(Link.wa_user_id == sender, Link.state != ACTIVE,
@@ -300,7 +303,7 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
                 site_log.leave(session, sender, utc(sent))  # it asks for an account now: no log keeps what it sends
             elif held is None and site_log.take(session, row, message, phone, today, sent):
                 pass  # the site log of a project has it; never of a phone that is tied to an account, in whatever state
-            elif sent > now - WINDOW and _may_reply(session, sender, today, most_a_day):
+            elif asking and sent > now - WINDOW and _may_reply(session, sender, today, most_a_day):
                 row.kind, row.state, row.reply_to_enc = STRANGER, NEW, seal(sender)
         session.commit()
 

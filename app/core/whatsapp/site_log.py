@@ -30,10 +30,10 @@ from app.core import features
 from app.core.confirm import utc
 from app.core.db import SessionLocal
 from app.core.models import Project, SiteEntry, SiteLog, SiteSender, WhatsAppInbound as Inbound
-from app.core.whatsapp import FEATURE as WHATSAPP, client, store
+from app.core.whatsapp import LINE, client, store
 
 FEATURE = features.register(features.Feature(
-    "site_log", "SITE_LOG_ENABLED", needs=WHATSAPP.needs, outside=True, requires=(WHATSAPP.name,)))
+    "site_log", "SITE_LOG_ENABLED", outside=True, requires=(LINE.name,)))
 
 ACTIVE, LEFT, BLOCKED = "active", "left", "blocked"
 #: What became of a message the site log took, kept on its inbound row. Its

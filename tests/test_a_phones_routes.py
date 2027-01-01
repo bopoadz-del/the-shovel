@@ -73,7 +73,28 @@ def test_the_page_reads_how_the_phone_stands(ends):
     assert door._shown("nobody") == {"state": None, "phone_ending": None, "code_expires_at": None, "project_id": None, "projects": []}
 
 
-@pytest.mark.parametrize("missing", ["WHATSAPP_ENABLED", *features.get("whatsapp").needs])
+@pytest.mark.parametrize("missing", ["WHATSAPP_ASK_ENABLED", *features.get("whatsapp").needs])
+def test_with_asking_off_the_number_takes_messages_in_and_nothing_else_is_there(web, meta, monkeypatch, missing):
+    """door._asking, store.receive"""
+    user = person("admin")
+    connected(user)
+    monkeypatch.delenv(missing)
+    head = signed_in(user)
+    assert web.get("/v1/whatsapp/webhook", params={"hub.mode": "subscribe", "hub.verify_token": "asked-by-the-test",
+                                                   "hub.challenge": "7"}).status_code == 200
+    for sender in ("P.1", "P.unknown"):  # the first is a connected phone, the second nobody's
+        assert wa.post(web, wa.message(sender, text="hello")).status_code == 200
+    work()
+    assert meta.sent == []  # no answer, and no fixed reply to an unknown sender
+    for method, path, body in [("get", "/v1/whatsapp", None), ("patch", "/v1/whatsapp", {"project_id": "p"}),
+                               ("get", "/v1/projects/p/whatsapp", None), ("put", "/v1/projects/p/whatsapp", {"allowed": True}),
+                               ("post", "/v1/whatsapp/link", {}), ("delete", "/v1/whatsapp/link", None),
+                               ("post", "/v1/whatsapp/link/confirm", {})]:
+        reply = getattr(web, method)(path, headers=head, **({"json": body} if body is not None else {}))
+        assert reply.status_code == 404, path
+
+
+@pytest.mark.parametrize("missing", ["WHATSAPP_ENABLED", *features.get("whatsapp_line").needs])
 def test_off_or_with_one_setting_missing_there_is_nothing(web, monkeypatch, missing):
     user = person("admin")
     connected(user)

@@ -28,7 +28,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core import deliveries, features, projects, turn_facts, users
 from app.core.models import Delivery
 from app.core.offload import off_loop
-from app.core.whatsapp import FEATURE, client, service, store
+from app.core.whatsapp import FEATURE, LINE, client, service, store
 from app.dependencies import require_user
 
 logger = logging.getLogger(__name__)
@@ -80,6 +80,13 @@ logging.getLogger("uvicorn.access").addFilter(_without_the_query)
 
 
 def _on() -> None:
+    """The number is connected: what is sent to it is taken in."""
+    if not features.on(LINE.name):
+        raise HTTPException(404, "Not found")
+
+
+def _asking() -> None:
+    """Users connect their own phones and ask from them."""
     if not features.on(FEATURE.name):
         raise HTTPException(404, "Not found")
 
@@ -90,7 +97,7 @@ async def _person(auth: Dict[str, Any] = Depends(require_user)) -> Dict[str, Any
     return auth
 
 
-async def _connected(_is_on: None = Depends(_on), auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
+async def _connected(_is_on: None = Depends(_asking), auth: Dict[str, Any] = Depends(_person)) -> Dict[str, Any]:
     return auth
 
 

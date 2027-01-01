@@ -143,7 +143,7 @@ def take_in(payload: Dict[str, Any], now: Optional[datetime] = None) -> None:
             if _said(raw, "id"):
                 message, phone = _message(raw, people)
                 store.receive(message, phone, today(now), _number("WHATSAPP_UNKNOWN_REPLIES_PER_DAY", 100),
-                              now + timedelta(microseconds=nth))
+                              now + timedelta(microseconds=nth), asking=features.on(KIND))
                 nth += 1
         for status in _list(value, "statuses"):
             ours, _, attempt = _said(status, "biz_opaque_callback_data").partition(":")
