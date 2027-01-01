@@ -21,6 +21,7 @@ import inspect
 import json
 import logging
 import os
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -51,6 +52,7 @@ PRESS_WAIT_S = 20.0
 
 _FILE_PREFIX = "confirmation-"
 _initialized_for_url: Optional[str] = None
+_init_lock = threading.Lock()
 #: The running work, held so that it is not collected while it runs.
 _running: set = set()
 
@@ -99,9 +101,10 @@ def init_db() -> None:
         return
     from app.core.users import init_db as init_users
 
-    init_users()
-    Confirmation.__table__.create(bind=engine, checkfirst=True)
-    _initialized_for_url = url
+    with _init_lock:  # two first calls at once must not both create it
+        init_users()
+        Confirmation.__table__.create(bind=engine, checkfirst=True)
+        _initialized_for_url = url
 
 
 def version_of(payload: Dict[str, Any], card: Dict[str, Any]) -> str:
