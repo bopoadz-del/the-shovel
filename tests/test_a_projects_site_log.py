@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
+from app.agents.core import tool_registry
 from app.core import agent_memory, features, projects
 from app.core.db import SessionLocal
 from app.core.models import SiteEntry, SiteLog, SiteSender, WhatsAppInbound
@@ -205,8 +206,9 @@ def test_off_it_takes_nothing_and_its_routes_are_not_there(monkeypatch, web, met
     sender = _someone()
     code = _code(_open(web, owner, project)["url"])
     _join(web, sender, code)
+    offered = "read_site_log" not in tool_registry.unavailable()
     monkeypatch.setenv(switch, "false")
-    assert not features.on("site_log")
+    assert not features.on("site_log") and offered and "read_site_log" in tool_registry.unavailable()
     assert web.get(f"/v1/projects/{project}/site-log", headers=signed_in(owner)).status_code == 404
     if switch == "SITE_LOG_ENABLED":
         wa.post(web, wa.message(sender, text="While it is off."))
