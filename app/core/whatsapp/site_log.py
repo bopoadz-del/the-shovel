@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.core import features
 from app.core.confirm import utc
@@ -50,7 +51,16 @@ WORDS = {
                "A site log takes messages from phones that are not connected.",
 }
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-_CODE = re.compile(r"\bSITE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b")
+#: What every code begins with, and the message that stands in a project's link before its code.
+_BEGINS, _HELLO = "SITE-", "Site log "
+#: A message in the form of a link's. It is one by how it is written, not by
+#: whether its code opens anything: the link's words and then a word that
+#: begins as a code does (whatever follows), the link's words and one word,
+#: or one word alone that begins as a code does. A report that names a code
+#: or a drawing ("See SITE-PLAN-REV2 for grid C.") has none of these forms.
+_LINK = re.compile(
+    rf"{_HELLO.split()[0]}\s+{_HELLO.split()[1]}\b\s*:?\s*(?:({_BEGINS}\S*)(?:\s.*)?|(\S+))|({_BEGINS}\S*)",
+    re.IGNORECASE | re.DOTALL)
 MAX_NAME = 120
 
 
@@ -72,7 +82,7 @@ def _now(now: Optional[datetime]) -> datetime:
 
 def _new_code() -> str:
     letters = "".join(secrets.choice(_LETTERS) for _ in range(8))
-    return f"SITE-{letters[:4]}-{letters[4:]}"
+    return f"{_BEGINS}{letters[:4]}-{letters[4:]}"
 
 
 def _mark(code: str) -> str:
@@ -86,7 +96,7 @@ def _shown(log: Optional[SiteLog]) -> Dict[str, Any]:
         return {"open": False, "url": None, "opened_at": None}
     number = "".join(c for c in client.setting("WHATSAPP_NUMBER") if c.isdigit())
     return {"open": True, "opened_at": log.opened_at,
-            "url": f"https://wa.me/{number}?text={quote('Site log ' + store.unseal(log.code_enc))}"}
+            "url": f"https://wa.me/{number}?text={quote(_HELLO + store.unseal(log.code_enc))}"}
 
 
 def state(project_id: str) -> Dict[str, Any]:
@@ -109,10 +119,14 @@ def set_open(project_id: str, user_id: str, is_open: bool, now: Optional[datetim
             session.add(log)
         elif not is_open and log is not None:
             session.execute(update(SiteSender).where(
-                SiteSender.project_id == project_id, SiteSender.state == ACTIVE).values(state=LEFT))
+                SiteSender.project_id == project_id, SiteSender.state == ACTIVE).values(state=LEFT, left_at=utc(_now(now))))
             session.delete(log)
             log = None
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:  # opened by another request at the same moment: its link is the one
+            session.rollback()
+            log = session.get(SiteLog, project_id)
         return _shown(log)
 
 
@@ -144,14 +158,15 @@ def senders(project_id: str) -> List[Dict[str, Any]]:
             SiteSender.project_id == project_id).order_by(SiteSender.joined_at, SiteSender.id)).scalars()]
 
 
-def set_blocked(project_id: str, sender_id: str, blocked: bool) -> bool:
+def set_blocked(project_id: str, sender_id: str, blocked: bool, now: Optional[datetime] = None) -> bool:
     """A blocked phone writes nothing to this project, also through a new
-    link. Unblocked, it has left: it writes again once it opens the link."""
+    link, and nothing it sent before that comes in late. Unblocked, it has
+    left: it writes again once it opens the link."""
     with SessionLocal() as session:
         changed = session.execute(update(SiteSender).where(
             SiteSender.id == sender_id, SiteSender.project_id == project_id,
             SiteSender.state != BLOCKED if blocked else SiteSender.state == BLOCKED).values(
-                state=BLOCKED if blocked else LEFT)).rowcount
+                state=BLOCKED if blocked else LEFT, left_at=utc(_now(now)))).rowcount
         session.commit()
         return changed == 1
 
@@ -176,9 +191,7 @@ def entries(project_id: str, since: Optional[str] = None, until: Optional[str] =
 
 def summary(project_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """How many entries the project has and when the last one was sent; None
-    when it has none."""
-    if not project_id:
-        return None
+    when it has none, as for no project."""
     store.init_db()
     with SessionLocal() as session:
         count, last = session.execute(select(func.count(), func.max(SiteEntry.sent_at)).where(
@@ -188,13 +201,50 @@ def summary(project_id: Optional[str]) -> Optional[Dict[str, Any]]:
 
 # -- what comes in: inside the transaction of ``store.receive`` --------------------
 
+def _asked(words: str) -> Optional[str]:
+    """The word that stands where a link has its code, when the message has
+    the form of a link's; None for a report."""
+    found = _LINK.fullmatch((words or "").strip())
+    return next(w for w in found.groups() if w).strip(".,;:!?()[]<>\"'").upper() if found else None
+
+
 def log_of_code(session, words: str) -> Optional[SiteLog]:
-    """The open site log whose code is in the message."""
-    for code in _CODE.findall((words or "").upper())[:3]:
-        found = session.execute(select(SiteLog).where(SiteLog.code_hash == _mark(code))).scalar_one_or_none()
-        if found is not None:
-            return found
-    return None
+    """The open site log a message asks for: it has the form of a link's, and its code is that log's."""
+    return session.execute(_open_logs(select(SiteLog)).where(
+        SiteLog.code_hash == _mark(_asked(words) or ""))).scalar_one_or_none()
+
+
+def _open_logs(query):
+    """Without the logs of projects that were deleted and can still be restored."""
+    return query.join(Project, Project.id == SiteLog.project_id).where(Project.status != "archived")
+
+
+def leave(session, sender: str, at: str) -> Optional[str]:
+    """The phone writes to no log from ``at`` on. The project it wrote to, or
+    None. Also when it connects to an account: what it sends from then on is
+    that account's question, and is kept for no project's team."""
+    held = session.execute(select(SiteSender).where(
+        SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).with_for_update()).scalars().all()
+    for one in held:
+        one.state, one.left_at = LEFT, at
+    return held[0].project_id if held else None
+
+
+def _changed_last(session, sender: str) -> str:
+    """When the phone last joined or left a log, by the messages that did it; "" when it never did."""
+    times = session.execute(select(SiteSender.joined_at, SiteSender.left_at).where(SiteSender.wa_user_id == sender)).all()
+    return max((t for pair in times for t in pair if t), default="")
+
+
+def _wrote_to(session, sender: str, at: str) -> Optional[SiteSender]:
+    """The phone's place in the log it wrote to at ``at``: the one it writes
+    to now, when it had joined by then; else one it has left since and was in
+    at that time. Only in a log that is open now, of a project that is there;
+    never one it is blocked in."""
+    held = session.execute(_open_logs(select(SiteSender).join(SiteLog, SiteLog.project_id == SiteSender.project_id)).where(
+        SiteSender.wa_user_id == sender, SiteSender.state.in_((ACTIVE, LEFT)), SiteSender.joined_at <= at).order_by(
+            SiteSender.joined_at.desc()).with_for_update(of=SiteSender)).scalars().all()
+    return next((one for one in held if one.state == ACTIVE or (one.left_at or "") > at), None)
 
 
 def _answer(row: Inbound, kind: str, project_id: str, sender: str, in_time: bool) -> bool:
@@ -215,41 +265,51 @@ def _known(held: SiteSender, name: str, phone: str) -> None:
 
 def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str,
          sent: datetime, now: datetime) -> bool:
-    """What the site log does with a message from a phone that is connected to
-    no account. False: it is not the site log's, and the phone is an unknown
+    """What the site log does with a message from a phone that is tied to no
+    account. False: it is not the site log's, and the phone is an unknown
     sender. A blocked phone and a code that opens nothing are that too: they
-    are told nothing about the project."""
+    are told nothing about the project.
+
+    A message is taken as it would have been when it was sent, since one can
+    come late and after a later one. A link or a Leave that is older than
+    what the phone has done since changes nothing, and nothing is said. A
+    report is the log's that its phone wrote to when it sent it. A phone that
+    asks for another project and does not get in leaves the one it wrote to:
+    what it sends next is meant for the other, and is logged in neither."""
     if not on():
         return False
     sender, words, name = message["sender"], message["words"], message.get("name") or ""
-    in_time = sent > now - store.WINDOW
+    in_time, at = sent > now - store.WINDOW, utc(sent)
     if message["kind"] == store.BUTTON and words.startswith(LEAVE):
         held = session.execute(select(SiteSender).where(
             SiteSender.id == words[len(LEAVE):], SiteSender.wa_user_id == sender,
             SiteSender.state == ACTIVE).with_for_update()).scalar_one_or_none()
         if held is None:
             return False
-        held.state = LEFT
+        if at < held.joined_at:
+            return True  # pressed before it joined again
+        held.state, held.left_at = LEFT, at
         return _answer(row, LEFT_NOW, held.project_id, sender, in_time)
-    log = log_of_code(session, words) if message["kind"] == store.TEXT else None
-    if log is not None:
-        held = session.execute(select(SiteSender).where(
+    if message["kind"] == store.TEXT and _asked(words) is not None:
+        if at < _changed_last(session, sender):
+            return True  # a link sent before what the phone has done since
+        log = log_of_code(session, words)
+        held = log and session.execute(select(SiteSender).where(
             SiteSender.project_id == log.project_id, SiteSender.wa_user_id == sender).with_for_update()).scalar_one_or_none()
-        if held is not None and held.state == BLOCKED:
-            return False
-        session.execute(update(SiteSender).where(
-            SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).values(state=LEFT))
+        left = leave(session, sender, at)
+        if log is None or (held is not None and held.state == BLOCKED):
+            return left is not None and _answer(row, LEFT_NOW, left, sender, in_time)
         if held is None:
-            held = SiteSender(id=uuid.uuid4().hex, project_id=log.project_id, wa_user_id=sender, joined_at=utc(now))
+            held = SiteSender(id=uuid.uuid4().hex, project_id=log.project_id, wa_user_id=sender)
             session.add(held)
-        held.state = ACTIVE
+        held.state, held.joined_at, held.left_at = ACTIVE, at, None
         _known(held, name, phone)
         return _answer(row, JOINED, log.project_id, sender, in_time)
-    held = session.execute(select(SiteSender).join(SiteLog, SiteLog.project_id == SiteSender.project_id).where(
-        SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).with_for_update()).scalar_one_or_none()
+    held = _wrote_to(session, sender, at)
     if held is None:
         return False
-    _known(held, name, phone)
+    if held.state == ACTIVE:
+        _known(held, name, phone)
     if message["kind"] != store.TEXT:
         return _answer(row, NOT_TEXT, held.project_id, sender, in_time)
     logged = session.execute(select(func.count()).select_from(SiteEntry).where(
@@ -258,7 +318,7 @@ def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str,
         told, held.told_full_on = held.told_full_on == today, today
         return _answer(row, FULL, held.project_id, sender, in_time and not told)
     session.add(SiteEntry(id=uuid.uuid4().hex, project_id=held.project_id, sender_id=held.id, message_id=row.message_id,
-                          body_enc=store.seal(words[:store.MAX_WORDS]), sent_at=utc(sent), received_at=row.received_at))
+                          body_enc=store.seal(words[:store.MAX_WORDS]), sent_at=at, received_at=row.received_at))
     return _answer(row, ENTRY, held.project_id, sender, in_time)
 
 

@@ -2121,15 +2121,16 @@ def test_a_question_set_in_the_chat_runs_after_the_press_and_answers_in_its_own_
 
     from app.agents.core import tool_registry
     from app.agents.driver import llm
-    from app.core import agent_memory, confirm, users
+    from app.core import agent_memory, confirm, timed_runner, users
     from app.core import projects as store
     from app.core.privileges import set_caller_user
     from app.main import app
     from tests._fixture_values import PASSWORD
     from tests.lane5_core_support import install_driver_stream
-    from tests.timed_support import run_what_is_due
+    from tests.timed_support import nothing_is_left, run_what_is_due
 
     monkeypatch.setenv("SCHEDULER_ENABLED", "true")
+    monkeypatch.setattr(timed_runner, "start", lambda: None)  # the one runner here is this test's, at its own time
     monkeypatch.setenv("DRIVER_MODE", "request")
     install_driver_stream(monkeypatch)
     asked = []
@@ -2165,6 +2166,7 @@ def test_a_question_set_in_the_chat_runs_after_the_press_and_answers_in_its_own_
     with TestClient(app) as client:  # the server as it starts: its catalogue and tables are up
         token = client.post("/v1/users/login", json={"email": email, "password": PASSWORD}).json()["token"]
         head = {"Authorization": f"Bearer {token}"}
+        nothing_is_left()  # at this test's time every item of an earlier test is due
         asyncio.run(chain())
         (item,) = items()
         (run,) = client.get(f"/v1/timed-actions/{item['id']}/runs", headers=head).json()["runs"]
