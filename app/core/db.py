@@ -99,6 +99,18 @@ def _sqlite_enable_foreign_keys(dbapi_conn: Any, _connection_record: Any) -> Non
         cursor.close()
 
 
+def add_missing_columns(table: str, **columns: str) -> None:
+    """Give an older SQLite table the columns it lacks, each by name with its
+    SQL type. Postgres gets them from Alembic."""
+    if not get_database_url().startswith("sqlite"):
+        return
+    with get_engine().begin() as conn:
+        have = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if have and name not in have:
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
 def get_engine() -> Engine:
     """Return a cached engine for the current DATABASE_URL / DATA_DIR."""
     return _engine_for_url(get_database_url())

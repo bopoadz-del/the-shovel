@@ -225,10 +225,10 @@ def _tool_entries() -> List[Dict[str, Any]]:
     for name, spec in sorted(tool_registry._TOOLS.items()):
         if name not in offered:
             continue
-        described = ((spec.schema or {}).get("function") or {}).get("description") or ""
+        described = ((tool_registry.schema_of(spec) or {}).get("function") or {}).get("description") or ""
         entry = _entry(
             "tool", name, name=spec.display_name,
-            inputs=[_input(k, p) for k, p in (spec.params or {}).items()],
+            inputs=[_input(k, p) for k, p in tool_registry.params_of(spec).items()],
             outputs=[{"name": "result", "unit": "", "kind": spec.kind}] if spec.kind else [],
             when_to_use=spec.when_to_use, when_not=spec.when_not,
             examples=[dict(e) for e in spec.examples],
@@ -420,7 +420,7 @@ def _state_key() -> Any:
     return (tuple((s.name, id(s)) for s in formula_registry.all_specs()),
             tuple((n, id(s)) for n, s in sorted(tool_registry._TOOLS.items())),
             # A block switched on or off changes which tools are explained.
-            tuple(tool_registry.unavailable()),
+            tuple(tool_registry.unavailable()), tuple(tool_registry.params_off()),
             tuple(routes.catalogue()), id(routes.cards()),
             tuple(id(h) for h in catalog.list_hats()),
             _knowledge_state(),

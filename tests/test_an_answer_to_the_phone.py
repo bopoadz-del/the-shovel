@@ -867,3 +867,28 @@ def test_an_admin_is_told_what_whatsapp_refused_last(web, code, told):
     said = web.get("/v1/whatsapp", headers=signed_in(admin)).json()["trouble"]
     assert (said == {"reason": service.WORDS[code], "at": at}) is told
     assert "trouble" not in web.get("/v1/whatsapp", headers=signed_in(user)).json() and (door._trouble() == said)
+
+
+@pytest.mark.parametrize("case,code", [
+    ("item_gone", service.NO_ITEM),          # a timed result whose run is gone
+    ("window_closed", client.WINDOW_CLOSED),  # 24h over and no approved template
+    ("ok", None),                             # the item still sends and the window is open
+])
+def test__may_go_stops_a_timed_result_or_a_shut_window_and_passes_a_live_one(monkeypatch, case, code):
+    """service._may_go"""
+    user, held, row = _whole()
+    if case == "item_gone":
+        row = dict(row, key=f"gone-run:whatsapp:{held['id']}")  # not this message: a timed run, now gone
+    if case == "window_closed":
+        monkeypatch.delenv("WHATSAPP_READY_TEMPLATE", raising=False)
+        change(WhatsAppLink, WhatsAppLink.id == held["id"], last_inbound_at="2026-01-01T00:00:00Z")
+
+    async def go():
+        return await service._may_go(row, await service._user_of(user["id"]))
+
+    if code is None:
+        assert asyncio.run(go())["id"] == held["id"]
+    else:
+        with pytest.raises(deliveries.NotNow) as raised:
+            asyncio.run(go())
+        assert raised.value.code == code

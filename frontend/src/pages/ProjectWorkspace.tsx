@@ -2424,7 +2424,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     )}
     {whatsappOpen && (
       <Modal title="WhatsApp" onClose={() => setWhatsappOpen(false)}>
-        <WhatsAppPanel />
+        <WhatsAppPanel onChanged={() => void timed.reload()} />
       </Modal>
     )}
     {driveModalOpen && (

@@ -30,12 +30,13 @@ logger = logging.getLogger(__name__)
 
 KIND = FEATURE.name
 LOOK_S, BEAT_S, PAIR_S = 3.0, 30.0, 6.0
-NO_ACCESS, NOT_ALLOWED, NOT_CONNECTED, ANSWER_GONE = (
-    "no_access", "project_not_allowed", "not_connected", "answer_gone")
+NO_ACCESS, NOT_ALLOWED, NOT_CONNECTED, NO_ITEM, ANSWER_GONE = (
+    "no_access", "project_not_allowed", "not_connected", "item_gone", "answer_gone")
 WORDS = {
     NO_ACCESS: "You can no longer open this project.",
     NOT_ALLOWED: "This project's content may not go over WhatsApp. Its owner can allow it.",
     NOT_CONNECTED: "The phone it was to go to is no longer connected.",
+    NO_ITEM: "The timed question was paused, stopped or removed, or no longer sends to this phone.",
     ANSWER_GONE: "The answer is no longer stored.",
     client.WINDOW_CLOSED: "WhatsApp takes free messages only for 24 hours after your last one. "
                           "Write to the number first.",
@@ -252,8 +253,14 @@ async def _open_to(link_id: str, user_id: str, project_id: str, conversation_id:
 
 
 async def _may_go(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
-    """The phone, when the delivery may go out now."""
+    """The phone, when the delivery may go out now. For a timed result its
+    item must still want it there too."""
+    from app.core import timed_actions
+
     held = await _open_to(row["target"], row["user_id"], row["project_id"], row["conversation_id"], auth)
+    whose = row["key"].partition(":")[0]
+    if whose != row["message_id"] and not await off_loop(timed_actions.still_goes_to, whose, KIND, row["target"]):
+        raise deliveries.NotNow(KIND, NO_ITEM)
     if not _window_open(held, _clock()) and not client.setting("WHATSAPP_READY_TEMPLATE"):
         raise deliveries.NotNow(KIND, client.WINDOW_CLOSED)
     return held
@@ -277,6 +284,11 @@ async def _user_of(user_id: str) -> Dict[str, Any]:
     if user is None:
         raise deliveries.NotNow(KIND, NO_ACCESS)
     return act_as(user)
+
+
+def _asked_here(row: Dict[str, Any]) -> bool:
+    """The answer to a question from the phone, not a timed result."""
+    return row["key"].startswith(f"{row['message_id']}:")
 
 
 async def _messages(row: Dict[str, Any]) -> List[Message]:
@@ -306,7 +318,8 @@ async def _messages(row: Dict[str, Any]) -> List[Message]:
     url = f"{site()}/projects/{row['project_id']}?chat={row['conversation_id']}" if site() else ""
     *before, foot = render.foot(exports.cited_lines(cited), project.get("name") or "Project", url, client.MAX_BUTTONS_TEXT)
     out += [_text(p) for p in before]
-    out.append(_buttons(foot, [("chat:new", "New chat"), ("projects:", "Other project")]))
+    out.append(_buttons(foot, [("chat:new", "New chat"), ("projects:", "Other project")]) if _asked_here(row)
+               else _text(foot))
     return out
 
 
@@ -327,7 +340,7 @@ async def _send(row: Dict[str, Any]) -> None:
 async def _say_why(row: Dict[str, Any], code: str) -> None:
     """An answer asked for from the phone that may not go there any more: the
     phone is told so once, where it may still be written to."""
-    held = await off_loop(store.may_use, row["target"])
+    held = await off_loop(store.may_use, row["target"]) if _asked_here(row) else None
     if held is not None and _window_open(held, _clock()):
         await _tell(held, f"{row['id']}:why", _text(WORDS[code]), row)
 
@@ -384,7 +397,8 @@ async def deliver(row: Dict[str, Any], clock=_clock) -> None:
     if not await off_loop(deliveries.take, row, clock()):
         return
     await _send(row)
-    await _show_cards(row["target"], row["user_id"], row["conversation_id"])
+    if _asked_here(row):
+        await _show_cards(row["target"], row["user_id"], row["conversation_id"])
 
 
 def _place(user_id: str) -> Optional[deliveries.Place]:

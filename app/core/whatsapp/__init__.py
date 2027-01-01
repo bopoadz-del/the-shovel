@@ -1,4 +1,4 @@
-"""WhatsApp: a user asks from their own phone, and reads the answers there.
+"""WhatsApp: a user asks from their own phone, and results go there.
 
 ``client`` talks to Meta and to nobody else; ``store`` keeps the connected
 phones and what came in; ``render`` turns a stored answer into messages;

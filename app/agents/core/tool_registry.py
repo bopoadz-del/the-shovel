@@ -488,6 +488,29 @@ def is_available(spec: Optional[ToolSpec]) -> bool:
     return spec is None or spec.available is None or bool(spec.available())
 
 
+def params_of(spec: Optional[ToolSpec]) -> Dict[str, Any]:
+    """The tool's parameters without those of a block that is off."""
+    return {name: p for name, p in ((spec.params if spec else None) or {}).items()
+            if getattr(p, "available", None) is None or p.available()}
+
+
+def schema_of(spec: Optional[ToolSpec]) -> Optional[Dict[str, Any]]:
+    """The tool's declared schema as it is offered now (``params_of``)."""
+    schema = spec.schema if spec else None
+    off = set(((spec.params if spec else None) or {})) - set(params_of(spec))
+    if not schema or not off:
+        return schema
+    function = schema["function"]
+    kept = {n: p for n, p in function["parameters"]["properties"].items() if n not in off}
+    return {**schema, "function": {**function, "parameters": {**function["parameters"], "properties": kept}}}
+
+
+def params_off() -> List[str]:
+    """The parameters that are not offered now, each as ``tool:parameter``."""
+    load()
+    return sorted(f"{n}:{p}" for n, s in _TOOLS.items() for p in set(s.params or {}) - set(params_of(s)))
+
+
 def held_back(spec: Optional[ToolSpec]) -> bool:
     """Whether the tool saves something nobody is there to agree to: this turn
     has no one present, and the tool stores more than its own chat's things."""

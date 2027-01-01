@@ -217,10 +217,10 @@ def test_a_card_does_not_go_to_a_phone_that_may_no_longer_have_it(meta, ends):
     assert meta.to(sender) == [] and confirm.get(card["id"], user["id"])["state"] == "waiting"
 
 
-@pytest.mark.parametrize("taken", [True, False])
-def test_what_waits_for_a_press_follows_the_answer_to_the_phone_that_asked(monkeypatch, taken):
-    """service.deliver"""
-    did, row = [], {"target": "l", "user_id": "u", "conversation_id": "c"}
+@pytest.mark.parametrize("taken,of,shown", [(True, "m", True), (True, "item", False), (False, "m", False)])
+def test_what_waits_for_a_press_follows_the_answer_to_the_phone_that_asked(monkeypatch, taken, of, shown):
+    """service.deliver, service._asked_here: a timed result, keyed by its item, brings no card"""
+    did, row = [], {"target": "l", "user_id": "u", "conversation_id": "c", "message_id": "m", "key": f"{of}:l"}
 
     async def send(_row):
         did.append("sent")
@@ -231,7 +231,7 @@ def test_what_waits_for_a_press_follows_the_answer_to_the_phone_that_asked(monke
     monkeypatch.setattr(service, "_send", send)
     monkeypatch.setattr(service, "_show_cards", show)
     asyncio.run(service.deliver(row))
-    assert did == (["sent"] + [("l", "u", "c")] if taken else [])
+    assert did == ["sent"] * taken + [("l", "u", "c")] * shown
 
 
 @pytest.mark.parametrize("question,pieces", [("List the late submittals.", 0), ("List each late submittal. " * 80, 2)])

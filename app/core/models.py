@@ -828,6 +828,9 @@ class TimedAction(Base):
     state: Mapped[str] = mapped_column(String, nullable=False)
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
     next_run_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Where each result also goes, as the user agreed to it: a JSON list of
+    #: {kind, target, shown}. Migration 0050.
+    deliver_to: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     #: Failed runs in a row.
     failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[str] = mapped_column(String, nullable=False)

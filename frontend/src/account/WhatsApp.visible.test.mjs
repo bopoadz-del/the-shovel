@@ -38,11 +38,18 @@ const { AuthProvider } = await server.ssrLoadModule('/src/auth/AuthContext.tsx')
 const { ThemeProvider } = await server.ssrLoadModule('/src/theme/ThemeContext.tsx')
 
 const CHAT = 'ws-p7-1782639600000123456'
+const PHONE = { kind: 'whatsapp', target: 'k1', shown: 'WhatsApp, the phone ending 1234' }
+const item = (id, more = {}) => ({
+  id, title: `Late ${id}`, question: `What is late in ${id}?`, first_local: '2030-03-03T08:00', repeat_rule: 'FREQ=DAILY',
+  time_zone: 'Asia/Dubai', state: 'on', reason: null, repeats: 'Every day', next_shown: null, last_run: null,
+  new_results: 0, deliver_to: [], ...more,
+})
 const link = (more = {}) => ({ state: null, phone_ending: null, code_expires_at: null, project_id: null, projects: [], ...more })
 
 let api
 beforeEach(() => {
-  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [], wait: {}, sent: {}, chats: {}, listed: [], asked: [], refuse: null }
+  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [],
+    places: undefined, runs: [], cards: [], wait: {}, sent: {}, chats: {}, listed: [], asked: [], refuse: null }
   dom.window.localStorage.clear()
   dom.window.sessionStorage.clear()
   dom.window.localStorage.setItem('tf_token', 't')
@@ -71,10 +78,10 @@ globalThis.fetch = async (url, init = {}) => {
       return json({ code: 'ABCDE-FGH23', minutes: api.minutes ?? 10, url: 'https://wa.me/15550100?text=Connect%20ABCDE-FGH23' })
     case 'POST /v1/whatsapp/link/confirm': api.link = { ...api.link, state: 'active' }; return json(api.link)
     case 'DELETE /v1/whatsapp/link': api.link = link(); return json({ status: 'ok' })
-    case 'GET /v1/timed-actions': return json({ items: api.items })
+    case 'GET /v1/timed-actions': return json({ items: api.items, ...(api.places ? { places: api.places } : {}) })
     case 'POST /v1/timed-actions/preview': return json({ next: [], shown: [] })
     case 'GET /v1/deliveries': return json({ deliveries: api.sent[u.searchParams.get('conversation_id')] ?? [] })
-    case 'GET /v1/confirmations': return json({ confirmations: [] })
+    case 'GET /v1/confirmations': return json({ confirmations: api.cards })
     case 'GET /v1/projects/p7/conversations': return json({ conversations: api.listed })
     case 'GET /v1/projects/p7':
       return json({ id: 'p7', name: 'Invented quay', documents: [], held_document_count: 0, searchable_document_count: 0 })
@@ -85,7 +92,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     default:
   }
-  if (/\/runs$/.test(p)) return json({ runs: [] })
+  if (/\/runs$/.test(p)) return json({ runs: api.runs })
   if (p.startsWith('/v1/timed-actions')) return json({})
   if (/\/conversations\/[^/]+\/documents$/.test(p)) return json({ documents: [] })
   const again = /^\/v1\/deliveries\/([^/]+)\/again$/.exec(p)
@@ -430,6 +437,129 @@ test('with nothing sent, nothing is shown under the answers', async () => {
   const host = await open(`/projects/p7?chat=${CHAT}`)
   assert.match(host.querySelector('.chat-list').textContent, /An answer\./)
   assert.ok(!host.querySelector('.deliveries'))
+})
+
+const scheduler = (host) => [...host.querySelectorAll('button')].find((b) => b.textContent.startsWith('Scheduler'))
+const tick = (host) => host.querySelector('.timed__form .timed__days input')
+for (const did of ['connected', 'taken off']) {
+  test(`a phone ${did} here changes the Scheduler's places at once`, async () => {
+    api.link = link(did === 'connected' ? { state: 'claimed', phone_ending: '1234' } : { state: 'active', phone_ending: '1234' })
+    api.places = did === 'connected' ? [] : [PHONE]
+    dom.window.confirm = () => true
+    const host = await open()
+    await press(button(host, 'WhatsApp'))
+    api.places = did === 'connected' ? [PHONE] : []
+    await press(button(panel(host), did === 'connected' ? 'Yes, connect' : 'Disconnect'))
+    await press(host.querySelector('[role=dialog] [aria-label=Close]'))
+    await press(scheduler(host))
+    await press(button(host, 'Add a question'))
+    assert.equal(Boolean(tick(host)), did === 'connected')
+  })
+}
+
+for (const last of ['read', 'failed']) {
+  test(`a run's result that is going out is read again until it settles (${last})`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    api.items = [item('a')]
+    const run = (state) => [{ id: 'r1', state: 'done', due_at: '', due_shown: 'Day', conversation_id: CHAT, deliveries: [sent('d1', { state })] }]
+    api.runs = run('writing')
+    const host = await open()
+    await press(scheduler(host))
+    await press(button(host, 'Results'))
+    const reads = () => asked('GET /v1/timed-actions/a/runs').length
+    const beat = async () => { await act(async () => t.mock.timers.tick(10_000)); await settle() }
+    assert.match(host.querySelector('.timed__runs').textContent, /being sent/)
+    api.runs = run(last)
+    await beat()
+    assert.equal(reads(), 2)
+    assert.doesNotMatch(host.querySelector('.timed__runs').textContent, /being sent/)
+    await beat()
+    assert.equal(reads(), 2)
+  })
+}
+
+for (const state of ['on', 'paused']) {
+  test(`an item is changed while WhatsApp is off without a word of its phone (${state})`, async () => {
+    api.on = ['scheduler']
+    const { deliver_to: _, ...held } = item('a', { state })
+    api.items = [held]
+    const host = await open()
+    await press(scheduler(host))
+    assert.doesNotMatch(host.querySelector('.timed').textContent, /sent to|connected/)
+    await press(button(host, 'Edit'))
+    assert.ok(!tick(host) && !host.querySelector('.timed__gone'))
+    await press(button(host, 'Save and start'))
+    assert.ok(!('deliver_to' in asked('PUT /v1/timed-actions/a').at(-1).body))
+  })
+}
+
+for (const places of [[PHONE], undefined]) {
+  test(`a new question goes nowhere unless the user ticks it (${places ? 'connected' : 'nothing connected'})`, async () => {
+    api.places = places
+    const host = await open()
+    await press(scheduler(host))
+    for (const wanted of [false, true]) {
+      await press(button(host, 'Add a question'))
+      assert.equal(Boolean(tick(host)), Boolean(places))
+      if (places) assert.equal(tick(host).checked, false)
+      if (places && wanted) await press(tick(host))
+      await press(button(host, 'Save and start'))
+      const body = asked('POST /v1/timed-actions').at(-1).body
+      if (places) assert.deepEqual(body.deliver_to, wanted ? ['whatsapp'] : [])
+      else assert.ok(!('deliver_to' in body))
+    }
+  })
+}
+
+for (const [had, ticked] of [[[PHONE], true], [[], false], 
+  [[{ ...PHONE, target: 'k0', shown: 'WhatsApp, the phone ending 0000' }], false], [[{ ...PHONE, target: 'k0' }], false]]) {
+  test(`an edited item starts with its own places (${had[0]?.shown}, ${had[0]?.target})`, async () => {
+    api.places = [PHONE]
+    api.items = [item('a', { deliver_to: had })]
+    const host = await open()
+    await press(scheduler(host))
+    const gone = had.length > 0 && !ticked
+    const said = host.querySelector('.timed').textContent
+    assert.equal(/also sent to/.test(said), ticked)
+    assert.equal(said.includes(`not sent to ${had[0]?.shown}: that one is not connected`), gone)
+    await press(button(host, 'Edit'))
+    assert.equal(tick(host).checked, ticked)
+    assert.equal(host.querySelector('.timed__gone')?.textContent,
+      gone ? `Results are not sent to ${had[0].shown}: that one is not connected any more.` : undefined)
+    await press(button(host, 'Save and start'))
+    assert.deepEqual(asked('PUT /v1/timed-actions/a').at(-1).body.deliver_to, ticked ? ['whatsapp'] : [])
+  })
+}
+
+for (const [places, target, ticked] of [[[PHONE], 'k1', true], [[PHONE], 'k0', false], [undefined, 'k0', undefined]]) {
+  test(`a chat card opens with its own phone ticked, or says which it was (${places?.length}, ${target})`, async () => {
+    api.places = places
+    api.chats = { [CHAT]: talk('m1', 'Shall I?') }
+    api.cards = [{ id: 'c1', kind: 'timed_action', state: 'waiting', version: '1', message_id: 'm1', card: {
+      title: 'Late', rows: [], button: 'Start', edit: { title: 'Late', question: 'What?', deliver_to: [{ ...PHONE, target }] } } }]
+    const host = await open(`/projects/p7?chat=${CHAT}`)
+    await press(button(host.querySelector('.confirm-card'), 'Edit'))
+    assert.equal(tick(host)?.checked, ticked)
+    assert.equal(/not sent to WhatsApp, the phone ending 1234/.test(host.querySelector('.timed__gone')?.textContent), !ticked)
+    await press(button(host, 'Save and start'))
+    assert.deepEqual(asked('POST /v1/timed-actions')[0].body.deliver_to, places && (ticked ? ['whatsapp'] : []))
+  })
+}
+
+test('each run says where its result went, and is sent again only by a press', async () => {
+  api.items = [item('a')]
+  const run = (id, deliveries) => ({ id, state: 'done', due_at: '', due_shown: `Day ${id}`, conversation_id: CHAT, deliveries })
+  api.runs = [run('r2', [sent('d2', { state: 'failed', reason: 'The phone is gone.', again: true })]), run('r1', [sent('d1')]), run('r0', [])]
+  const host = await open()
+  await press(scheduler(host))
+  await press(button(host, 'Results'))
+  const lines = () => [...host.querySelectorAll('.timed__runs > li')]
+  assert.match(lines()[0].textContent, /WhatsApp: could not be sent in full\. The phone is gone\.Send again/)
+  assert.match(lines()[1].textContent, /WhatsApp: delivered$/)
+  assert.ok(!lines()[2].querySelector('.deliveries'))
+  await press(button(lines()[0], 'Send again'))
+  assert.equal(asked('POST /v1/deliveries/d2/again').length, 1)
+  assert.match(lines()[0].textContent, /WhatsApp: being sent$/)
 })
 
 for (const [last, words, more] of [['read', 'WhatsApp: read', {}], ['failed', 'WhatsApp: could not be sent in fullSend again', { again: true }]]) {
