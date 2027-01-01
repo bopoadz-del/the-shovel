@@ -9,9 +9,18 @@ encryption on) read-write at `/app/data`, which is `DATA_DIR`. The document
 byte store is therefore on EFS, and restoring it means restoring that file
 system from its backup, not copying files out of a container.
 
-Uploaded document bytes used to live only under `DATA_DIR` on that disk. A
-new task can start without them. This build adds a filesystem byte store
-and a startup guard. It does not add an S3 client.
+Uploaded document bytes used to live only under `DATA_DIR` on the container
+disk, where a new task could start without them. The app now has a filesystem
+byte store and a startup guard. It has no S3 client.
+
+## State
+
+The rollout below is done. The log of the `durable-store-rollout` run on
+15 November 2026 shows both task families set to `DOCUMENT_BYTE_STORE=efs`,
+`DOCUMENT_STORE_ROOT=/app/data` and `REQUIRE_DURABLE_DOCUMENT_STORE=1`, with
+the mount verified by the new boot. The task definition itself was not read
+again when this page was checked on 1 January 2027. The rest of this page is
+for a new environment, or for undoing the rollout.
 
 ## Do not turn the guard on before the volume exists
 
@@ -19,16 +28,17 @@ and a startup guard. It does not add an S3 client.
 
 - Unset: production boots, logs that the guard is **not enforcing**, and
   still accepts uploads on `DOCUMENT_BYTE_STORE=local` (the container disk
-  when `DATA_DIR` is not a separate mount; on the live task `DATA_DIR` is
-  the EFS mount). Setting the flag before a volume is mounted makes the process exit at
-  startup and the service will not become healthy.
+  when `DATA_DIR` is not a separate mount). Setting the flag before a volume
+  is mounted makes the process exit at startup and the service will not
+  become healthy.
 - Set to `1` only after `DOCUMENT_BYTE_STORE=efs` and the mount check
   succeeds. The check compares mount identity with the container root
   (device, mount point, filesystem type) and writes, reads, and deletes a
   probe file. A directory that merely exists is not enough.
 
-The web process and the ingest worker run the same guard
-(`app.main._validate_startup_env`).
+The web process and the queue worker (`python -m app.worker.run_worker`) run
+the same guard (`app.main._validate_startup_env`). The one-off ingest job
+does not, see below.
 
 `DOCUMENT_BYTE_STORE=efs` is checked even when the flag is unset. Leave the
 backend at `local` until the mount is actually attached. Selecting `efs`
@@ -94,7 +104,7 @@ run the startup guard yet.
 
 ## Owner steps — S3, if you choose that instead
 
-S3 is not implemented in this build. There is no client, no bucket config,
+S3 is not implemented. There is no client, no bucket config,
 and no fallback that pretends to store an object. A follow-up has to add a
 backend and these IAM actions on the document bucket, on the **task role**
 (not only the execution role):

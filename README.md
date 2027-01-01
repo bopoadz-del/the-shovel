@@ -1,130 +1,74 @@
-# The Fork (the-shovel)
+# The Shovel (the-shovel)
 
-A construction-intelligence platform: FastAPI backend + React frontend +
-Postgres with pgvector + hybrid retrieval (BM25 + vector RRF) + an
-agent runtime that handles project Q&A, BOQ extraction, drawing QTO,
-WBS generation, and cost analysis.
+A construction project assistant: upload project documents (contracts, specs, drawings, bills of quantities, programmes) and ask questions, or ask for a bill, a schedule or a take-off.
+FastAPI backend, React frontend, Postgres with pgvector, and an agent runtime that calls DeepSeek or OpenRouter. Many files in this repo still use the older names "The Fork" and "Cerebrum Blocks" for the same product.
 
-Deployed on AWS ECS.
-
-Support: [support@theshovel.ai](mailto:support@theshovel.ai). The in-app
-support form (footer → Support) emails the same address; it is read from the
-single `SUPPORT_EMAIL` config value (default `support@theshovel.ai`, see
-[.env.example](.env.example)).
+Live address: [theshovel.ai](https://theshovel.ai). Support: [support@theshovel.ai](mailto:support@theshovel.ai).
 
 ---
 
-## Where this sits
+## Status
 
-The Fork (the-shovel) was built first, by hand, from block code; its blocks
-were extracted to create the Store (cerebrum-blocks); the Factory
-(CerebrumDev.ai) was built on the Store afterwards.
-The Fork is not a Factory product.
+Checked on 1 January 2027 at commit `85c6d45`.
 
-Its role: the construction-intelligence product (theshovel.ai).
+| | |
+|---|---|
+| State | Live, and changed often |
+| Deployment | AWS ECS. A push to `main` deploys once the `tests` workflow has passed on it, also when only documents changed. When several pushes wait, only the newest is tested and deployed ([deploy-aws.yml](.github/workflows/deploy-aws.yml)) |
+| Live service | On 1 January 2027 the `health-watch` workflow got HTTP 200 from `/livez` and `/ready`, and the live build was this commit |
+| CI on this commit | `tests`, `lint`, `dependency-audit` and `Docker Build and Publish` passed, and `deploy-aws` confirmed the new build live |
+| Nightly browser tests | `browser-nightly` has failed every night since 9 December 2026. On 1 January 2027 5 tests failed and 19 passed |
+| Nightly live smoke test | `smoke-live` asks the live service for the same long answer three times. It passed on 1 January 2027. On 31 December one of the three tries got no answer |
+| Last activity | 31 December 2026: "A link to one chat opens that chat, also when it passes the sign-in page (#1137)" |
 
-The Factory assembles Store blocks into deployable vertical platforms.
-
----
-
-## What it does
-
-The Fork takes a construction project (RFP, BOD, drawings, BOQ, specs,
-schedules, reports) and gives the operator a chat surface that:
-
-- Answers document-grounded questions by retrieving from the project
-  corpus and citing the source
-- Extracts structured Bill of Quantities from PDF / XLSX / CSV
-- Runs quantity takeoff on drawings (PDF + DXF)
-- Generates CPM-validated work breakdown structures (full ES/EF/LS/LF,
-  critical path)
-- Reconciles drawing quantities against BOQ totals (variance math via
-  sympy) and produces recommendations
-- Answers engineering questions from a curated **construction knowledge
-  base** (concrete, buildings, roads/earthworks/geotech, procurement) —
-  every answer is a cited rule with provenance + a credibility tier, and
-  formula rules can be evaluated against supplied values
-- Cites real documents with confidence scores in every answer
+For the state today, see the Actions tab, and `build_sha` in `https://theshovel.ai/livez`.
 
 ---
 
-## Architecture
+## What works
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│  React frontend (frontend/src/)                                   │
-│  - 3-column workspace (left sidebar + chat + right sources)       │
-│  - SSE chat streaming with theme + dark mode                      │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │  /v1/agents/project-assistant/chat
-┌───────────────────────────────▼──────────────────────────────────┐
-│  FastAPI backend (app/)                                           │
-│  - blocks under app/blocks/ (boq_processor, drawing_qto, …)       │
-│  - Agent runtime (app/agents/) with smart_orchestrator routing    │
-│  - Hybrid retriever (BM25 + vector RRF) over the chunks table     │
-│  - JWT auth + admin-gated /v1/admin/* endpoints                   │
-└─────┬─────────────────────────┬──────────────────────────────────┘
-      │                         │
-      │  pgvector               │  HTTPS to the cloud
-      │  + tsvector GIN         │  LLM provider
-      ▼                         ▼
-┌──────────────┐         ┌──────────────────────────────┐
-│  Postgres 16 │         │  Cloud LLM via LLM_PROVIDER   │
-│  + pgvector  │         │                               │
-└──────────────┘         └──────────────────────────────┘
-```
+"Works" here means the code is there and tests in `tests/` cover it. It does not mean that every answer is right: see the next section.
 
-Storage:
-- **Postgres** — users, projects, documents, conversations, messages,
-  chunks (text + embedding + tsvector), agent_facts, hydration_runs.
-  See [docs/backup-and-recovery.md](docs/backup-and-recovery.md).
-- **Data directory** (`DATA_DIR`, `/app/data`) — uploaded source documents,
-  audit log, evidence vault, learning engine state, Google Drive OAuth
-  refresh tokens, `.secret_key` fallback.
+- **Questions about project documents.** Hybrid search (vectors plus full text) over the project's own documents, with sources shown beside the answer. A search can be kept to one document type. The end-to-end tests cover a citation that resolves to a real document, one project never seeing another's content, and refusing a figure that is not in the documents (`tests/e2e/test_f3` to `test_f5`).
+- **Bills of quantities** read from PDF, Excel and CSV, and priced (`app/blocks/boq_processor.py`, `app/lib/boq_pricing.py`).
+- **Drawing take-off** from DXF and PDF, including schedules and title blocks (`app/blocks/drawing_qto.py`, `tests/e2e/test_f6`, `test_f7`). DWG is refused with a message to export DXF or PDF.
+- **Schedules**: work breakdown, critical path (early and late dates, float) and Excel, Word and PDF export (`app/lib/pm_computations.py`, `app/routers/exports.py`). Primavera `.xer` files are read by `app/blocks/primavera_parser.py`.
+- **Calculators**: registered engineering, quantity and commercial formulas (`app/lib/construction_formulas*.py`). A formula is called certified only when it names its standard and reproduces the cases worked by hand in [tests/hand_values](tests/hand_values/README.md).
+- **Model-written code** for sums and tables, run in a restricted child process with no files and no network (`app/core/sandbox.py`, `app/core/sandbox_process.py`). The model reaches it through `app/blocks/formula_executor_v2.py`, or in driver mode through `app/agents/base/code_runner.py`. This is the only place where code from the model runs (`tests/test_code_runs_in_one_place.py`).
+- **Steps and Stop.** The chat shows each step while an answer is worked out, and the user can stop it (`tests/test_steps_from_server_to_page.py`, `tests/test_chat_stop_http.py`).
+- **Construction knowledge base** of general rules (see below).
+- **Accounts and isolation**: sign-in, project ownership checks, admin-only routes under `/v1/admin/*`, optional encryption of stored files. An admin can add users and change their role. A password change or a sign-out ends every earlier session.
+- **Deleting**: deleting a project archives it. An admin can restore it, or remove it for good with its files (`tests/test_project_purge.py`, [docs/DATA_GOVERNANCE.md](docs/DATA_GOVERNANCE.md)).
 
-Retrieval:
-- Hybrid: semantic + BM25 candidates fused via Reciprocal Rank Fusion at
-  the store layer, then re-ranked by cosine + identifier/GK signals and a
-  hard project-scope filter. `app/core/rag/retriever.py`,
-  `app/core/rag/vector_store.py`.
-- Embeddings: the shipped default is a small `model2vec` model (256-dim,
-  `app/core/rag/embeddings.py`), overridable via `RAG_EMBEDDING_MODEL`;
-  production runs `BAAI/bge-small-en-v1.5` (384-dim). The store table width
-  follows the embedder's actual dimension.
-- RAG injection gate: only the `project-assistant` agent gets per-turn RAG
-  context (`app/core/rag/inject.py`), with a confidence threshold, a daily
-  token budget, and a fallback prefix on miss.
+Only in driver mode, which is off by default (see the next section):
+
+- **Looking at a page.** The model can open one page of a project document, such as a drawing or a scan, as an image (`app/agents/base/page_view.py`, `tests/test_the_model_sees_the_page.py`).
+- **Working notes.** The model keeps notes for a project or for one user. An admin can keep or discard them on the Admin page (`app/core/llm_memory.py`, `tests/test_llm_memory_scope.py`).
+
+## What does not work, is off, or is not proven
+
+- **Not every answer carries a citation.** When the search finds nothing good enough, the answer has no source list.
+- **Quality gate not met.** The `eval-battery` workflow asks the live service a fixed question set. Its last run, on 8 November 2026, passed 23 of 29 against a bar of 27. It had not run again by 1 January 2027.
+- **Retrieval quality.** The last recall measurement in the repo is from August 2026 and was below the target. See [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md). Parts of that page are older than the code.
+- **Functions that still return nothing** are listed in [docs/KNOWN_INCOMPLETE.md](docs/KNOWN_INCOMPLETE.md): parts of the O&M manual, material deliveries from voice reports, bid comparison gaps, and three procurement analyses. `scripts/audit_stubs.py` fails CI if an empty function is not on that page.
+- **Site photo observations** are a prompt for a person to look, not a quality record. The measured recall is in [docs/PHOTO_INTELLIGENCE_EVAL.md](docs/PHOTO_INTELLIGENCE_EVAL.md).
+- **Off by default in the code:** Oracle Aconex connector (`ACONEX_ENABLED`), reranker (`RERANK_ENABLED`), layered authority ranking (`RAG_LAYERED`), background ingest worker (`INGEST_WORKER_ENABLED`), and learning engine (`LEARNING_ENGINE_ENABLED`). The settings on the live service were not checked for this page.
+- **Driver mode** (`DRIVER_MODE`), where the model picks its own tools, is off by default in the code. `DRIVER_MODE=on` turns it on for every chat turn, and `DRIVER_MODE=request` for every turn except a request that says `X-Fork-Driver: off`. A project whose profile sets `answer_path` to `catalogue` uses it whatever the setting. The live setting was not checked.
+- **Built, with a switch that is off by default** (`app/core/features.py`; an admin sees them all at `/v1/admin/features`):
+  - Scheduler, which asks a user's question again at set times (`SCHEDULER_ENABLED`)
+  - Earlier chats, where the assistant can search the user's own earlier chats of the same project (`EARLIER_CHATS_ENABLED`). It works only in driver mode. Its switch was turned on for the live service on 26 December 2026
+  - Web search (`WEB_SEARCH_ENABLED`), also only in driver mode
+  - Reading a document back from Google Drive when its file is not on the platform's disk (`SOURCE_READS_ENABLED`)
+  - Progress from site photos (`PHOTO_PROGRESS_ENABLED`)
+- **Digital twin sync** prepares a payload and sends it nowhere (`sync_status: "prepared_not_pushed"`).
+- **On-premise install** is not runnable yet: see [deploy/onprem/README.md](deploy/onprem/README.md).
+- **`scripts/test_matrix.py`**, the old "run what CI runs" script, stops with an error because the CI workflow it reads has changed. Use `scripts/before_push.py` or the commands under Tests.
 
 ---
 
-## Construction knowledge base
+## Run it locally
 
-A curated, general-purpose corpus of construction-engineering rules lives in
-[`app/knowledge/construction_kb.json`](app/knowledge/construction_kb.json)
-(human-readable mirror:
-[`docs/knowledge/construction_kb.md`](docs/knowledge/construction_kb.md)).
-It is deliberately **not** tied to any one project or region — entries cover
-concrete, buildings, roads/earthworks/geotech, and procurement, each carrying
-a credibility tier, provenance, and "verify against your spec" warnings for
-region- or project-specific values.
-
-- `app/blocks/_knowledge.py` loads/validates the corpus and exposes
-  `evaluate(rule_id, **values)` (sympy) for formula rules and
-  `search_knowledge(query, top_k, domain)` for token-overlap retrieval.
-- The `construction_advisor` block turns a natural-language question into
-  cited rule matches and evaluates the top formula when values are supplied.
-- `smart_orchestrator` routes engineering queries (mass-concrete equilibrium
-  time, compaction acceptance, dewatering, dynamic compaction, bitumen
-  content, heavy-lift uplift FOS, diaphragm wall, …) to that block.
-
-Adding rules: edit the JSON (keep entries general — `region_specific` /
-`project_specific` flags and a null `provenance.project`), then run
-`pytest tests/test_construction_kb.py` to validate every entry, formula, and
-worked example before committing.
-
----
-
-## Quickstart
+Needs Python 3.11 (`.python-version`) and Node 20. For OCR and old Word files also install the system packages in [Aptfile](Aptfile).
 
 ### 1. Backend
 
@@ -132,145 +76,183 @@ worked example before committing.
 git clone https://github.com/bopoadz-del/the-shovel.git
 cd the-shovel
 
-python -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -r requirements-rag.txt   # large: installs torch
 
-cp .env.example .env             # then fill in the required vars
-                                 # SECRET_KEY at minimum
-
-uvicorn app.main:app --reload
+cp .env.example .env
 ```
 
-`requirements.txt` is enough for everything documented here, including
-retrieval — the default embedder (`model2vec`) is a base dependency.
-`requirements-rag.txt`, `-ml` and `-cv` are optional extras
-(sentence-transformers, torch, OpenCV) and are **not** needed for the
-Quickstart. They are large; only install them if you are switching
-`RAG_EMBEDDING_MODEL` to a sentence-transformers model or running the
-vision blocks.
+Edit `.env` before the first start:
 
-No database setup is required to start. With `DATABASE_URL` unset the app
-uses a local SQLite file under `DATA_DIR` (default `./data`). Postgres +
-pgvector is the production configuration, not a local prerequisite.
-
-Check it came up:
+- Set `SECRET_KEY`. The app refuses to start without it.
+- Empty `DATABASE_URL` and `REDIS_URL`. The template holds example addresses that do not exist. With them empty the app uses a local SQLite file under `DATA_DIR` and in-process sessions.
+- Set `DEEPSEEK_API_KEY` or `OPENROUTER_API_KEY` if you want model answers. Without a key, sign-in, projects and uploads still work, but chat cannot answer.
+- Keep `ENV=development` for local use. In that mode anyone can register, and with no mail settings a new account is confirmed without an email. In production, registration is closed unless `ALLOW_OPEN_REGISTRATION` is on; on the live service it was off when last read, on 26 December 2026.
 
 ```bash
-curl http://localhost:8000/health          # -> 200 with a status payload
-open  http://localhost:8000/docs           # interactive API surface
+uvicorn app.main:app --reload    # or ./start-local.sh
+curl http://localhost:8000/health
 ```
+
+The API reference is at `http://localhost:8000/docs`.
+
+The default search model is `BAAI/bge-small-en-v1.5` (384 dimensions). It needs `sentence-transformers`, which is why `requirements-rag.txt` is in the steps, and it is downloaded from Hugging Face on first use. To avoid the large install, skip that file and set `RAG_EMBEDDING_MODEL=minishlab/potion-base-8M` in `.env`. Documents must be searched with the same model they were indexed with.
 
 ### 2. Frontend
 
-**The chat UI is a build artifact and is not committed.** The backend serves
-it only once `frontend/dist` exists, so this step is required to see the UI —
-without it you get the API and `/docs` but no chat surface.
+The built UI is not in git. Without it, `/` shows a short "Frontend build not present" page and the API still works.
 
 ```bash
 cd frontend
 npm ci
-npm run build                    # produces frontend/dist
+npm run build                    # writes frontend/dist
 ```
 
-Restart uvicorn, then open `http://localhost:8000`.
+Restart the backend and open `http://localhost:8000`. For hot reload see [frontend/README.md](frontend/README.md).
 
-For frontend development with hot reload, `npm run dev` serves on Vite's own
-port (5173). There is no dev proxy — the app calls the backend directly at
-`VITE_API_BASE`, which defaults to `http://localhost:8000`. Keep uvicorn
-running alongside it, and set `VITE_API_BASE` only if your backend is
-somewhere else.
+### Or with Docker
 
-### 3. Verify the install
-
-These are the same gates CI runs, and they take seconds:
+This starts Postgres, Redis, the app and a worker. The image build needs the photo model file, which is a release asset, so the GitHub CLI (`gh`) must be installed and signed in.
 
 ```bash
-python scripts/audit_stubs.py           # no unregistered hollow functions
-python scripts/scan_secrets.py          # no secret material in tracked files
-python scripts/scan_exception_pass.py   # no except Exception: pass
-python -m pytest tests/e2e/ -q          # the six demo flows, F1-F6
+python scripts/fetch_model.py --image
+export SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+docker compose up -d
+curl http://localhost:8000/livez
 ```
 
-`tests/e2e/` is the honest description of what this platform does: boot and
-health, the auth gate, a grounded citation that resolves to a real ingested
-document, project isolation, refusal to invent a figure that is not in the
-corpus, and a drawing going in with its schedules and title block coming out.
+For real use, also make a `.env` from `.env.example` first. Compose reads it, and sets the database and Redis addresses itself. Without a `.env` the app starts, but registration is closed, there is no model key, and only the generic blocks load.
 
-For production deploy, see [deploy/PILOT.md](deploy/PILOT.md) and
-[docs/backup-and-recovery.md](docs/backup-and-recovery.md).
-
----
-
-## API surface
-
-The platform exposes:
-
-- **Chat** — `POST /v1/agents/{agent}/chat` (and `/chat/stream` for SSE)
-- **Projects** — `POST/GET/DELETE /v1/projects` and per-project
-  `/documents`, `/conversations`, `/memory`, `/audit`
-- **Document operations** — `/v1/projects/{id}/documents/search`,
-  per-doc redline, exports
-- **Drive integration** — `/v1/projects/{id}/drive/index-folder`,
-  `/drive/import`
-- **Admin (gated)** — `/v1/admin/debug/*`, `/v1/admin/corpus/collections`,
-  `/v1/admin/corpus/bulk-insert`, `/v1/admin/training/*`
-- **Observability** — `/metrics` (Prometheus, unauth, narrow
-  request-counter set), `/v1/metrics` (admin, per-block execution
-  data), `/health`
+CI starts the same stack on a fresh clone without a `.env` (job `compose-health` in [docker-publish.yml](.github/workflows/docker-publish.yml)).
 
 ---
 
 ## Tests
 
 ```bash
-python -m pytest tests/e2e/ -q   # the six demo flows — seconds
-python -m pytest tests/ -q       # the full suite — ~35-40 minutes
-python scripts/test_matrix.py    # BOTH CI profiles — what CI green actually means
+pip install pytest-timeout pytest-xdist
+
+python -m pytest tests/e2e/ -q        # start here: boot, auth, citation, isolation, drawings
+
+# one CI profile, the full construction platform
+ENV=testing CEREBRUM_VIRGIN=false CEREBRUM_DOMAIN_KITS=construction RAG_EMBEDDING_MODEL=fake \
+  python -m pytest tests/ --ignore=tests/browser -q -n auto --dist loadfile -m "not serial"
 ```
 
-Run the E2E flows first. They are fast and they fail loudly if the install is
-wrong; the full suite is thorough but too slow to be a smoke test.
+CI runs the suite in two profiles: `virgin` (`CEREBRUM_VIRGIN=true`, generic blocks only) and `production-like` (the command above). It also runs it on Postgres 16. Some tests run in only one profile. The suite is large: each profile is split over three machines, and at the end of December 2026 each part took about 15 to 30 minutes.
 
-**Before pushing, run `scripts/test_matrix.py`, not just `pytest tests/`.** CI
-runs the suite twice — once with `CEREBRUM_VIRGIN=true` (the generic block set)
-and once with `CEREBRUM_VIRGIN=false` + `CEREBRUM_DOMAIN_KITS=construction` (the
-full platform) — and some tests only run under one of them. A plain
-`pytest tests/` covers one profile, so it can report a clean pass on a change
-that CI rejects.
+A pull request runs the tests its change can reach. A push to `main` runs all of them. A change to documents only (Markdown, `docs/`) skips them when no test and no code reads the changed files (`scripts/affected_tests_pick.py`). A file named `README.md` counts as read, because some tests name a file of that name.
 
-`test_matrix.py` reads the matrix and env straight out of
-`.github/workflows/test.yml` rather than keeping its own copy, so it cannot
-drift when the workflow changes. It exits non-zero if any profile fails.
+Before a push, one command runs the checks a pull request most often fails on, in both profiles. It needs the packages of `requirements.txt` on Python 3.11:
 
 ```bash
-python scripts/test_matrix.py --profile virgin   # one profile
-python scripts/test_matrix.py -k chaining        # extra args go to pytest
+python scripts/before_push.py            # --no-mutants leaves out the slowest step
 ```
 
-CI gates, all blocking on every PR:
+Checks that need no install and take seconds:
 
-| gate | what it enforces |
+```bash
+python scripts/audit_stubs.py           # no unregistered empty function
+python scripts/scan_exception_pass.py   # no silent except, no new silent empty return
+python scripts/scan_hardwiring.py       # no new per-case rule in app/
+python scripts/scan_repo_hygiene.py     # no documents, data or model files in git
+```
+
+`scripts/scan_secrets.py` needs the private pattern list in `SECRET_SCAN_PATTERNS`. Without it the script refuses to run, which is intended.
+
+Checks required to merge into `main`, as set on 1 January 2027:
+
+| Check | What it enforces |
 |---|---|
-| `tests` | full suite, two profiles (virgin / production-like) + a Postgres job |
-| `diff-cover` | ≥50 % of newly-changed lines covered |
-| coverage floor | overall regression floor |
-| `audit_stubs` | no hollow function that is not registered in [docs/KNOWN_INCOMPLETE.md](docs/KNOWN_INCOMPLETE.md) |
-| `scan_secrets` | no secret material in tracked files |
-| `scan_exception_pass` | zero `except Exception: pass` handlers — S110 twin; empty allowlist |
-| ruff S110 | zero silent `except: pass` handlers — baseline 0, never raise it |
-| eslint | frontend Rules of Hooks and correctness errors |
+| `test (virgin)`, `test (production-like)`, `test-postgres` (four parts), `test-timing` | The suite; at least 50% of changed lines covered on a pull request; a 25% total floor on `main` |
+| `ruff` | No undefined name and no silent `except: pass` in `app/`. Other ruff findings are only reported |
+| `eslint` | Frontend lint errors, and the frontend unit tests |
+| `integrity`, `client-pattern scan` | The scripts above, plus the secret scan |
+| `gitleaks`, `pip-audit`, `build` | No credential in the tree, known vulnerabilities in `requirements.txt`, and the Docker image builds. On a pull request the last two only do their work when the requirements, or an input of the image, changed |
 
-[docs/KNOWN_INCOMPLETE.md](docs/KNOWN_INCOMPLETE.md) is the honest register of what is
-not built. Nothing in this repository can be quietly hollow: a function is
-either implemented or it is on that page with a reason.
+`mutation-gate`, `pr-quality` and `fast` also run on pull requests but are not in the required list. Read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md) before changing code. The first rule there is no hardwiring: a failing case is never fixed by name.
 
 ---
 
-## Key references
+## How it fits together
 
-- [.env.example](.env.example) — every environment variable with
-  REQUIRED-PROD / RECOMMENDED / OPTIONAL labels
-- [docs/backup-and-recovery.md](docs/backup-and-recovery.md) — backup
-  posture + restore procedure for Postgres + data directory
-- [deploy/PILOT.md](deploy/PILOT.md) — deployment runbook
+```
+React app (frontend/)
+   |  POST /v1/agents/project-assistant/chat/stream   (server-sent events)
+FastAPI app (app/main.py, app/routers/)
+   |-- agent runtime        app/agents/runtime.py, configs in app/agents/configs/*.md
+   |-- blocks               app/blocks/, construction kit in app/containers/construction/
+   |-- calculators          app/lib/
+   |-- document search      app/core/rag/
+   |-- Postgres + pgvector (SQLite when DATABASE_URL is empty)
+   |-- document files under DATA_DIR
+   `-- model provider       DeepSeek, or OpenRouter
+```
+
+- **Search** merges vector and full-text results with Reciprocal Rank Fusion (`app/core/rag/vector_store.py`), then ranks and filters them by project (`app/core/rag/retriever.py`). Outside driver mode, any chat turn inside a project is given document context, whichever agent answers, and matches below `RAG_CONFIDENCE_THRESHOLD` (0.4) are normally dropped. In driver mode nothing is given in advance: the model searches with a tool.
+- **Model** is chosen by `LLM_PROVIDER`: `deepseek` (also the default for an empty or unknown value) or `openrouter`. `LLM_FALLBACK_PROVIDER` names the other one for outages. OpenAI, Kimi, Groq and Ollama are no longer supported, although `.env.example` and some older docs still mention them.
+- **Discipline kernels** (planning, commercial, contracts, procurement, quality, quantities, safety, design) are in `app/agents/manifests/`. Outside driver mode a router picks one, and it is always on. In driver mode the model picks.
+
+### Main folders
+
+| Path | Contents |
+|---|---|
+| `app/` | Backend |
+| `frontend/` | React app |
+| `alembic/` | Database migrations; `entrypoint.sh` runs them at container start on Postgres |
+| `catalogue/`, `catalogue_packs/` | One file per formula, kernel, knowledge entry and search tool; hints and packs for driver mode |
+| `config/` | Document types, rate card, model prices and other tables |
+| `config/not_offered.yaml` | What the platform holds but does not offer to the model, each with the reason |
+| `scripts/` | CI checks, ingest, evaluation and operations scripts |
+| `tests/` | Test suite and fixtures |
+| `deploy/` | Deployment notes and Dockerfiles, see [deploy/README.md](deploy/README.md) |
+| `docs/` | Decisions, limits, plans. Many files are dated snapshots |
+
+### Main API routes
+
+- Chat: `POST /v1/agents/{name}/chat` and `/chat/stream`; `POST /v1/chat/stream`
+- Projects: `/v1/projects`, with `/documents`, `/documents/search`, `/conversations`, `/memory` and `/audit` under each project
+- Exports: `/v1/projects/{id}/export/...` (schedule, cost BOQ, cost schedule, earned value), `/v1/projects/{id}/price-boq`
+- Google Drive: `/v1/projects/{id}/drive/index-folder`, `/drive/import`
+- Switched features: `/v1/features`. `/v1/timed-actions` (the Scheduler) answers only while its switch is on
+- Admin role only: `/v1/admin/...`
+- Health: `/livez` (process only), `/health` (always 200, with details), `/ready` (503 when it should not take traffic), `/metrics` (Prometheus counters)
+
+The full list is in `/docs` on a running copy.
+
+---
+
+## Construction knowledge base
+
+General construction rules, in [app/knowledge/construction_kb.json](app/knowledge/construction_kb.json) with a readable copy in [docs/knowledge/construction_kb.md](docs/knowledge/construction_kb.md). They cover concrete, buildings, roads and earthworks, and procurement. Each entry has a credibility tier and a provenance record, and none is tied to a project.
+
+`app/blocks/_knowledge.py` loads, searches and evaluates them. The `construction_advisor` block answers questions from them. To add a rule, edit the JSON, keep it general (`provenance.project` stays null), and run `pytest tests/test_construction_kb.py`.
+
+---
+
+## Configuration
+
+[.env.example](.env.example) explains the main variables. It does not list every variable the code reads, and some of its comments are out of date. The ones that matter most:
+
+- Required: `SECRET_KEY`. With `ENV=production` also `DATABASE_URL`, `DATA_ENCRYPTION_KEY`, `CEREBRUM_VIRGIN=false` and `CEREBRUM_DOMAIN_KITS=construction`. The app refuses to start without them.
+- Model: `LLM_PROVIDER`, `LLM_FALLBACK_PROVIDER`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`
+- Storage: `DATA_DIR`, `DOCUMENT_BYTE_STORE`, `DOCUMENT_STORE_ROOT`, `REQUIRE_DURABLE_DOCUMENT_STORE`, `REDIS_URL`. `DATA_ENCRYPTION_KEY` turns on encryption of uploaded files.
+- Accounts and mail: `BOOTSTRAP_USER_EMAIL`, `BOOTSTRAP_USER_PASSWORD`, `CEREBRUM_MASTER_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `SUPPORT_EMAIL`, `PUBLIC_BASE_URL`, `ALLOW_OPEN_REGISTRATION`
+
+---
+
+## More documents
+
+- [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md), [docs/KNOWN_INCOMPLETE.md](docs/KNOWN_INCOMPLETE.md): what is weak or missing
+- [deploy/aws/README.md](deploy/aws/README.md), [deploy/ECS_ROLLBACK.md](deploy/ECS_ROLLBACK.md): the live deployment
+- [docs/RESTORE_DRILL_20261115.md](docs/RESTORE_DRILL_20261115.md): the last database restore test in the repo
+- [SECURITY.md](SECURITY.md): how to report a vulnerability
+- [deploy/PILOT.md](deploy/PILOT.md) and [docs/backup-and-recovery.md](docs/backup-and-recovery.md) describe the earlier host, not AWS. Do not use them as current instructions.
+
+This product was built before the block library (cerebrum-blocks) and the platform generator (CerebrumDev.ai), and is not generated by them.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Credits for third-party texts are in [NOTICE](NOTICE).
