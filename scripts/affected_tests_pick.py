@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import json
 import math
 import os
@@ -60,6 +61,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tokenize
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -907,6 +909,15 @@ def make_plan(root: Path, base: str, map_file: Path | None) -> Plan:
     return plan
 
 
+def _as_python_reads(path: Path) -> str:
+    """The text of a source file in the coding it names, as Python reads it."""
+    raw = path.read_bytes()
+    try:
+        return raw.decode(tokenize.detect_encoding(io.BytesIO(raw).readline)[0])
+    except (SyntaxError, UnicodeDecodeError) as exc:
+        raise CannotKnow(f"{path.name} cannot be read as Python: {exc}") from exc
+
+
 def plan_by_import(root: Path, base: str, map_file: Path | None) -> Plan:
     """The tests ``before_push`` runs for the same change, each in every suite.
     The map says only how long they took, so having none is no fault. A change
@@ -914,7 +925,7 @@ def plan_by_import(root: Path, base: str, map_file: Path | None) -> Plan:
     try:
         start = git(root, "merge-base", base, "HEAD").strip()
         changed = [c.path for c in changes(root, start, "HEAD")]
-        sources = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace")
+        sources = {p.relative_to(root).as_posix(): _as_python_reads(p)
                    for p in sorted((root / "tests").rglob("*.py"))}
         tests = [t for t in tests_for(changed, sources) if is_test(t)]
         app = [p for p in changed if p.startswith("app/")]

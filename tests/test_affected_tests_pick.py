@@ -422,3 +422,16 @@ def test_by_import_is_asked_for_by_its_flag_and_an_unknown_base_runs_everything(
                                      str(small.map_file), "--out", str(tmp_path)]) == 0
     made = json.loads((tmp_path / "plan.json").read_text())
     assert made["mode"] == mode and ("tests/test_add.py" in made["tests"]) is (mode == "chosen")
+
+
+@pytest.mark.parametrize("raw, mode", [
+    (b"x = 'caf\xe9'\n", "all"),  # a byte that is no utf-8
+    (b"# coding: nosuch\nx = 1\n", "all"),
+    (b"# coding: latin-1\nx = 'caf\xe9'\n", "chosen"),  # Python reads it, so the pick does
+])
+def test_by_import_a_test_is_read_in_the_coding_python_reads_it_in(small, raw, mode):
+    small.after({"tests/test_add.py": "x = 1\n"})
+    (small.root / "tests" / "test_add.py").write_bytes(raw)
+    repo.git(small.root, "commit", "-qam", "bytes")
+    plan = plan_by_import(small.root, "main", small.map_file)
+    assert (plan.mode, _names(plan)) == (mode, {"add"} if mode == "chosen" else set())
