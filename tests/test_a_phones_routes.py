@@ -174,7 +174,7 @@ def _escaped(text: str, times: int) -> str:
 def test_an_address_escaped_up_to_the_depth_that_is_read_keeps_its_query_and_a_deeper_one_shows_no_word(deep, address):
     """door._logged, at the limit itself"""
     plain = address + "?" + _escaped("p=2&q=é", deep)
-    assert door._logged(plain) == (plain if deep <= door._DEEP else address + "?")
+    assert door._logged(plain) == (plain if deep <= door._DEEP else plain.partition("%")[0])
     for asked in (address + _escaped("?hub.verify_token=WORD", deep), address + "?hub.verify_token=WORD&z=" + _escaped("%", deep),
                   address + "?hub.verify_token=" + _escaped("WO%RD", deep), "/v1/whatsapp/webhook?a=" + _escaped("WO%RD", deep)):
         shown = door._logged(asked)
