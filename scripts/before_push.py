@@ -175,11 +175,15 @@ def dotted(path: str) -> str:
 
 #: What stands for a part of a text or a path that is not known here.
 _UNKNOWN = "\0"
+#: What stands for a part that is no text at all (a number, a list): what it is joined to is no path.
+_NO_TEXT = "\1"
 _NOT_IN_A_PATH = re.compile(r"[^\w./@+~\0-]+")
 #: Calls that give the path they are given, and those that join their parts.
 _SAME = frozenset({"Path", "PurePath", "PurePosixPath", "str", "fspath", "abspath", "realpath", "normpath", "resolve",
                    "absolute", "as_posix"})
 _JOINS = frozenset({"Path", "PurePath", "PurePosixPath", "join", "joinpath"})
+#: ``os.pardir``, ``os.sep``: parts of a path that have a name.
+_PARTS = {"pardir": "..", "sep": "/", "curdir": "."}
 
 
 class _Texts:
@@ -212,7 +216,7 @@ class _Texts:
         for node in nodes:  # the outer ones first: a piece of a text is not a text of its own
             if id(node) not in self.used and isinstance(node, (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call)):
                 text = self.read(node)
-                if text.strip(_UNKNOWN + "/.") or text.count(_UNKNOWN) > 1:
+                if _NO_TEXT not in text and (text.strip(_UNKNOWN + "/.") or text.count(_UNKNOWN) > 1):
                     self.found.add(text)
 
     def read(self, node: ast.AST, within: tuple[str, ...] = ()) -> str:
@@ -221,7 +225,7 @@ class _Texts:
         if not within:
             self.used.add(id(node))
         if isinstance(node, ast.Constant):
-            return node.value if isinstance(node.value, str) else _UNKNOWN
+            return node.value if isinstance(node.value, str) else _NO_TEXT
         if isinstance(node, ast.Name):
             if node.id == "__file__":
                 return self.path
@@ -234,10 +238,14 @@ class _Texts:
             return self.read(node.left, within) + between + self.read(node.right, within)
         if isinstance(node, ast.Attribute) and node.attr == "parent":
             return _above(self.read(node.value, within), 1)
+        if isinstance(node, ast.Attribute) and node.attr in _PARTS:
+            return _PARTS[node.attr]
         if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents"
                 and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int)):
             return _above(self.read(node.value.value, within), node.slice.value + 1)
-        return self._called(node, within) if isinstance(node, ast.Call) else _UNKNOWN
+        if isinstance(node, ast.Call):
+            return self._called(node, within)
+        return _UNKNOWN if isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred, ast.IfExp, ast.NamedExpr, ast.Await)) else _NO_TEXT
 
     def _called(self, node: ast.Call, within: tuple[str, ...]) -> str:
         of = node.func.value if isinstance(node.func, ast.Attribute) else None
@@ -249,6 +257,8 @@ class _Texts:
             return "/".join(self.read(p, within) for p in parts)
         if name == "dirname" and len(node.args) == 1:
             return _above(self.read(node.args[0], within), 1)
+        if name == "with_name" and len(node.args) == 1 and of is not None:
+            return _above(self.read(of, within), 1) + "/" + self.read(node.args[0], within)
         if name in _SAME and len(node.args) == 1:
             return self.read(node.args[0], within)
         if name in _SAME and not node.args and of is not None:
@@ -298,22 +308,28 @@ class Names:
                 return True
             if folder and any(t == module or t.startswith(module + ".") for t in self.whole):
                 return True
-        return any(self._filled(text, after, known) for after, known in self.partly
-                   for text in (target, module if "." in module else "") if text.endswith(known[-1]))
+        return any(self._filled(target, after, known) or ("." in module and not after and self._filled(module, False, known, True))
+                   for after, known in self.partly)
 
-    def _filled(self, text: str, after: bool, known: tuple[str, ...]) -> bool:
+    def _filled(self, text: str, after: bool, known: tuple[str, ...], inside: bool = False) -> bool:
         """Whether ``text`` is the ``known`` parts in their order with, between
         each two, nothing or a text this file holds; a part put in later may
-        be several folders deep. ``after``: the parts may begin at any folder."""
+        be several folders deep. ``after``: the parts may begin at any folder.
+        ``inside``: ``text`` is a module, and the parts may go on to name what
+        is inside it (``app.core.store.`` and a function put in later)."""
         if after:
             starts = [0, *(n + 1 for n, c in enumerate(text) if c == "/")] if text else []
             return any(self._filled(text[n:], False, known) for n in starts)
+        if inside and known[0].startswith(text + "."):
+            return True
         if not text.startswith(known[0]):
             return False
         rest = text[len(known[0]):]
         if len(known) == 1:
             return not rest
-        return any((not n or rest[:n] in self.texts) and self._filled(rest[n:], False, known[1:])
+        if inside and rest and any(put.startswith(rest + ".") for put in self.texts):
+            return True
+        return any((not n or rest[:n] in self.texts) and self._filled(rest[n:], False, known[1:], inside)
                    for n in range(len(rest) + 1))
 
 
