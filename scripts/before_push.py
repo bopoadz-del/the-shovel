@@ -273,7 +273,9 @@ class Names:
     whole: set[str]
     #: Paths whose beginning is not known, from there on.
     ends: set[str]
-    partly: list[re.Pattern[str]]
+    #: Paths and modules with a part that is not known: whether what stands
+    #: before them is not known either, and the parts that are, in their order.
+    partly: list[tuple[bool, tuple[str, ...]]]
     texts: set[str]
 
     def names(self, target: str) -> bool:
@@ -292,12 +294,25 @@ class Names:
                 return True
             if folder and any(t == module or t.startswith(module + ".") for t in self.whole):
                 return True
-        for one in self.partly:
-            for text in (target, module if "." in module else ""):
-                m = one.fullmatch(text) if text else None
-                if m and all(not part or part in self.texts for part in m.groups()):
-                    return True
-        return False
+        return any(self._filled(text, after, known) for after, known in self.partly
+                   for text in (target, module if "." in module else "") if text.endswith(known[-1]))
+
+    def _filled(self, text: str, after: bool, known: tuple[str, ...]) -> bool:
+        """Whether ``text`` is the ``known`` parts in their order with, between
+        each two, nothing or a text this file holds; a part put in later may
+        be several folders deep. ``after``: the parts may begin at any folder."""
+        if after:
+            starts = [0, *(n + 1 for n, c in enumerate(text) if c == "/")] if text else []
+            return any(self._filled(text[n:], False, known) for n in starts)
+        if not text.startswith(known[0]):
+            return False
+        rest = text[len(known[0]):]
+        if len(known) == 1:
+            return not rest
+        if self._filled(rest, False, known[1:]):
+            return True
+        return any(rest.startswith(put) and self._filled(rest[len(put):], False, known[1:])
+                   for put in self.texts if put and put[0] == rest[:1])
 
 
 def names_in(path: str, text: str) -> Names:
@@ -319,16 +334,23 @@ def names_in(path: str, text: str) -> Names:
     for token in {t for text in texts for t in (*_NOT_IN_A_PATH.split(text), text)}:
         token = posixpath.normpath(token.rstrip(".")) if token.rstrip(".") else ""
         rest = re.sub(rf"^(?:{_UNKNOWN}*/|\.\./)+", "", token)
-        if not rest.strip(_UNKNOWN + "/."):
-            continue
-        if _UNKNOWN in rest:
-            start = "(?:.*/)?" if rest != token and "/" in rest else ""
-            out.partly.append(re.compile(start + "([^/]*)".join(map(re.escape, re.split(f"{_UNKNOWN}+", rest)))))
-        else:
-            out.whole.add(rest)
-            if rest != token:
-                out.ends.add(rest)
+        _name(out, rest, after=rest != token)
+        if rest[:1] == _UNKNOWN:  # root + "deep/thing.py": what follows may be the end of a path
+            _name(out, rest.lstrip(_UNKNOWN), after=True)
     return out
+
+
+def _name(out: Names, rest: str, *, after: bool) -> None:
+    """Put one path or module of a text into ``out``. ``after``: what stands
+    before it is not known, so it is the end of what it names."""
+    if not rest.strip(_UNKNOWN + "/."):
+        return
+    if _UNKNOWN in rest:
+        out.partly.append((after, tuple(re.split(f"{_UNKNOWN}+", rest))))
+    else:
+        out.whole.add(rest)
+        if after:
+            out.ends.add(rest)
 
 
 def always_with(changed: Iterable[str]) -> set[str]:
@@ -357,7 +379,7 @@ def tests_for(changed: Sequence[str], sources: dict[str, str]) -> list[str]:
         more = {p for p, one in read.items() if p not in reached and one.names(target)}
         reached |= more
         todo += [p for p in more if not p.endswith("conftest.py")]
-    folders = tuple(p.removesuffix("conftest.py") for p in changed if p.endswith("/conftest.py"))
+    folders = tuple(p.removesuffix("conftest.py") for p in changed if p.rpartition("/")[2] == "conftest.py")
     picked = reached | {p for p in sources if folders and p.startswith(folders)}
     picked |= {t for t in always_with(changed) if t in sources}
     return sorted(p for p in picked if p.rpartition("/")[2].startswith("test_"))
