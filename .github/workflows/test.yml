@@ -15,6 +15,10 @@
 # tests belong to the whole suite, so they are held on main (and on a pull
 # request that runs everything); what a pull request's choice misses, that run
 # finds before deploy-aws starts.
+#
+# A pull request into another branch than main runs the tests that import what
+# it changed, picked as scripts/before_push.py picks them, in both profiles and
+# on PostgreSQL. The whole suite runs on the pull request into main.
 name: tests
 
 on:
@@ -82,17 +86,22 @@ jobs:
 
       - id: diff
         env:
+          EVENT: ${{ github.event_name }}
           BASE_BRANCH: ${{ github.base_ref }}
+          MAIN_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           # Compared with the branch a pull request goes to. A push to main is
           # compared with the commit the map was built on: the last one whose
           # whole suite passed, so a push whose run this one replaced counts.
           docs_only=$(python3 -m scripts.affected_tests_pick docs --base "${BASE_BRANCH:+origin/$BASE_BRANCH}" --map test-map/map.json)
+          # Into another branch than main the pick below decides alone: the map
+          # behind this answer is main's, and knows nothing of a work branch.
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_BRANCH" != "$MAIN_BRANCH" ]; then docs_only=false; fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           # CI runs the full suite once per PR, on the READY state. A draft
           # PR runs only the fast checks (fast.yml); the heavy jobs below are
           # skipped while the PR is a draft and run once it is marked ready.
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+          if [ "$EVENT" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             echo "is_draft=true" >> "$GITHUB_OUTPUT"
           else
             echo "is_draft=false" >> "$GITHUB_OUTPUT"
@@ -109,11 +118,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_BRANCH: ${{ github.base_ref }}
+          MAIN_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           out="${RUNNER_TEMP:-$(mktemp -d)}/picked"
           whole=""
           if [ "$EVENT" != "pull_request" ]; then whole="a push to main runs the whole suite"; fi
-          python -m scripts.affected_tests_pick pick --base "origin/$BASE_BRANCH" \
+          rule=()
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_BRANCH" != "$MAIN_BRANCH" ]; then rule=(--by-import); fi
+          python -m scripts.affected_tests_pick pick "${rule[@]}" --base "origin/$BASE_BRANCH" \
             --map test-map/map.json --all "$whole" --out "$out" --sqlite 3 --postgres 4
           # The seconds each test took on main: pytest-split shares by them.
           if [ -f test-map/test_durations.json ]; then cp test-map/test_durations.json "$out/"; fi

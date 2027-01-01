@@ -13,7 +13,7 @@ import pytest
 
 from app.core import agent_memory, confirm, deliveries, project_identity, projects
 from app.core.db import SessionLocal
-from app.core.models import Delivery, Project, WhatsAppLink
+from app.core.models import Conversation, Delivery, Project, User, WhatsAppLink
 from app.core.whatsapp import client, render, service, store
 from app.routers import exports
 from app.routers import whatsapp as door
@@ -282,6 +282,28 @@ def test_what_changes_before_a_second_try_stops_it(monkeypatch, meta, ends, code
     assert "42 days" not in "".join(wa.words(m) for m in meta.sent[1:])
     assert {p["state"] for p in deliveries.parts(row)} == {"failed"}
     assert deliveries.parts(row)[0]["error_code"] == code
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_role_taken_away_between_two_messages_or_two_tries_stops_the_rest(meta, again):
+    """service._send_parts: an admin sends a chat another user wrote, and is no admin any more"""
+    admin, owner = person("admin"), person()
+    project = project_of(admin)
+    sender = connected(admin, project)
+    row = to_deliver(admin, project, "It is 42 days.")
+    change(Project, Project.id == project, user_id=owner["id"], origin="admin_drive_approved", is_approved=True)
+    change(Conversation, Conversation.id == row["conversation_id"], owner_id=owner["id"])
+    asked = []
+
+    def reply(message):
+        asked.append(wa.words(message))
+        change(User, User.id == admin["id"], role="user")
+        return wa.refusal(131056) if again and not asked[1:] else None
+    meta.reply = reply
+    work()
+    first, *rest = asked
+    assert "42 days" in first and rest == [service.WORDS["no_access"]] and len(meta.to(sender)) == (1 if again else 2)
+    assert deliveries.parts(row)[0 if again else 1]["error_code"] == "no_access"
 
 
 @pytest.mark.parametrize("template,kinds", [("ready", ["text", "template"]), ("", ["text"])])
@@ -595,6 +617,206 @@ def test_the_file_of_a_long_answer_leaves_no_line_and_no_number_out(name, offer)
     of = Document(io.BytesIO(data)).paragraphs
     held = [p.text for p in of]
     assert ("Slab", "Heading 2") in [(p.text, p.style.name) for p in of] and [line for line in held if line in lines] == lines and any(name in h and "p. 4" in h for h in held)
+
+
+@pytest.mark.parametrize("line", ["Pour: 13*20*1.5 = 390 m3", "- 7*(8)*9 and 2**3**4", "| Bay | 30*20*1.5 |", "| 5\\|6 | 71 |", "(4)**2**(3) and [6]*5*[7]"])
+def test_a_long_answers_file_and_the_phone_have_the_figures_and_signs_as_they_were_written(line):
+    """exports.answer_as_word, render.as_text"""
+    from docx import Document
+
+    table = line.startswith("|")
+    data, _file = exports.answer_as_word("Synthetic", f"Volumes\n\n| 1 | 2 |\n|---|---|\n{line}" if table else f"Volumes\n\n{line}", None, "c-1")
+    made = Document(io.BytesIO(data))
+    held = [[c.text for c in row.cells] for row in made.tables[0].rows][1] if table else [p.text for p in made.paragraphs]
+    said = {"| Bay | 30*20*1.5 |": ["Bay", "30*20*1.5"], "| 5\\|6 | 71 |": ["5|6", "71"]}.get(line, line.removeprefix("- "))
+    assert held == said if table else said in held
+    assert table or line in render.as_text(line)
+
+
+#: A mark between two figures that the figure holds itself says nothing of where one ends.
+RUNS = [(mark, figure) for figure in ["1000.75", "SAR5.25", "٤٢٠٫٧٥", "5%", "45°", "300mm", "€1,200.50"]
+        for mark in [";", "|", ",", "/", "*", " ", "-", "=", "x", "_", "+", ":", " and "] if mark not in figure]
+HELD = [(mark, figure) for figure in ["12 345", "1,234,567", "-5", "$5", "(4)", "1.234.567,89"]
+        for mark in [";", "/", "*", "=", "|", "x", "_", "+", " "] if mark not in figure and (mark, figure[0]) != ("+", "-")]
+
+
+@pytest.mark.parametrize("mark,figure", RUNS)
+@pytest.mark.parametrize("size", [64, 101, 3500])
+def test_a_long_run_of_figures_is_cut_between_two_and_never_inside_one(mark, figure, size):
+    """render.cut"""
+    whole = "abc" + mark.join([figure] * (size * 3 // len(figure + mark) + 50))
+    pieces = render.cut(whole, size)
+    assert all(len(p) <= size for p in pieces) and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
+    assert sum(p.count(figure) for p in pieces) == whole.count(figure)
+
+
+@pytest.mark.parametrize("mark,figure", HELD)
+@pytest.mark.parametrize("size", [64, 101, 3500])
+def test_a_figure_with_a_space_a_comma_or_a_sign_in_it_is_not_cut(mark, figure, size):
+    """render.cut"""
+    whole = "abc" + mark.join([figure] * (size * 3 // len(figure + mark) + 50))
+    pieces = render.cut(whole, size)
+    assert all(len(p) <= size for p in pieces) and sum(p.count(figure) for p in pieces) == whole.count(figure)
+
+
+@pytest.mark.parametrize("line", [
+    "10%*$5,000 + 20%*$6,000 = $1,700", "5%*20%*$1000", "12'*8'*$5", "10%**$5 + 20%**$6", '6"*4"*2', "45°*2*3°",
+    "-5*-6*-7", "€5*€6*€7", "5m*6m*7m = 210 m3", "| Bay | 10%*$5,000 + 20%*$6,000 |"])
+def test_a_sum_with_signs_beside_its_stars_is_sent_as_it_was_written(line):
+    """render.as_text, markdown_docx.strip_inline_markdown, exports.answer_as_word"""
+    from docx import Document
+
+    from app.lib.markdown_docx import strip_inline_markdown
+
+    table = line.startswith("|")
+    sum_ = line.split("|")[2].strip() if table else line
+    assert strip_inline_markdown(sum_) == sum_
+    assert sum_ in render.as_text(f"| 1 | 2 |\n|---|---|\n{line}" if table else line)
+    data, _file = exports.answer_as_word("Synthetic", f"Sums\n\n| 1 | 2 |\n|---|---|\n{line}" if table else f"Sums\n\n{line}", None, "c-1")
+    made = Document(io.BytesIO(data))
+    held = [c.text for c in made.tables[0].rows[1].cells] if table else [p.text for p in made.paragraphs]
+    assert sum_ in held
+
+
+@pytest.mark.parametrize("line,said", [
+    ("**Total**: 5%", "*Total*: 5%"), ("is **$5,000**.", "is *$5,000*."), ("**5%** of **$6**", "*5%* of *$6*"),
+    ("(**C40**) and \"**q**\"", "(*C40*) and \"*q*\""), ("**A**/**B**=**5**", "*A*/*B*=*5*"),
+    ("The retention is **5%**[1].", "The retention is *5%*[1]."), ("**5%**،", "*5%*،"), ("**5%**؛ **6%**؟", "*5%*؛ *6%*؟"),
+    ("غرامة التأخير **0.1%**، والمدة **420** يومًا.", "غرامة التأخير *0.1%*، والمدة *420* يومًا."), ("**5%**+**6%**", "*5%*+*6%*"),
+    ("≈**$5** and ±**5%**", "≈*$5* and ±*5%*"), ("و**5 m3**؛ ثم **12'**→**45°**", "و*5 m3*؛ ثم *12'*→*45°*"),
+    ("**net**: 10%*$5 and L*W*H, 5m*6m*7m", "*net*: 10%*$5 and L*W*H, 5m*6m*7m")])
+def test_bold_beside_a_sign_is_still_bold_on_the_phone(line, said):
+    """render.as_text, markdown_docx.strip_inline_markdown"""
+    from app.lib.markdown_docx import strip_inline_markdown
+
+    assert render.as_text(line) == said
+    assert strip_inline_markdown(line) == line.replace("**", "")
+
+
+APART = {
+    "SAR 1,248": ", ".join(f"SAR {1000 + n},{n % 900 + 100}" for n in range(1200)), "1387 mm": ", ".join(f"{1000 + n} mm" for n in range(1500)),
+    "51 %": ", ".join(f"{n % 90 + 10} %" for n in range(2500)), "₹1581": "+".join(f"₹{1000 + n}" for n in range(1800)),
+    "1436 mm 1437 mm": " ".join(f"{1000 + n} mm" for n in range(1500)), "SAR 1388 SAR 1389": " ".join(f"SAR {1000 + n}" for n in range(1500)),
+    "1317 ريال": "، ".join(f"{1000 + n} ريال" for n in range(1500)), "$ 184.50": "; ".join(f"{n} m² at $ {n}.50" for n in range(900)),
+    "- 514": ", ".join(f"- {n}" for n in range(2000)), "﷼ 1500": "; ".join(f"﷼ {1000 + n}" for n in range(1500)),
+}
+#: One figure with its currency or unit a space away, as each of the runs above writes it.
+_WHOLE = re.compile(r"SAR \d+,\d+|SAR \d+|\d+ mm|\d+ %|₹\d+|\d+ ريال|\d+ m²|\$ \d+\.50|- \d+|﷼ \d+")
+
+
+@pytest.mark.parametrize("run", sorted(APART))
+@pytest.mark.parametrize("size", [64, 257, render.SIZE])
+def test_a_figure_is_not_parted_from_a_currency_or_a_unit_a_space_away(run, size):
+    """render.cut"""
+    whole = "Payments: " + APART[run]
+    pieces = render.cut(whole, size)
+    assert all(len(p) <= size for p in pieces) and len(pieces) > 2
+    assert sum(len(_WHOLE.findall(p)) for p in pieces) == len(_WHOLE.findall(whole))
+
+
+#: Ways to write a quantity, and what may stand between two of them. The rule knows none of them: it reads words and figures.
+FORMS = ["{}", "{}€", "$ {}", "$-{}", "-{}", "SAR {}", "SAR -{}", "SAR{}", "US${}", "Rs. {}", "{} mm", "{}mm", "{} m3", "{} m²", "{} kN/m²",
+         "{}°C", "{} °C", "{} %", "{}%", "{}'", '{}"', "({})", "{} ريال", "1,{}", "{}.25", "{} 248", "٤{}٫٥", "*{}* mm", "SAR *{}*", "≈ {}",
+         "± {}", "{} m/s", "AED {}/m2", "{} no."]
+JOINS = [" ", ", ", "; ", " and ", "+", "-", "*", "/", "=", "x", "_", "|", ";", ",", " + ", " x ", " - ", " / ", " = "]
+SIZES = [64, 75, 101, render.SIZE]
+#: Text that can be read in two ways; each has its own test below.
+TWO_WAYS = {("{} 248", " "), ("{} 248", ","), ("*{}* mm", "*")}
+
+
+def _cut(form: str, join: str, size: int) -> tuple[list[str], list[str]]:
+    """The pieces of a run of quantities, with nothing lost, and the quantities that a piece's end parted."""
+    each = [form.format(300 + n % 600) for n in range(size * 5 // (2 * len(form.format(300) + join)) + 20)]
+    whole = "Sum: " + join.join(each)
+    pieces = render.cut(whole, size)
+    assert len(pieces) > 2 and max(map(len, pieces)) <= size and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
+    ends, at = set(), 0
+    for piece in pieces[:-1]:
+        at = whole.index(piece, at) + len(piece)
+        ends.add(at)
+    parted, at = [], len("Sum: ")
+    for one in each:
+        parted += [one] if ends & set(range(at + 1, at + len(one))) else []
+        at += len(one) + len(join)
+    return pieces, parted
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_message_ends_between_two_quantities_and_not_inside_one(form):
+    """render.cut, render._end, render._quantities, render._kinds"""
+    assert {(join, size): parted for join in JOINS for size in SIZES
+            if (form, join) not in TWO_WAYS and (parted := _cut(form, join, size)[1])} == {}
+
+
+@pytest.mark.parametrize("ways,sizes,runs", [(set(), 4, 2584), (TWO_WAYS, 1, 643)])
+def test_the_sweep_holds_each_way_to_write_a_quantity_with_each_join_at_each_size(ways, sizes, runs):
+    """render.cut: 34 x 19 x 4 runs, and the pairings that can be read in one way only"""
+    held = {(form, join, size) for form in FORMS for join in JOINS for size in SIZES[:sizes] if (form, join) not in ways}
+    assert (len(FORMS), len(JOINS), len(SIZES), len(held)) == (34, 19, 4, runs)
+
+
+def _figures_are_whole(pieces: list[str]) -> bool:
+    return all(300 <= int(n) < 900 or n == "248" for piece in pieces for n in re.findall(r"\d+", piece))
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_two_quantities_with_nothing_between_may_be_cut_between_them(size):
+    """render.cut: "*300* mm**301* mm", where a star can be a sign or a mark of bold"""
+    pieces, _parted = _cut("*{}* mm", "*", size)
+    assert _figures_are_whole(pieces) and all(re.search(r" mm\*+$", p) for p in pieces[:-1])
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_figures_with_only_spaces_between_may_be_cut_at_one_of_them(size):
+    """render.cut: "300 248 301 248", four figures or two"""
+    pieces, _parted = _cut("{} 248", " ", size)
+    assert _figures_are_whole(pieces) and all(re.match(r"\d{3}\b", p) for p in pieces[1:])
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_figures_with_a_space_or_a_comma_between_may_be_cut_at_one_of_them(size):
+    """render.cut: "300 248,301 248", where "248,301" can be one figure"""
+    pieces, _parted = _cut("{} 248", ",", size)
+    assert _figures_are_whole(pieces) and all(re.match(r"\d{3}\b", p) for p in pieces[1:])
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_word_between_two_figures_goes_with_the_second_where_the_first_has_its_own(size):
+    """render.cut: "Rs. 300 Rs. 301", and "300 KN 301 KN" the other way round"""
+    pieces, parted = _cut("Rs. {}", " ", size)
+    assert parted == [] and all(p.startswith("Rs. ") for p in pieces[1:])
+    pieces, parted = _cut("{} KN", " ", size)
+    assert parted == [] and all(p.endswith(" KN") for p in pieces)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_an_x_between_two_quantities_ends_the_first_message(size):
+    """render.cut: "*300* mmx*301* mm\""""
+    pieces, parted = _cut("*{}* mm", "x", size)
+    assert parted == [] and all(p.endswith(" mmx") for p in pieces[:-1])
+
+
+@pytest.mark.parametrize("size,prose", [(size, prose) for size in range(60, 110, 7) for prose in [
+    "The retention under clause 14.3 is 5 % of SAR 1,250,000 until 42 days after taking over and the cover is 50 mm at 20 °C ",
+    "about 16 mm at 200 mm centres giving 5.03 cm2 per m for a cost of $ 5.20 per kg or US$ 1,300 per m3 ",
+    "UPVC 110 mm pipe then 10-12 mm and 14-16 mm of gravel ", "القيمة ٤٢٠٫٧٥ ريال والمدة ٤٢ يومًا "]])
+def test_in_prose_a_message_ends_between_two_words_and_not_beside_a_figure(size, prose):
+    """render.cut, render._quantities"""
+    pieces = render.cut(prose * 12, size)
+    assert " ".join(pieces) == (prose * 12).strip() and len(pieces) > 2
+    for one, following in zip(pieces, pieces[1:]):
+        last, first = one.split()[-1], following.split()[0]
+        assert not (last[-1].isdecimal() and last[0].isdecimal()) and not first[0].isdecimal(), (last, first)
+
+
+@pytest.mark.parametrize("text,ends", [
+    ("5 mm 6 mm", ([], [5], [], [])), ("SAR 5 SAR 6", ([], [6], [], [])), ("5+6", ([], [], [2], [])), ("5x6", ([], [], [2], [])),
+    ("5 + 6", ([], [4], [], [])), ("5+$ 6", ([], [2], [], [])), ("5m6m", ([], [], [], [2])), ("the long way", ([4, 9], [], [], [])),
+    ("12 345", ([], [], [], [])), ("1,234 345", ([], [6], [], [])), ("5 m2 and 6 m2", ([5], [], [], [])), ("5 %+6 %", ([], [3], [], [])),
+    ("5SAR6", ([], [], [1], [])), ("Rs735+Rs736", ([], [], [6], [])), ("is 5 of the", ([8], [], [], []))])
+def test_where_a_piece_may_end(text, ends):
+    """render._quantities, render._beside, render._kinds"""
+    assert render._quantities(text) == ends
 
 
 @pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])
