@@ -81,7 +81,10 @@ def test_a_word_a_comment_or_a_longer_name_names_nothing(text):
 @pytest.mark.parametrize("text,target,named", [
     ('open(ROOT / "schema.sql")', "schema.sql", True), ('open("schema.sql.bak")', "schema.sql", False),
     ('open("old-schema.sql")', "schema.sql", False), ('build("Dockerfile.worker")', "Dockerfile", False),
-    ('build("Dockerfile")', "Dockerfile", True), ('open(Path(__file__).with_name("a") / "fixtures" / "a.json")', "tests/fixtures/a.json", True),
+    ('build("Dockerfile")', "Dockerfile", True), ('open(Path(__file__).with_name("a") / "fixtures" / "a.json")', "tests/sub/a/fixtures/a.json", True),
+    ('open(Path(__file__).with_name("data.json"))', "tests/sub/data.json", True), ('open(Path(__file__).with_name("data.json"))', "tests/data.json", False),
+    ('open(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir, "docs/a.md"))', "docs/a.md", True),
+    ('def f(root):\n    open(f"{root}{os.sep}a.md")', "docs/a.md", True),
     ('open(Path(__file__).parent / "fixtures" / "a.json")', "tests/sub/fixtures/a.json", True),
     ('open(Path(__file__).parent / "fixtures" / "a.json")', "tests/fixtures/a.json", False),
     ('open("docs/a plan (new).md")', "docs/a plan (new).md", True), ("import app.core.x", "app/core/__init__.py", True),
@@ -100,6 +103,33 @@ def test_a_file_that_is_not_a_module_is_named_by_its_path(text, target, named):
     ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1926.md", True),
     ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1927.md", False),
     ('P = "app"\ndef f(m):\n    import_module(f"{P}.lib.{m}.x")\nf("deep")', "app/lib/deep/x.py", True),
+    # the folder is not known and the whole name, or all that follows, is put in later
+    ('def f(name):\n    open(docs() / name)\nf("osha.md")', "docs/know/osha.md", True),
+    ('def f(name):\n    open(Path(docs(), name))\nf("osha.md")', "docs/know/osha.md", True),
+    ('def f(name):\n    open(os.path.join(docs(), name))\nf("know/osha.md")', "docs/know/osha.md", True),
+    ('def f(root, name):\n    open(root + name)\nf(1, "know/osha.md")', "docs/know/osha.md", True),
+    ('def f(root, stem):\n    open(root + stem + ".md")\nf(1, "osha")', "docs/know/osha.md", True),
+    ('def f(stem):\n    open(f"{docs()}{stem}.md")\nf("osha")', "docs/know/osha.md", True),
+    ('@pytest.mark.parametrize("name", ["osha.md"])\ndef test_a(name):\n    open(os.path.join(_dir(), name))', "docs/know/osha.md", True),
+    ('A, B = "docs", "know/osha.md"\nopen(ROOT / A / B)', "docs/know/osha.md", True),
+    # only a whole name, from the start of a folder's or a file's, and only where a path is put together
+    ('def f(name):\n    open(docs() / name)\nf("sha.md")', "docs/know/osha.md", False),
+    ('def f(name):\n    open(docs() / name)\nf("now/osha.md")', "docs/know/osha.md", False),
+    ('def f(root, stem):\n    open(root + stem + ".md")\nf(1, "sha")', "docs/know/osha.md", False),
+    ('def f(name):\n    say(f"{name}: {name}")\nf("osha.md")', "docs/know/osha.md", False),
+    ('x = "osha.md"\ny = len(x)', "docs/know/osha.md", False),
+    ('A, B = "docs", "know/other.md"\nopen(ROOT / A / B)', "docs/know/osha.md", False),
+    # a sum or a division of numbers or lists puts no path together
+    ('assert 1+1==2\nx = "osha.md"', "docs/know/osha.md", False), ('def f(n):\n    return n+1\nx = "osha.md"', "docs/know/osha.md", False),
+    ('def f(n):\n    return n/2\nx = "osha.md"', "docs/know/osha.md", False), ('a = [1]+[2]\nx = "osha.md"', "docs/know/osha.md", False),
+    ('N = 5\ndef f(n):\n    return n + N\nx = "osha.md"', "docs/know/osha.md", False),
+    # a module written whole, and what is inside it put in later
+    ('def f(door):\n    setattr(f"app.core.store.{door}", 1)', "app/core/store.py", True),
+    ('def f(door):\n    setattr(f"app.core.store_old.{door}", 1)', "app/core/store.py", False),
+    ('def f(door):\n    setattr(f"app.core.sto.{door}", 1)', "app/core/store.py", False),
+    ('def f(m):\n    setattr(f"app.lib.{m}.go", 1)\nf("deep.x")', "app/lib/deep/x.py", True),
+    ('def f(m):\n    setattr(f"app.lib.{m}.go", 1)\nf("deep.y")', "app/lib/deep/x.py", False),
+    ('def f(m):\n    setattr(f"app.lib.{m}.go", 1)\nf("deep.x_old")', "app/lib/deep/x.py", False),
 ])
 def test_a_part_put_in_later_may_be_a_name_or_several_folders(text, target, named):
     assert bp.names_in("tests/sub/test_a.py", text).names(target) is named
