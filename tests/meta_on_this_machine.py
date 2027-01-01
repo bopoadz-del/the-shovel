@@ -14,7 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 NUMBER_ID = "1000200030004"
-SETTINGS = {"WHATSAPP_ENABLED": "true", "WHATSAPP_PHONE_NUMBER_ID": NUMBER_ID,
+SETTINGS = {"WHATSAPP_ENABLED": "true", "WHATSAPP_ASK_ENABLED": "true", "WHATSAPP_PHONE_NUMBER_ID": NUMBER_ID,
             "WHATSAPP_BUSINESS_ACCOUNT_ID": "55", "WHATSAPP_NUMBER": "+971 4 000 0000",
             "WHATSAPP_ACCESS_TOKEN": "held-by-the-test", "WHATSAPP_APP_SECRET": "signed-by-the-test",
             "WHATSAPP_VERIFY_TOKEN": "asked-by-the-test", "WHATSAPP_GRAPH_VERSION": "v0"}

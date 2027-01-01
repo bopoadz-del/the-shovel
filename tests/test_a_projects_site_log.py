@@ -732,3 +732,32 @@ def test_a_log_longer_than_one_read_returns_its_newest_and_says_how_many_are_lef
         agent=None, name="read_site_log", args={}, project_id=project)))["result"]
     assert (got["count"], got["returned"], got["left_out"]) == (6, most, 6 - most)
     assert [e["words"] for e in got["entries"]] == [f"Note {n}." for n in range(6 - most, 6)]
+
+
+@pytest.mark.parametrize("missing", ["WHATSAPP_ASK_ENABLED", "WHATSAPP_ACCESS_TOKEN"])
+def test_the_site_log_takes_reports_with_asking_from_the_phone_off_and_nothing_is_sent_to_anyone(web, meta, monkeypatch, missing):
+    """store.receive, site_log.take"""
+    owner = person()
+    project = project_of(owner, "Tower B", allowed=False)
+    code = _code(_open(web, owner, project)["url"])
+    monkeypatch.delenv(missing)
+    assert features.on("site_log") and not features.on("whatsapp")
+    site, stranger = _someone(), _someone()
+    post_from(web, site, "Ali Hassan", f"Site log {code}")
+    post_from(web, site, "Ali Hassan", "Crane 2 is down.")
+    wa.post(web, wa.message(stranger, text="Who is this?"))
+    work()
+    assert _logged(project) == ["Crane 2 is down."] and meta.sent == []
+
+
+@pytest.mark.parametrize("missing", ["WHATSAPP_ASK_ENABLED", "WHATSAPP_ACCESS_TOKEN"])
+def test_a_turn_is_told_the_day_while_the_site_log_is_on_with_asking_from_the_phone_off(monkeypatch, missing):
+    """turn_facts.dated_by"""
+    monkeypatch.delenv(missing)
+    monkeypatch.delenv("SCHEDULER_ENABLED", raising=False)
+    monkeypatch.delenv("EARLIER_CHATS_ENABLED", raising=False)
+    assert features.on("site_log") and not features.on("whatsapp")
+    told = turn_facts.block()  # a turn on the page
+    monkeypatch.setenv("SITE_LOG_ENABLED", "false")
+    assert told and turn_facts.block() == ""
+

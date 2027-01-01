@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import {
-  DELETE_ALSO, EARLIER_CHATS, SCHEDULER, WHATSAPP, chatDay, fetchBlocksOn, hasCards, isOn, saidInAnswerWords,
+  DELETE_ALSO, EARLIER_CHATS, SCHEDULER, SITE_LOG, WHATSAPP, chatDay, fetchBlocksOn, hasCards, isOn, saidInAnswerWords,
   saidInChat, saidInInputWords, sendsOut, zoneToSend,
 } from './blocks.js'
 import { deleteSessionQuestion } from './session.js'
@@ -43,6 +43,7 @@ test('with no token the server is not asked', async () => {
 for (const zone of ['Asia/Riyadh', 'America/Vancouver']) {
   test(`the zone ${zone} is sent only while a block that needs it is on`, () => {
     assert.equal(zoneToSend([EARLIER_CHATS], zone), zone)
+    assert.equal(zoneToSend([SITE_LOG], zone), zone)
     assert.equal(zoneToSend(['some_other_block', EARLIER_CHATS], zone), zone)
     assert.equal(zoneToSend([], zone), undefined)
     assert.equal(zoneToSend(['some_other_block'], zone), undefined)
