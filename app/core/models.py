@@ -984,6 +984,64 @@ class WhatsAppStranger(Base):
     replied_on: Mapped[str] = mapped_column(String, nullable=False, index=True)
 
 
+class SiteLog(Base):
+    """site_logs table: a project whose site log takes messages over WhatsApp
+    (app/core/whatsapp/site_log.py). No row: it takes none. Migration 0051."""
+
+    __tablename__ = "site_logs"
+
+    project_id: Mapped[str] = mapped_column(String, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    #: The code in the project's link: its keyed hash to find it by, and
+    #: itself, encrypted, to show the link again.
+    code_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    code_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    opened_by: Mapped[str] = mapped_column(String, nullable=False)
+    opened_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class SiteSender(Base):
+    """site_senders table: a phone that writes, or wrote, to a project's site
+    log. It needs no account. Migration 0051."""
+
+    __tablename__ = "site_senders"
+    __table_args__ = (UniqueConstraint("project_id", "wa_user_id", name="uq_site_senders_project_person"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    #: Meta's id of the person.
+    wa_user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    name_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shown_tail: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: active | left | blocked. A person is active in one project at a time.
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    #: When the phone sent the message that brought it in, and the one after
+    #: which it wrote here no more. A message that comes late is placed by
+    #: when it was sent: it belongs to the log its phone wrote to then.
+    joined_at: Mapped[str] = mapped_column(String, nullable=False)
+    left_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: The day this phone was told that no more of it is logged that day.
+    told_full_on: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class SiteEntry(Base):
+    """site_entries table: one message a person on site sent to a project's
+    site log, encrypted, as they wrote it. Migration 0051."""
+
+    __tablename__ = "site_entries"
+    __table_args__ = (Index("idx_site_entries_project", "project_id", "received_at"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    sender_id: Mapped[str] = mapped_column(String, ForeignKey("site_senders.id", ondelete="CASCADE"), nullable=False)
+    #: Meta's id of the message: the same one never makes two entries.
+    message_id: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    body_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    sent_at: Mapped[str] = mapped_column(String, nullable=False)
+    received_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class IngestionJob(Base):
     """ingestion_jobs table — tracks async document ingestion status.
 

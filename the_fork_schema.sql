@@ -405,3 +405,41 @@ CREATE TABLE whatsapp_strangers (
 );
 
 CREATE INDEX ix_whatsapp_strangers_replied_on ON whatsapp_strangers (replied_on);
+
+-- A project's site log (app/core/whatsapp/site_log.py). Migration 0051.
+CREATE TABLE site_logs (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    code_hash  TEXT NOT NULL UNIQUE,
+    code_enc   TEXT NOT NULL,
+    opened_by  TEXT NOT NULL,
+    opened_at  TEXT NOT NULL
+);
+
+CREATE TABLE site_senders (
+    id           TEXT PRIMARY KEY,
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    wa_user_id   TEXT NOT NULL,
+    name_enc     TEXT,
+    phone_enc    TEXT,
+    shown_tail   TEXT,
+    state        TEXT NOT NULL,
+    joined_at    TEXT NOT NULL,
+    left_at      TEXT,
+    told_full_on TEXT,
+    CONSTRAINT uq_site_senders_project_person UNIQUE (project_id, wa_user_id)
+);
+
+CREATE INDEX ix_site_senders_project_id ON site_senders (project_id);
+CREATE INDEX ix_site_senders_wa_user_id ON site_senders (wa_user_id);
+
+CREATE TABLE site_entries (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    sender_id   TEXT NOT NULL REFERENCES site_senders(id) ON DELETE CASCADE,
+    message_id  TEXT NOT NULL UNIQUE,
+    body_enc    TEXT NOT NULL,
+    sent_at     TEXT NOT NULL,
+    received_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_site_entries_project ON site_entries (project_id, received_at);

@@ -74,6 +74,7 @@ ALLOWLIST: dict[str, str] = {
     "SOURCE_READS_ENABLED": "bool",
     "WEB_SEARCH_ENABLED": "bool",
     "WHATSAPP_ENABLED": "bool",
+    "SITE_LOG_ENABLED": "bool",
     "PHOTO_PROGRESS_ENABLED": "bool",
     "HYDRATION_ENABLED": "bool",
     "HYDRATION_HOUR_UTC": "hour",

@@ -32,6 +32,18 @@ on or off:
 | `whatsapp_projects` | Which projects may go there, who allowed it and when | Until it is withdrawn |
 | `whatsapp_inbound` | One row for each message, by Meta's id of it hashed with a key: the id itself can be read back to the number. A connected user's words are encrypted and cleared once they are stored in the chat; an unknown sender's words are never stored, and the address for the fixed reply goes once the reply went or was refused | 30 days |
 | `whatsapp_strangers` | That an unknown sender got the fixed reply that day: Meta's id, hashed with a key | 30 days |
+| `site_logs` | Which projects take messages from site, who opened it and when, and the code of the project's link, encrypted | Until it is closed |
+| `site_senders` | A phone that writes or wrote to a project's site log, with no account: Meta's id of the person, their WhatsApp name and number encrypted, the number's last four digits. The project's owner and admins see the number | With the project |
+| `site_entries` | What that person sent, encrypted, with when it was sent. Read by everyone who can open the project, and by the model in that project's chats | With the project |
+
+The hourly clean-up removes the old rows whether the block is on or off.
+Questions from WhatsApp are kept out of the answer dataset, the learning
+records and the training rows.
+
+A site log (`SITE_LOG_ENABLED`) takes in what people who are not users of the
+platform send. The first reply tells them that their name and number are
+kept with each message, and gives them a button to leave. Nothing of the
+project goes to them but its name.
 
 ## Encryption at rest
 

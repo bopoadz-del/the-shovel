@@ -66,6 +66,7 @@ from app.routers import (
     timed_actions as timed_actions_router,
     upload,
     users,
+    site_log as site_log_router,
     whatsapp as whatsapp_router,
     workflows,
 )
@@ -997,6 +998,7 @@ app.include_router(features_router.router)
 app.include_router(confirmations_router.router)
 app.include_router(timed_actions_router.router)
 app.include_router(whatsapp_router.router)
+app.include_router(site_log_router.router)
 # Debug routes — only in non-production environments. The allow-list lives
 # in app.routers.debug beside the endpoint's own gate, so the mount decision
 # and the payload gate cannot drift apart again.

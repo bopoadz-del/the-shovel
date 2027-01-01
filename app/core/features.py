@@ -29,6 +29,8 @@ class Feature:
     needs: Tuple[str, ...] = ()
     #: It sends something off the platform, so it is never on on premise.
     outside: bool = False
+    #: The features it is built on: it is off while one of them is.
+    requires: Tuple[str, ...] = ()
 
 
 _FEATURES: Dict[str, Feature] = {}
@@ -86,7 +88,9 @@ def on(name: str) -> bool:
     feature = get(name)
     if not switched(name) or missing(name):
         return False
-    return not (feature.outside and on_premise())
+    if feature.outside and on_premise():
+        return False
+    return all(on(other) for other in feature.requires)
 
 
 def all_on() -> List[str]:

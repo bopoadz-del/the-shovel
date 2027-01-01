@@ -1,0 +1,550 @@
+"""A project's site log: phones with no account write to it over WhatsApp, the
+project reads it. Meta is a server on this machine (tests/meta_on_this_machine.py);
+the webhook, the store and the loop are the real ones."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.core import features, projects, users
+from app.core.confirm import utc
+from app.core.db import SessionLocal
+from app.core.models import Project, SiteEntry, SiteLog, SiteSender, WhatsAppInbound
+from app.core.whatsapp import service, site_log, store
+from app.routers import site_log as door
+from tests import meta_on_this_machine as wa
+from tests._fixture_values import PASSWORD
+from tests.whatsapp_people import QUESTIONS, change, connected, kept, person, project_of  # noqa: F401 -- a fixture
+from tests.whatsapp_steps import meta, model, on, signed_in, web, work  # noqa: F401 -- fixtures
+
+
+@pytest.fixture(autouse=True)
+def switched_on(monkeypatch, model):
+    monkeypatch.setenv("SITE_LOG_ENABLED", "true")
+
+
+def _rows(table, *where):
+    store.init_db()
+    with SessionLocal() as s:
+        return [{c.name: getattr(r, c.name) for c in table.__table__.columns}
+                for r in s.execute(select(table).where(*where)).scalars()]
+
+
+def _open(web, user, project):
+    got = web.put(f"/v1/projects/{project}/site-log", json={"open": True}, headers=signed_in(user))
+    assert got.status_code == 200, got.text
+    return got.json()
+
+
+def _code(url):
+    return url.rpartition("Site%20log%20")[2]
+
+
+def _join(web, sender, code, **more):
+    wa.post(web, wa.message(sender, text=f"Site log {code}", **more))
+    work()
+
+
+def _someone():
+    return f"P.{os.urandom(4).hex()}"
+
+
+def _ago(hours):
+    """A moment ``hours`` ago, as Meta writes when a message was sent."""
+    return str(int((datetime.now(timezone.utc) - timedelta(hours=hours)).timestamp()))
+
+
+def _logged(project):
+    return [e["words"] for e in site_log.entries(project)["entries"]]
+
+
+def _connects(user, sender):
+    """The phone sends the account's code, as ``tests.whatsapp_people.connected``
+    has a new phone do, and stops before the account takes it."""
+    code = store.new_code(user["id"], users.password_fingerprint(user), "Asia/Dubai")
+    store.receive({"id": f"wamid.{os.urandom(6).hex()}", "sender": sender, "kind": store.TEXT, "words": f"Connect {code}",
+                   "moved": False}, wa.number_of(sender), "2026-01-01", 100)
+    held = store.link_of(user["id"])
+    for row in store.inbound(WhatsAppInbound.link_id == held["id"]):
+        store.move(row["message_id"], store.NEW, state=store.DONE)
+    return held
+
+
+def post_from(web, sender, name, text, phone="971507654321"):
+    """A message as Meta posts it when it sends the person's WhatsApp name along."""
+    body = wa.payload([wa.message(sender, text=text, phone=phone)])
+    body["entry"][0]["changes"][0]["value"]["contacts"] = [{"wa_id": phone, "profile": {"name": name}}]
+    raw = json.dumps(body).encode()
+    return web.post("/v1/whatsapp/webhook", content=raw, headers=wa.signed(raw))
+
+
+@pytest.mark.parametrize("texts", [["Pour of slab L3 done 14:20."], ["صب البلاطة انتهى", "Rebar delivery late, 2 trucks."]])
+def test_a_phone_with_no_account_joins_by_the_link_and_what_it_sends_is_logged(web, meta, model, texts):
+    """service._send_from_site_log, door.entries"""
+    owner = person()
+    project = project_of(owner, "Tower B", allowed=False)
+    held = _open(web, owner, project)
+    sender = _someone()
+    post_from(web, sender, "Ali Hassan", f"Site log {_code(held['url'])}")
+    work()
+    (joined,) = meta.to(sender)
+    assert "Tower B" in wa.words(joined) and list(wa.buttons(joined)) == ["Leave"]
+    for text in texts:
+        post_from(web, sender, "Ali Hassan", text)
+    work()
+    assert [wa.words(m) for m in meta.to(sender)[1:]] == ["Logged."] * len(texts)
+    got = web.get(f"/v1/projects/{project}/site-log/entries", headers=signed_in(owner)).json()
+    assert [e["words"] for e in got["entries"]] == texts and got["count"] == len(texts)
+    assert {(e["from"]["name"], e["from"]["phone_ending"]) for e in got["entries"]} == {("Ali Hassan", "4321")}
+    assert model.sent == []  # nothing is asked of the model
+    assert all(r["body_enc"] is None for r in _rows(WhatsAppInbound))  # the words are in the log alone
+    assert all(text.encode() not in repr(_rows(SiteEntry)).encode() for text in texts)  # and encrypted there
+
+
+@pytest.mark.parametrize("times", [2, 3])
+def test_a_message_that_comes_twice_is_one_entry_and_one_reply(web, meta, times):
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    one = wa.message(sender, text="Crane 2 down since 09:00.")
+    for _ in range(times):
+        wa.post(web, one)
+    work()
+    assert len(_rows(SiteEntry, SiteEntry.project_id == project)) == 1 and len(meta.to(sender)) == 2
+
+
+@pytest.mark.parametrize("how", ["blocked", "closed", "new link", "left", "never joined", "wrong code"])
+def test_a_phone_that_may_not_write_is_an_unknown_sender(web, meta, how):
+    owner = person()
+    project = project_of(owner, allowed=False)
+    held = _open(web, owner, project)
+    sender, code = _someone(), _code(held["url"])
+    if how not in ("never joined", "wrong code"):
+        _join(web, sender, code)
+    if how == "blocked":
+        (one,) = web.get(f"/v1/projects/{project}/site-log", headers=signed_in(owner)).json()["senders"]
+        assert web.put(f"/v1/projects/{project}/site-log/senders/{one['id']}", json={"blocked": True},
+                       headers=signed_in(owner)).status_code == 200
+        _join(web, sender, code)  # the link does not bring a blocked phone back
+    elif how == "closed":
+        web.put(f"/v1/projects/{project}/site-log", json={"open": False}, headers=signed_in(owner))
+        _open(web, owner, project)  # open again, with a new link: who wrote before writes no more
+    elif how == "new link":
+        fresh = web.post(f"/v1/projects/{project}/site-log/link", headers=signed_in(owner)).json()
+        assert _code(fresh["url"]) != code
+        sender = _someone()
+        _join(web, sender, code)  # the old link
+    elif how == "left":
+        wa.post(web, wa.message(sender, button=wa.buttons(meta.to(sender)[0])["Leave"]))
+        work()
+        assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
+    elif how == "wrong code":
+        _join(web, sender, "SITE-ABCD-EFGH")
+    before = len(meta.to(sender))
+    wa.post(web, wa.message(sender, text="Formwork struck on grid C."))
+    work()
+    assert _rows(SiteEntry, SiteEntry.project_id == project) == []
+    said = [wa.words(m) for m in meta.to(sender)[before:]]
+    assert said in ([service._fixed_reply()], [])  # the one fixed reply of the day, or it already went
+    assert service._fixed_reply() in [wa.words(m) for m in meta.to(sender)]
+
+
+@pytest.mark.parametrize("how", ["wrong code", "old link", "closed", "blocked", "its own old link", "project deleted"])
+def test_a_phone_that_asks_for_another_project_and_does_not_get_in_writes_to_none(web, meta, how):
+    """site_log.take, site_log.leave, site_log._asked"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    code = {"wrong code": "SITE-ABCD-EFGH", "its own old link": links[first]}.get(how, links[second])
+    if how == "blocked":
+        _join(web, sender, code)
+        (one,) = site_log.senders(second)
+        site_log.set_blocked(second, one["id"], True)
+    _join(web, sender, links[first])
+    if how in ("old link", "its own old link"):
+        web.post(f"/v1/projects/{second if how == 'old link' else first}/site-log/link", headers=signed_in(owner))
+    elif how == "closed":
+        web.put(f"/v1/projects/{second}/site-log", json={"open": False}, headers=signed_in(owner))
+    elif how == "project deleted":
+        projects.archive_project(second)
+    _join(web, sender, code)
+    assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
+    wa.post(web, wa.message(sender, text="For Tower C only: pour failed."))
+    work()
+    assert wa.words(meta.to(sender)[-1]) == service._fixed_reply() and _rows(SiteEntry, SiteEntry.project_id.in_([first, second])) == []
+
+
+@pytest.mark.parametrize("text", ["See drawing SITE-PLAN-REV2 for grid C.", "Site log of today: 3 trucks."])
+def test_a_report_that_only_looks_like_a_link_is_logged(web, meta, text):
+    """site_log._asked"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    wa.post(web, wa.message(sender, text=text))
+    work()
+    assert wa.words(meta.to(sender)[-1]) == "Logged." and [e["words"] for e in site_log.entries(project)["entries"]] == [text]
+
+
+@pytest.mark.parametrize("back", [False, True])
+def test_a_deleted_project_takes_no_entry_until_it_is_restored(web, meta, back):
+    """site_log._open_logs"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    projects.archive_project(project)
+    if back:
+        change(Project, Project.id == project, status="active")
+    wa.post(web, wa.message(sender, text="Formwork struck on grid C."))
+    work()
+    assert len(_rows(SiteEntry, SiteEntry.project_id == project)) == int(back)
+    assert wa.words(meta.to(sender)[-1]) == ("Logged." if back else service._fixed_reply())
+
+
+@pytest.mark.parametrize("requests", [2, 4])
+def test_a_log_opened_by_many_at_once_has_one_link(monkeypatch, requests):
+    """site_log.set_open"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    site_log.state(project)
+    together, new = threading.Barrier(requests, timeout=5), site_log._new_code
+
+    def code():
+        try:
+            together.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return new()
+    monkeypatch.setattr(site_log, "_new_code", code)
+    with ThreadPoolExecutor(requests) as pool:
+        shown = list(pool.map(lambda _n: site_log.set_open(project, owner["id"], True), range(requests)))
+    assert {one["url"] for one in shown} == {site_log.state(project)["url"]}
+
+
+@pytest.mark.parametrize("second", ["Tower C", "Villa 7"])
+def test_a_phone_writes_to_one_project_at_a_time(web, meta, second):
+    owner = person()
+    first, other = project_of(owner, "Tower B", allowed=False), project_of(owner, second, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, first)["url"]))
+    wa.post(web, wa.message(sender, text="To the first."))
+    _join(web, sender, _code(_open(web, owner, other)["url"]))
+    wa.post(web, wa.message(sender, text="To the second."))
+    work()
+    assert [e["words"] for e in site_log.entries(first)["entries"]] == ["To the first."]
+    assert [e["words"] for e in site_log.entries(other)["entries"]] == ["To the second."]
+    assert sum(second in wa.words(m) for m in meta.to(sender)) == 1
+
+
+@pytest.mark.parametrize("most", [1, 3])
+def test_one_phone_is_logged_so_many_times_a_day_and_told_once(monkeypatch, web, meta, most):
+    monkeypatch.setenv("SITE_LOG_MAX_A_DAY", str(most))
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    for n in range(most + 3):
+        wa.post(web, wa.message(sender, text=f"Note {n}."))
+    work()
+    assert len(site_log.entries(project)["entries"]) == most
+    assert [wa.words(m) for m in meta.to(sender)[1:]] == ["Logged."] * most + [site_log.WORDS[site_log.FULL]]
+
+
+@pytest.mark.parametrize("button", ["chat:new", "projects:"])
+def test_what_is_not_text_is_not_logged_and_the_phone_is_told(web, meta, button):
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    wa.post(web, wa.message(sender, button=button), wa.message(sender, type="image", image={"id": "1"}))
+    work()
+    assert site_log.entries(project)["entries"] == []
+    assert [wa.words(m) for m in meta.to(sender)[1:]] == [site_log.WORDS[site_log.NOT_TEXT]] * 2
+
+
+@pytest.mark.parametrize("question", QUESTIONS)
+def test_a_connected_phone_asks_and_joins_no_site_log(web, meta, model, question):
+    owner = person()
+    project = project_of(owner)
+    sender = connected(owner, project)
+    code = _code(_open(web, owner, project)["url"])
+    wa.post(web, wa.message(sender, text=f"Site log {code}"))
+    work()
+    assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.CONNECTED] and model.sent == []
+    wa.post(web, wa.message(sender, text=question))
+    work(looks=2)
+    assert model.asked() == [question] and _rows(SiteSender) == [] and site_log.entries(project)["entries"] == []
+
+
+@pytest.mark.parametrize("role", ["user", "admin"])
+@pytest.mark.parametrize("call", [("get", ""), ("put", ""), ("post", "/link"), ("get", "/entries"), ("put", "/senders/x")])
+def test_who_cannot_open_the_project_finds_no_site_log_there(web, meta, role, call):
+    """door._project, door.set_open, door._drawn"""
+    owner, other = person(), person(role)
+    project = project_of(owner, allowed=False)
+    path = f"/v1/projects/{project}/site-log"
+    opened = _open(web, owner, project)
+    assert opened["url"].startswith("https://wa.me/97140000000?text=Site%20log%20SITE-") and opened["senders"] == []
+    assert opened["qr"].startswith("<?xml") and "<svg" in opened["qr"]
+    how, tail = call
+    got = web.request(how.upper(), path + tail, headers=signed_in(other), json={"open": False, "blocked": True})
+    assert got.status_code == 404 and site_log.state(project)["open"]
+
+
+@pytest.mark.parametrize("switch", ["SITE_LOG_ENABLED", "WHATSAPP_ENABLED"])
+def test_off_it_takes_nothing_and_its_routes_are_not_there(monkeypatch, web, meta, switch):
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    code = _code(_open(web, owner, project)["url"])
+    _join(web, sender, code)
+    monkeypatch.setenv(switch, "false")
+    assert not features.on("site_log")
+    assert web.get(f"/v1/projects/{project}/site-log", headers=signed_in(owner)).status_code == 404
+    if switch == "SITE_LOG_ENABLED":
+        wa.post(web, wa.message(sender, text="While it is off."))
+        work()
+        assert site_log.entries(project)["entries"] == []
+
+
+@pytest.mark.parametrize("days", [2, 9])
+def test_a_message_that_comes_days_late_is_logged_under_when_it_was_sent_and_gets_no_reply(web, meta, days):
+    """site_log.take"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]), timestamp=_ago(24 * days + 1))  # it wrote here by then
+    sent = datetime.now(timezone.utc) - timedelta(days=days)
+    wa.post(web, wa.message(sender, text="Sent with no signal.", timestamp=str(int(sent.timestamp()))))
+    work()
+    (entry,) = site_log.entries(project)["entries"]
+    assert entry["sent_at"][:10] == sent.strftime("%Y-%m-%d") and meta.to(sender) == []
+
+
+WRONG = ["Site log SITE-AB0D-EFGH", "SITE-AB1D-EFGH", "Site log SITE-ABCD-EFG", "Site log SITE-ABCDEFGH", "SITE-ABCD-EFGH.",
+         "Site log: SITE-ABCD-EFGH", "site log site-abcd-efgh please", "Site log nothing"]
+
+
+@pytest.mark.parametrize("written", WRONG)
+def test_a_links_message_whose_code_opens_nothing_takes_the_phone_out_of_its_log(web, meta, written):
+    """site_log.take, site_log._asked, site_log.log_of_code, site_log.leave"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    _join(web, sender, links[first])
+    wa.post(web, wa.message(sender, text=written))
+    work()
+    assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
+    wa.post(web, wa.message(sender, text="For Tower C only."))
+    work()
+    assert (_logged(first), _logged(second)) == ([], []) and wa.words(meta.to(sender)[-1]) == service._fixed_reply()
+
+
+@pytest.mark.parametrize("written", ["{code}", "site log: {code}.", "SITE LOG {code}", "Site log {code} thanks", "{lower}",
+                                     "Site log\n{code}"])
+def test_a_links_message_with_the_projects_code_joins_in_each_form_it_is_written_in(web, meta, written):
+    """site_log._asked, site_log.log_of_code, site_log.take"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    _join(web, sender, links[first])
+    wa.post(web, wa.message(sender, text=written.format(code=links[second], lower=links[second].lower())))
+    work()
+    assert "Tower C" in wa.words(meta.to(sender)[-1])
+    wa.post(web, wa.message(sender, text="To the second."))
+    work()
+    assert (_logged(first), _logged(second)) == ([], ["To the second."])
+
+
+@pytest.mark.parametrize("hours,where", [(2, "first"), (0.5, "second"), (5, None)])
+def test_a_report_that_comes_late_is_logged_where_its_phone_wrote_when_it_was_sent(web, meta, hours, where):
+    """site_log.take, site_log._wrote_to"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    _join(web, sender, links[first], timestamp=_ago(3))
+    _join(web, sender, links[second], timestamp=_ago(1))
+    before = len(meta.to(sender))
+    wa.post(web, wa.message(sender, text="For Tower B: claim against C.", timestamp=_ago(hours)))
+    work()
+    kept_in = {"first": first, "second": second}.get(where)
+    assert {p: _logged(p) for p in (first, second)} == {
+        p: ["For Tower B: claim against C."] if p == kept_in else [] for p in (first, second)}
+    assert [wa.words(m) for m in meta.to(sender)[before:]] == ["Logged." if where else service._fixed_reply()]
+
+
+@pytest.mark.parametrize("how", ["closed", "blocked", "deleted", "joined again"])
+def test_a_late_report_for_a_log_that_takes_nothing_from_its_phone_any_more_is_logged_nowhere(web, meta, how):
+    """site_log._wrote_to, site_log.set_blocked, site_log.set_open"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    _join(web, sender, links[first], timestamp=_ago(3))
+    _join(web, sender, links[second], timestamp=_ago(1))
+    if how == "joined again":  # a log keeps one time of joining for a phone: what it sent before it left is not placed
+        _join(web, sender, links[first], timestamp=_ago(0.5))
+    elif how == "closed":
+        assert site_log.set_open(first, owner["id"], False) == {"open": False, "url": None, "opened_at": None}
+    elif how == "blocked":
+        (one,) = site_log.senders(first)
+        assert site_log.set_blocked(first, one["id"], True)
+    else:
+        projects.archive_project(first)
+    wa.post(web, wa.message(sender, text="For Tower B: claim against C.", timestamp=_ago(2)))
+    work()
+    assert (_rows(SiteEntry), wa.words(meta.to(sender)[-1])) == ([], service._fixed_reply())
+
+
+@pytest.mark.parametrize("stale", ["link", "leave"])
+def test_a_link_or_a_leave_older_than_what_the_phone_did_since_changes_nothing_and_nothing_is_said(web, meta, stale):
+    """site_log.take, site_log._changed_last"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    _join(web, sender, links[first if stale == "link" else second], timestamp=_ago(3))
+    leave = wa.buttons(meta.to(sender)[0])["Leave"]
+    _join(web, sender, links[second], timestamp=_ago(1))
+    before = len(meta.to(sender))
+    late = {"text": f"Site log {links[first]}"} if stale == "link" else {"button": leave}
+    wa.post(web, wa.message(sender, timestamp=_ago(2), **late))
+    wa.post(web, wa.message(sender, text="For C now."))
+    work()
+    assert (_logged(first), _logged(second)) == ([], ["For C now."])
+    assert [wa.words(m) for m in meta.to(sender)[before:]] == ["Logged."]
+
+
+@pytest.mark.parametrize("then", ["asked for an account", "connected", "let go by the account", "password changed"])
+def test_a_phone_that_ties_itself_to_an_account_writes_to_no_site_log_from_then_on(web, meta, model, then):
+    """store.receive, site_log.leave, site_log.take"""
+    owner, user = person(), person()
+    project = project_of(owner, "Tower B", allowed=False)
+    sender, code = _someone(), _code(_open(web, owner, project)["url"])
+    _join(web, sender, code)
+    held = _connects(user, sender)
+    assert [r["state"] for r in _rows(SiteSender)] == [site_log.LEFT]
+    if then != "asked for an account":
+        assert store.move_link(held["id"], store.PENDING, state=store.CLAIMED) and store.connect(user["id"])
+    if then == "let go by the account":
+        assert store.unlink(user["id"])
+    elif then == "password changed":
+        users.set_password(user["id"], "another-" + PASSWORD)
+    for text in ("How late is the slab on L3?", f"Site log {code}", "And the rebar?"):
+        wa.post(web, wa.message(sender, text=text))
+        work()
+    joined_again = then == "let go by the account"  # no account holds it: it is a phone like any other again
+    assert [r["state"] for r in _rows(SiteSender)] == [site_log.ACTIVE if joined_again else site_log.LEFT]
+    assert _logged(project) == (["And the rebar?"] if joined_again else [])
+
+
+@pytest.mark.parametrize("call", [("put", "", {"open": False}), ("post", "/link", None), ("put", "/senders/x", {"blocked": True})])
+def test_who_can_read_the_project_but_not_change_it_sees_no_link_and_changes_nothing(web, meta, call):
+    """door._owned, door._whole, door.read, door._project"""
+    owner, reader = person(), person()
+    project = project_of(owner, allowed=False)
+    change(Project, Project.id == project, origin="admin_drive_approved", is_approved=True)
+    path, opened = f"/v1/projects/{project}/site-log", _open(web, owner, project)
+    got = web.get(path, headers=signed_in(reader))
+    assert (got.status_code, got.json()) == (200, {"open": True, "may_change": False})
+    how, tail, body = call
+    assert web.request(how.upper(), path + tail, headers=signed_in(reader), json=body).status_code == 403
+    assert web.get(path, headers=signed_in(owner)).json()["url"] == opened["url"]
+
+
+@pytest.mark.parametrize("phones", [1, 2])
+def test_the_owner_reads_the_link_its_code_to_print_and_the_phones_that_write(web, meta, phones):
+    """door.read, door._whole, door._drawn, site_log.senders"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    opened = _open(web, owner, project)
+    senders = [_someone() for _ in range(phones)]
+    for sender in senders:
+        _join(web, sender, _code(opened["url"]))
+    got = web.get(f"/v1/projects/{project}/site-log", headers=signed_in(owner)).json()
+    assert (got["open"], got["may_change"], got["url"]) == (True, True, opened["url"])
+    assert got["qr"].startswith("<?xml") and "<svg" in got["qr"] and got["qr"] == door._drawn(opened["url"])
+    assert sorted(one["phone"] for one in got["senders"]) == sorted(wa.number_of(sender) for sender in senders)
+    assert {one["state"] for one in got["senders"]} == {site_log.ACTIVE}
+
+
+@pytest.mark.parametrize("is_open", [True, False])
+def test_a_new_link_is_given_for_an_open_log_alone_and_the_old_one_stops(web, meta, is_open):
+    """door.new_link, site_log.new_link"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    path, old = f"/v1/projects/{project}/site-log", _open(web, owner, project)["url"]
+    if not is_open:
+        web.put(path, json={"open": False}, headers=signed_in(owner))
+    got = web.post(path + "/link", headers=signed_in(owner))
+    assert got.status_code == (200 if is_open else 409)
+    assert (site_log.new_link(project) is None) == (not is_open)
+    if is_open:
+        assert got.json()["url"] != old and got.json()["url"].startswith(old[:old.index("SITE-")])
+        assert site_log.state(project)["url"] not in (old, got.json()["url"])  # the second call above gave another
+
+
+@pytest.mark.parametrize("whom", ["its phone", "no phone of this log", "a phone of another log"])
+def test_the_owner_blocks_a_phone_of_this_log_and_no_other(web, meta, whom):
+    """door.block, site_log.set_blocked"""
+    owner = person()
+    project, other = project_of(owner, allowed=False), project_of(owner, "Another", allowed=False)
+    here, there = _someone(), _someone()
+    _join(web, here, _code(_open(web, owner, project)["url"]))
+    _join(web, there, _code(_open(web, owner, other)["url"]))
+    (mine,), (theirs,) = site_log.senders(project), site_log.senders(other)
+    sender_id = {"its phone": mine["id"], "no phone of this log": "x", "a phone of another log": theirs["id"]}[whom]
+    got = web.put(f"/v1/projects/{project}/site-log/senders/{sender_id}", json={"blocked": True}, headers=signed_in(owner))
+    assert got.status_code == (200 if whom == "its phone" else 404)
+    assert [one["state"] for one in site_log.senders(project)] == [site_log.BLOCKED if whom == "its phone" else site_log.ACTIVE]
+    assert [one["state"] for one in site_log.senders(other)] == [site_log.ACTIVE]
+    if whom == "its phone":
+        assert [one["state"] for one in got.json()["senders"]] == [site_log.BLOCKED]
+
+
+@pytest.mark.parametrize("entries", [0, 1, 3])
+def test_the_summary_of_a_log_is_how_many_entries_it_has_and_when_the_last_was_sent(web, meta, entries):
+    """site_log.summary"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]), timestamp=_ago(10))
+    for n in range(entries):
+        wa.post(web, wa.message(sender, text=f"Note {n}.", timestamp=_ago(entries - n)))
+    work()
+    last = max((e["sent_at"] for e in site_log.entries(project)["entries"]), default=None)
+    assert site_log.summary(project) == ({"count": entries, "last_sent_at": last} if entries else None)
+    assert site_log.summary("") is None and site_log.summary(None) is None
+
+
+@pytest.mark.parametrize("hours", [1, 30])
+def test_a_log_is_opened_and_a_phone_blocked_at_the_moment_given(hours):
+    """site_log._now, site_log.set_open, site_log.set_blocked"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    then = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=hours)
+    assert site_log.set_open(project, owner["id"], True, now=then)["opened_at"] == utc(then)
+    assert site_log.set_open(project, owner["id"], False, now=then) == {"open": False, "url": None, "opened_at": None}
+
+
+@pytest.mark.parametrize("entries", [1, 3])
+def test_a_project_removed_for_good_takes_its_site_log_with_it(web, meta, entries):
+    owner = person()
+    project, other = project_of(owner, allowed=False), project_of(owner, "Another", allowed=False)
+    for one in (project, other):
+        sender = _someone()
+        _join(web, sender, _code(_open(web, owner, one)["url"]))
+        for n in range(entries):
+            wa.post(web, wa.message(sender, text=f"Note {n}."))
+    work()
+    projects.archive_project(project)
+    projects.purge_archived_project(project)
+    for table in (SiteLog, SiteSender, SiteEntry):
+        assert _rows(table, table.project_id == project) == []
+    assert len(_rows(SiteEntry, SiteEntry.project_id == other)) == entries
