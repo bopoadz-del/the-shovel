@@ -680,10 +680,38 @@ def test_a_sum_with_signs_beside_its_stars_is_sent_as_it_was_written(line):
 
 @pytest.mark.parametrize("line,said", [
     ("**Total**: 5%", "*Total*: 5%"), ("is **$5,000**.", "is *$5,000*."), ("**5%** of **$6**", "*5%* of *$6*"),
-    ("(**C40**) and \"**q**\"", "(*C40*) and \"*q*\""), ("**A**/**B**=**5**", "*A*/*B*=*5*")])
+    ("(**C40**) and \"**q**\"", "(*C40*) and \"*q*\""), ("**A**/**B**=**5**", "*A*/*B*=*5*"),
+    ("The retention is **5%**[1].", "The retention is *5%*[1]."), ("**5%**،", "*5%*،"), ("**5%**؛ **6%**؟", "*5%*؛ *6%*؟"),
+    ("غرامة التأخير **0.1%**، والمدة **420** يومًا.", "غرامة التأخير *0.1%*، والمدة *420* يومًا."), ("**5%**+**6%**", "*5%*+*6%*"),
+    ("≈**$5** and ±**5%**", "≈*$5* and ±*5%*"), ("و**5 m3**؛ ثم **12'**→**45°**", "و*5 m3*؛ ثم *12'*→*45°*"),
+    ("**net**: 10%*$5 and L*W*H, 5m*6m*7m", "*net*: 10%*$5 and L*W*H, 5m*6m*7m")])
 def test_bold_beside_a_sign_is_still_bold_on_the_phone(line, said):
-    """render.as_text"""
+    """render.as_text, markdown_docx.strip_inline_markdown"""
+    from app.lib.markdown_docx import strip_inline_markdown
+
     assert render.as_text(line) == said
+    assert strip_inline_markdown(line) == line.replace("**", "")
+
+
+APART = {
+    "SAR 1,248": ", ".join(f"SAR {1000 + n},{n % 900 + 100}" for n in range(1200)), "1387 mm": ", ".join(f"{1000 + n} mm" for n in range(1500)),
+    "51 %": ", ".join(f"{n % 90 + 10} %" for n in range(2500)), "₹1581": "+".join(f"₹{1000 + n}" for n in range(1800)),
+    "1436 mm 1437 mm": " ".join(f"{1000 + n} mm" for n in range(1500)), "SAR 1388 SAR 1389": " ".join(f"SAR {1000 + n}" for n in range(1500)),
+    "1317 ريال": "، ".join(f"{1000 + n} ريال" for n in range(1500)), "$ 184.50": "; ".join(f"{n} m² at $ {n}.50" for n in range(900)),
+    "- 514": ", ".join(f"- {n}" for n in range(2000)), "﷼ 1500": "; ".join(f"﷼ {1000 + n}" for n in range(1500)),
+}
+#: One figure with its currency or unit a space away, as each of the runs above writes it.
+_WHOLE = re.compile(r"SAR \d+,\d+|SAR \d+|\d+ mm|\d+ %|₹\d+|\d+ ريال|\d+ m²|\$ \d+\.50|- \d+|﷼ \d+")
+
+
+@pytest.mark.parametrize("run", sorted(APART))
+@pytest.mark.parametrize("size", [64, 257, render.SIZE])
+def test_a_figure_is_not_parted_from_a_currency_or_a_unit_a_space_away(run, size):
+    """render.cut"""
+    whole = "Payments: " + APART[run]
+    pieces = render.cut(whole, size)
+    assert all(len(p) <= size for p in pieces) and len(pieces) > 2
+    assert sum(len(_WHOLE.findall(p)) for p in pieces) == len(_WHOLE.findall(whole))
 
 
 @pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])

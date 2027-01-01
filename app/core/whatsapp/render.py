@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
+import unicodedata
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from markdown_it import MarkdownIt
@@ -28,17 +30,23 @@ _RULES = re.compile(r"(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \
 #: What the page reads a line as before it reads it as a table's.
 _SOONER = (fence, blockquote, hr, list_block, html_block, heading)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
+#: Every sign of a currency there is ("$", "€", "₹", "﷼", ...).
+_MONEY = "".join(re.escape(chr(c)) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) == "Sc")
 #: Where a piece may end, the best first. Each is looked for a little past the
 #: piece's size: whether a mark ends something is told by what follows it. A
-#: comma between two digits ends nothing: it groups a figure or is its decimal mark.
-_ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"),
-         re.compile(r"[;؛،|)\]}]|(?<!\d),|,(?!\d)"), re.compile(r"[^\w\s.,٫٬+−±$€£¥%°#(\[{-]"))
+#: comma between two digits ends nothing: it groups a figure or is its decimal
+#: mark. Nor does a space beside a figure: its currency stands before it and
+#: its unit after it ("SAR 1,248", "1387 mm", "51 %").
+_ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(rf"(?<!\d) (?![+−±(\[-]?[{_MONEY}]?\d)"),
+         re.compile(r"[;؛،|)\]}]|(?<!\d),|,(?!\d)"), re.compile(rf"[^\w\s.,٫٬+−±{_MONEY}%°#(\[{{-]"))
 #: A figure with what belongs to it: its sign, its currency in a sign or in
-#: letters before it, the marks and spaces between its digits, and its unit,
-#: "%" or "°" after it. Letters between two figures go with the one before
-#: ("3.5m", "300x"), but capitals that lead into the next go with that one ("SAR5.25").
+#: letters before it, the marks and spaces between its digits, and its unit
+#: after it, each beside it or one space away. Letters between two figures go
+#: with the one before ("3.5m", "300x", "10 mm 20 mm"), but capitals that lead
+#: into the next go with that one ("SAR5.25", "SAR 10 SAR 20").
 #: Where no better end is left a piece ends before one, never inside it.
-_FIGURE = re.compile(r"[+−±-]?[$€£¥]?(?:(?<!\w)[^\W\d_]+|[A-Z]{2,})?\d+(?:[.,٫٬ ]\d+)*(?:(?![A-Z]{2,}\d)[^\W\d_])*\s?[%°]?")
+_FIGURE = re.compile(rf"[+−±-]?[{_MONEY}]?(?:(?:(?<!\w)[^\W\d_]+|[A-Z]{{2,}}) ?)?[+−±-]?[{_MONEY}]?\d+(?:[.,٫٬ ]\d+)*"
+                     r"(?:(?![A-Z]{2,} ?\d)[^\W\d_])*(?: ?[%°]| (?![A-Z]{2,} ?\d)[^\W\d_]+)?")
 #: Only where figures stand so close that they read as one longer than a piece:
 #: a space or a comma that does not group three digits, then any, then the size.
 _INSIDE = (re.compile(r" (?!\d{3}(?!\d))"), re.compile(r",(?!\d{3}(?!\d))"), re.compile(r" "), re.compile(r","))
