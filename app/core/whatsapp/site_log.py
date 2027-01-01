@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.core import features
 from app.core.confirm import utc
@@ -50,6 +51,8 @@ WORDS = {
 }
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CODE = re.compile(r"\bSITE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b")
+#: The message that stands in a project's link, before its code.
+_HELLO = "Site log "
 MAX_NAME = 120
 
 
@@ -85,7 +88,7 @@ def _shown(log: Optional[SiteLog]) -> Dict[str, Any]:
         return {"open": False, "url": None, "opened_at": None}
     number = "".join(c for c in client.setting("WHATSAPP_NUMBER") if c.isdigit())
     return {"open": True, "opened_at": log.opened_at,
-            "url": f"https://wa.me/{number}?text={quote('Site log ' + store.unseal(log.code_enc))}"}
+            "url": f"https://wa.me/{number}?text={quote(_HELLO + store.unseal(log.code_enc))}"}
 
 
 def state(project_id: str) -> Dict[str, Any]:
@@ -111,7 +114,11 @@ def set_open(project_id: str, user_id: str, is_open: bool, now: Optional[datetim
                 SiteSender.project_id == project_id, SiteSender.state == ACTIVE).values(state=LEFT))
             session.delete(log)
             log = None
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:  # opened by another request at the same moment: its link is the one
+            session.rollback()
+            log = session.get(SiteLog, project_id)
         return _shown(log)
 
 
@@ -190,10 +197,31 @@ def summary(project_id: Optional[str]) -> Optional[Dict[str, Any]]:
 def log_of_code(session, words: str) -> Optional[SiteLog]:
     """The open site log whose code is in the message."""
     for code in _CODE.findall((words or "").upper())[:3]:
-        found = session.execute(select(SiteLog).where(SiteLog.code_hash == _mark(code))).scalar_one_or_none()
+        found = session.execute(_open_logs(select(SiteLog)).where(SiteLog.code_hash == _mark(code))).scalar_one_or_none()
         if found is not None:
             return found
     return None
+
+
+def _open_logs(query):
+    """Without the logs of projects that were deleted and can still be restored."""
+    return query.join(Project, Project.id == SiteLog.project_id).where(Project.status != "archived")
+
+
+def _asks_to_join(words: str) -> bool:
+    """Whether the message is that of a link, or a code alone. A code inside
+    a report ("see SITE-PLAN-REV2") is part of the report."""
+    said = (words or "").strip().upper()
+    return bool(_CODE.fullmatch(said) or (said.startswith(_HELLO.upper()) and _CODE.match(said, len(_HELLO))))
+
+
+def _leave(session, sender: str) -> Optional[str]:
+    """The phone writes to no log from now on. The project it wrote to, or None."""
+    held = session.execute(select(SiteSender).where(
+        SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).with_for_update()).scalars().all()
+    for one in held:
+        one.state = LEFT
+    return held[0].project_id if held else None
 
 
 def _answer(row: Inbound, kind: str, project_id: str, sender: str, in_time: bool) -> bool:
@@ -217,7 +245,9 @@ def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str,
     """What the site log does with a message from a phone that is connected to
     no account. False: it is not the site log's, and the phone is an unknown
     sender. A blocked phone and a code that opens nothing are that too: they
-    are told nothing about the project."""
+    are told nothing about the project. A phone that asks for another project
+    and does not get in leaves the one it wrote to: what it sends next is
+    meant for the other, and must not be logged in this one."""
     if not on():
         return False
     sender, words, name = message["sender"], message["words"], message.get("name") or ""
@@ -235,17 +265,20 @@ def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str,
         held = session.execute(select(SiteSender).where(
             SiteSender.project_id == log.project_id, SiteSender.wa_user_id == sender).with_for_update()).scalar_one_or_none()
         if held is not None and held.state == BLOCKED:
-            return False
-        session.execute(update(SiteSender).where(
-            SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).values(state=LEFT))
+            left = _leave(session, sender)
+            return left is not None and _answer(row, LEFT_NOW, left, sender, in_time)
+        _leave(session, sender)
         if held is None:
             held = SiteSender(id=uuid.uuid4().hex, project_id=log.project_id, wa_user_id=sender, joined_at=utc(now))
             session.add(held)
         held.state = ACTIVE
         _known(held, name, phone)
         return _answer(row, JOINED, log.project_id, sender, in_time)
-    held = session.execute(select(SiteSender).join(SiteLog, SiteLog.project_id == SiteSender.project_id).where(
-        SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).with_for_update()).scalar_one_or_none()
+    if message["kind"] == store.TEXT and _asks_to_join(words):
+        left = _leave(session, sender)
+        return left is not None and _answer(row, LEFT_NOW, left, sender, in_time)
+    held = session.execute(_open_logs(select(SiteSender).join(SiteLog, SiteLog.project_id == SiteSender.project_id)).where(
+        SiteSender.wa_user_id == sender, SiteSender.state == ACTIVE).with_for_update(of=SiteSender)).scalar_one_or_none()
     if held is None:
         return False
     _known(held, name, phone)

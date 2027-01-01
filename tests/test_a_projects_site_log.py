@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,10 +14,10 @@ from sqlalchemy import select
 
 from app.core import features, projects
 from app.core.db import SessionLocal
-from app.core.models import SiteEntry, SiteLog, SiteSender, WhatsAppInbound
+from app.core.models import Project, SiteEntry, SiteLog, SiteSender, WhatsAppInbound
 from app.core.whatsapp import service, site_log, store
 from tests import meta_on_this_machine as wa
-from tests.whatsapp_people import QUESTIONS, connected, kept, person, project_of  # noqa: F401 -- a fixture
+from tests.whatsapp_people import QUESTIONS, change, connected, kept, person, project_of  # noqa: F401 -- a fixture
 from tests.whatsapp_steps import meta, model, on, signed_in, web, work  # noqa: F401 -- fixtures
 
 
@@ -127,6 +129,79 @@ def test_a_phone_that_may_not_write_is_an_unknown_sender(web, meta, how):
     said = [wa.words(m) for m in meta.to(sender)[before:]]
     assert said in ([service._fixed_reply()], [])  # the one fixed reply of the day, or it already went
     assert service._fixed_reply() in [wa.words(m) for m in meta.to(sender)]
+
+
+@pytest.mark.parametrize("how", ["wrong code", "old link", "closed", "blocked", "its own old link", "project deleted"])
+def test_a_phone_that_asks_for_another_project_and_does_not_get_in_writes_to_none(web, meta, how):
+    """site_log.take, site_log._leave, site_log._asks_to_join"""
+    owner = person()
+    first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
+    sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
+    code = {"wrong code": "SITE-ABCD-EFGH", "its own old link": links[first]}.get(how, links[second])
+    if how == "blocked":
+        _join(web, sender, code)
+        (one,) = site_log.senders(second)
+        site_log.set_blocked(second, one["id"], True)
+    _join(web, sender, links[first])
+    if how in ("old link", "its own old link"):
+        web.post(f"/v1/projects/{second if how == 'old link' else first}/site-log/link", headers=signed_in(owner))
+    elif how == "closed":
+        web.put(f"/v1/projects/{second}/site-log", json={"open": False}, headers=signed_in(owner))
+    elif how == "project deleted":
+        projects.archive_project(second)
+    _join(web, sender, code)
+    assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
+    wa.post(web, wa.message(sender, text="For Tower C only: pour failed."))
+    work()
+    assert wa.words(meta.to(sender)[-1]) == service._fixed_reply() and _rows(SiteEntry, SiteEntry.project_id.in_([first, second])) == []
+
+
+@pytest.mark.parametrize("text", ["See drawing SITE-PLAN-REV2 for grid C.", "Site log of today: 3 trucks."])
+def test_a_report_that_only_looks_like_a_link_is_logged(web, meta, text):
+    """site_log._asks_to_join"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    wa.post(web, wa.message(sender, text=text))
+    work()
+    assert wa.words(meta.to(sender)[-1]) == "Logged." and [e["words"] for e in site_log.entries(project)["entries"]] == [text]
+
+
+@pytest.mark.parametrize("back", [False, True])
+def test_a_deleted_project_takes_no_entry_until_it_is_restored(web, meta, back):
+    """site_log._open_logs"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    sender = _someone()
+    _join(web, sender, _code(_open(web, owner, project)["url"]))
+    projects.archive_project(project)
+    if back:
+        change(Project, Project.id == project, status="active")
+    wa.post(web, wa.message(sender, text="Formwork struck on grid C."))
+    work()
+    assert len(_rows(SiteEntry, SiteEntry.project_id == project)) == int(back)
+    assert wa.words(meta.to(sender)[-1]) == ("Logged." if back else service._fixed_reply())
+
+
+@pytest.mark.parametrize("requests", [2, 4])
+def test_a_log_opened_by_many_at_once_has_one_link(monkeypatch, requests):
+    """site_log.set_open"""
+    owner = person()
+    project = project_of(owner, allowed=False)
+    site_log.state(project)
+    together, new = threading.Barrier(requests, timeout=5), site_log._new_code
+
+    def code():
+        try:
+            together.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return new()
+    monkeypatch.setattr(site_log, "_new_code", code)
+    with ThreadPoolExecutor(requests) as pool:
+        shown = list(pool.map(lambda _n: site_log.set_open(project, owner["id"], True), range(requests)))
+    assert {one["url"] for one in shown} == {site_log.state(project)["url"]}
 
 
 @pytest.mark.parametrize("second", ["Tower C", "Villa 7"])
