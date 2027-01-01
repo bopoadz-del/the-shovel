@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 KIND = FEATURE.name
 LOOK_S, PAIR_S = 3.0, 6.0
+MAX_NAME = 512
 NO_ACCESS, NOT_ALLOWED, NOT_CONNECTED, ANSWER_GONE = (
     "no_access", "project_not_allowed", "not_connected", "answer_gone")
 WORDS = {
@@ -87,26 +88,37 @@ def _list(of: Dict[str, Any], name: str) -> List[Dict[str, Any]]:
     return [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
 
 
+def _said(of: Dict[str, Any], name: str) -> str:
+    """The words or the number under a name, "" for anything else, and without
+    what no database can hold: half of a character pair, and NUL."""
+    found = of.get(name)
+    return str(found).encode("utf-8", "ignore").decode().replace("\0", "") if isinstance(found, (str, int)) else ""
+
+
+def _who(of: Dict[str, Any], name: str) -> str:
+    """Meta's name or number of somebody; one longer than any of Meta's is none."""
+    found = _said(of, name)
+    return found if len(found) <= MAX_NAME else ""
+
+
 def _message(raw: Dict[str, Any], people: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, Any], str]:
     """One of Meta's messages as this service reads it, and the phone number
     when it was sent along."""
-    phone = str(raw.get("from") or "")
-    sender = str(raw.get("from_user_id") or people.get(phone, {}).get("user_id") or "")
+    phone = _who(raw, "from")
+    sender = _who(raw, "from_user_id") or _who(people.get(phone, {}), "user_id")
     phone = phone if phone.isdigit() else ""
     kind, words = store.OTHER, ""
     if raw.get("type") == "text":
-        # Without what no database can hold: half of a character pair, and NUL.
-        body = str(_part(raw, "text").get("body") or "").encode("utf-8", "ignore").decode()
-        kind, words = store.TEXT, body.replace("\0", "").strip()
+        kind, words = store.TEXT, _said(_part(raw, "text"), "body").strip()
     elif raw.get("type") == "interactive":
         part = _part(raw, "interactive")
-        kind, words = store.BUTTON, str((_part(part, "button_reply") or _part(part, "list_reply")).get("id") or "")
+        kind, words = store.BUTTON, _said(_part(part, "button_reply") or _part(part, "list_reply"), "id")
     try:
-        sent = datetime.fromtimestamp(int(str(raw.get("timestamp"))), timezone.utc)
+        sent = datetime.fromtimestamp(int(_said(raw, "timestamp")), timezone.utc)
     except (ValueError, OverflowError, OSError):
         sent = None
-    moved = raw.get("type") == "system" and str(_part(raw, "system").get("type") or "").startswith("user_changed")
-    return {"id": str(raw["id"]), "sender": sender, "kind": kind if words else store.OTHER, "words": words,
+    moved = raw.get("type") == "system" and _said(_part(raw, "system"), "type").startswith("user_changed")
+    return {"id": _said(raw, "id"), "sender": sender, "kind": kind if words else store.OTHER, "words": words,
             "moved": moved, "sent": sent}, phone
 
 
@@ -114,24 +126,24 @@ def take_in(payload: Dict[str, Any], now: Optional[datetime] = None) -> None:
     """Store each message and each report of one webhook, once. Only what was
     sent to our own number, of our own account at Meta, counts."""
     now, nth = now or _clock(), 0
-    for change in (c for e in _list(payload, "entry") if str(e.get("id") or "") == client.setting("WHATSAPP_BUSINESS_ACCOUNT_ID")
+    for change in (c for e in _list(payload, "entry") if _said(e, "id") == client.setting("WHATSAPP_BUSINESS_ACCOUNT_ID")
                    for c in _list(e, "changes")):
         value = _part(change, "value")
-        if str(_part(value, "metadata").get("phone_number_id") or "") != client.setting("WHATSAPP_PHONE_NUMBER_ID"):
+        if _said(_part(value, "metadata"), "phone_number_id") != client.setting("WHATSAPP_PHONE_NUMBER_ID"):
             continue
-        people = {str(c.get("wa_id")): c for c in _list(value, "contacts")}
+        people = {_said(c, "wa_id"): c for c in _list(value, "contacts")}
         for raw in _list(value, "messages"):
-            if raw.get("id"):
+            if _said(raw, "id"):
                 message, phone = _message(raw, people)
                 store.receive(message, phone, today(now), _number("WHATSAPP_UNKNOWN_REPLIES_PER_DAY", 100),
                               now + timedelta(microseconds=nth))
                 nth += 1
         for status in _list(value, "statuses"):
-            ours, _, attempt = str(status.get("biz_opaque_callback_data") or "").partition(":")
-            if attempt.isdigit() and status.get("status") in (
+            ours, _, attempt = _said(status, "biz_opaque_callback_data").partition(":")
+            if attempt.isdecimal() and len(attempt) < 10 and status.get("status") in (
                     deliveries.SENT, deliveries.DELIVERED, deliveries.READ, deliveries.FAILED):
                 failed = status["status"] == deliveries.FAILED
-                deliveries.report(ours, int(attempt), status["status"], str(status.get("id") or "") or None,
+                deliveries.report(ours, int(attempt), status["status"], _who(status, "id") or None,
                                   client.code_of(status.get("errors")) if failed else None)
 
 
@@ -437,16 +449,20 @@ def _stored_as(project_id: Optional[str]) -> str:
 
 
 def open_projects(user_id: str) -> List[Dict[str, Any]]:
-    """The user's projects whose content may go over WhatsApp."""
-    may = store.allowed_projects()
-    return [p for p in projects.list_projects(user_id, include_admin_approved=True) if _stored_as(p["id"]) in may]
+    """The user's projects whose content may go over WhatsApp, one that the
+    page's list leaves out included: it was allowed by hand."""
+    may, found = store.allowed_projects(), {}
+    for p in projects.list_projects(user_id, include_admin_approved=True, include_hidden=True):
+        if (stored := _stored_as(p["id"])) in may:
+            found.setdefault(stored, p)  # one project can be listed under two names
+    return list(found.values())
 
 
 async def _offer_projects(held: Dict[str, Any], about: str) -> None:
     found = await off_loop(open_projects, held["user_id"])
     if not found:
         await _tell(held, about, _text(
-            "None of your projects may be read on WhatsApp yet. A project's owner allows it on the project's page."))
+            "None of your projects may be read on WhatsApp yet. A project's owner allows it under Calendar, on the project's page."))
         return
     more = (f" These are {client.MAX_LIST} of your {len(found)}; choose another one on the page."
             if len(found) > client.MAX_LIST else "")
