@@ -69,6 +69,16 @@ def _logged(project):
     return [e["words"] for e in site_log.entries(project)["entries"]]
 
 
+def _said(meta, sender):
+    """The words of everything that was sent to the phone, by anything."""
+    return [wa.words(m) for m in meta.to(sender)]
+
+
+def _became(project):
+    """What became of each message the site log took for the project."""
+    return sorted(r["kind"] for r in _rows(WhatsAppInbound, WhatsAppInbound.project_id == project))
+
+
 def _connects(user, sender):
     """The phone sends the account's code, as ``tests.whatsapp_people.connected``
     has a new phone do, and stops before the account takes it."""
@@ -91,19 +101,19 @@ def post_from(web, sender, name, text, phone="971507654321"):
 
 @pytest.mark.parametrize("texts", [["Pour of slab L3 done 14:20."], ["صب البلاطة انتهى", "Rebar delivery late, 2 trucks."]])
 def test_a_phone_with_no_account_joins_by_the_link_and_what_it_sends_is_logged(web, meta, model, texts):
-    """service._send_from_site_log, door.entries"""
+    """site_log.take, site_log._its, door.entries"""
     owner = person()
     project = project_of(owner, "Tower B", allowed=False)
     held = _open(web, owner, project)
     sender = _someone()
     post_from(web, sender, "Ali Hassan", f"Site log {_code(held['url'])}")
     work()
-    (joined,) = meta.to(sender)
-    assert "Tower B" in wa.words(joined) and list(wa.buttons(joined)) == ["Leave"]
+    assert _became(project) == [site_log.JOINED] and meta.to(sender) == []
     for text in texts:
         post_from(web, sender, "Ali Hassan", text)
     work()
-    assert [wa.words(m) for m in meta.to(sender)[1:]] == ["Logged."] * len(texts)
+    assert _became(project) == [site_log.ENTRY] * len(texts) + [site_log.JOINED]
+    assert meta.to(sender) == []  # the site log collects: nothing goes back to the phone
     got = web.get(f"/v1/projects/{project}/site-log/entries", headers=signed_in(owner)).json()
     assert [e["words"] for e in got["entries"]] == texts and got["count"] == len(texts)
     assert {(e["from"]["name"], e["from"]["phone_ending"]) for e in got["entries"]} == {("Ali Hassan", "4321")}
@@ -113,7 +123,7 @@ def test_a_phone_with_no_account_joins_by_the_link_and_what_it_sends_is_logged(w
 
 
 @pytest.mark.parametrize("times", [2, 3])
-def test_a_message_that_comes_twice_is_one_entry_and_one_reply(web, meta, times):
+def test_a_message_that_comes_twice_is_one_entry(web, meta, times):
     owner = person()
     project = project_of(owner, allowed=False)
     sender = _someone()
@@ -122,10 +132,10 @@ def test_a_message_that_comes_twice_is_one_entry_and_one_reply(web, meta, times)
     for _ in range(times):
         wa.post(web, one)
     work()
-    assert len(_rows(SiteEntry, SiteEntry.project_id == project)) == 1 and len(meta.to(sender)) == 2
+    assert len(_rows(SiteEntry, SiteEntry.project_id == project)) == 1 and meta.to(sender) == []
 
 
-@pytest.mark.parametrize("how", ["blocked", "closed", "new link", "left", "never joined", "wrong code"])
+@pytest.mark.parametrize("how", ["blocked", "closed", "new link", "never joined", "wrong code"])
 def test_a_phone_that_may_not_write_is_an_unknown_sender(web, meta, how):
     owner = person()
     project = project_of(owner, allowed=False)
@@ -146,10 +156,6 @@ def test_a_phone_that_may_not_write_is_an_unknown_sender(web, meta, how):
         assert _code(fresh["url"]) != code
         sender = _someone()
         _join(web, sender, code)  # the old link
-    elif how == "left":
-        wa.post(web, wa.message(sender, button=wa.buttons(meta.to(sender)[0])["Leave"]))
-        work()
-        assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
     elif how == "wrong code":
         _join(web, sender, "SITE-ABCD-EFGH")
     before = len(meta.to(sender))
@@ -180,7 +186,8 @@ def test_a_phone_that_asks_for_another_project_and_does_not_get_in_writes_to_non
     elif how == "project deleted":
         projects.archive_project(second)
     _join(web, sender, code)
-    assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
+    assert [r["state"] for r in _rows(SiteSender, SiteSender.project_id == first)] == [site_log.LEFT]
+    assert meta.to(sender) == []
     wa.post(web, wa.message(sender, text="For Tower C only: pour failed."))
     work()
     assert wa.words(meta.to(sender)[-1]) == service._fixed_reply() and _rows(SiteEntry, SiteEntry.project_id.in_([first, second])) == []
@@ -195,7 +202,7 @@ def test_a_report_that_only_looks_like_a_link_is_logged(web, meta, text):
     _join(web, sender, _code(_open(web, owner, project)["url"]))
     wa.post(web, wa.message(sender, text=text))
     work()
-    assert wa.words(meta.to(sender)[-1]) == "Logged." and [e["words"] for e in site_log.entries(project)["entries"]] == [text]
+    assert meta.to(sender) == [] and [e["words"] for e in site_log.entries(project)["entries"]] == [text]
 
 
 @pytest.mark.parametrize("back", [False, True])
@@ -211,7 +218,7 @@ def test_a_deleted_project_takes_no_entry_until_it_is_restored(web, meta, back):
     wa.post(web, wa.message(sender, text="Formwork struck on grid C."))
     work()
     assert len(_rows(SiteEntry, SiteEntry.project_id == project)) == int(back)
-    assert wa.words(meta.to(sender)[-1]) == ("Logged." if back else service._fixed_reply())
+    assert _said(meta, sender) == ([] if back else [service._fixed_reply()])
 
 
 @pytest.mark.parametrize("requests", [2, 4])
@@ -246,11 +253,11 @@ def test_a_phone_writes_to_one_project_at_a_time(web, meta, second):
     work()
     assert [e["words"] for e in site_log.entries(first)["entries"]] == ["To the first."]
     assert [e["words"] for e in site_log.entries(other)["entries"]] == ["To the second."]
-    assert sum(second in wa.words(m) for m in meta.to(sender)) == 1
+    assert meta.to(sender) == []
 
 
 @pytest.mark.parametrize("most", [1, 3])
-def test_one_phone_is_logged_so_many_times_a_day_and_told_once(monkeypatch, web, meta, most):
+def test_one_phone_is_logged_so_many_times_a_day(monkeypatch, web, meta, most):
     monkeypatch.setenv("SITE_LOG_MAX_A_DAY", str(most))
     owner = person()
     project = project_of(owner, allowed=False)
@@ -260,11 +267,11 @@ def test_one_phone_is_logged_so_many_times_a_day_and_told_once(monkeypatch, web,
         wa.post(web, wa.message(sender, text=f"Note {n}."))
     work()
     assert len(site_log.entries(project)["entries"]) == most
-    assert [wa.words(m) for m in meta.to(sender)[1:]] == ["Logged."] * most + [site_log.WORDS[site_log.FULL]]
+    assert _became(project).count(site_log.FULL) == 3 and meta.to(sender) == []
 
 
 @pytest.mark.parametrize("button", ["chat:new", "projects:"])
-def test_what_is_not_text_is_not_logged_and_the_phone_is_told(web, meta, button):
+def test_what_is_not_text_is_not_logged(web, meta, button):
     owner = person()
     project = project_of(owner, allowed=False)
     sender = _someone()
@@ -272,7 +279,7 @@ def test_what_is_not_text_is_not_logged_and_the_phone_is_told(web, meta, button)
     wa.post(web, wa.message(sender, button=button), wa.message(sender, type="image", image={"id": "1"}))
     work()
     assert site_log.entries(project)["entries"] == []
-    assert [wa.words(m) for m in meta.to(sender)[1:]] == [site_log.WORDS[site_log.NOT_TEXT]] * 2
+    assert _became(project).count(site_log.NOT_TEXT) == 2 and meta.to(sender) == []
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
@@ -348,7 +355,7 @@ def test_a_links_message_whose_code_opens_nothing_takes_the_phone_out_of_its_log
     _join(web, sender, links[first])
     wa.post(web, wa.message(sender, text=written))
     work()
-    assert wa.words(meta.to(sender)[-1]) == site_log.WORDS[site_log.LEFT_NOW]
+    assert _became(first) == [site_log.JOINED, site_log.LEFT_NOW] and meta.to(sender) == []
     wa.post(web, wa.message(sender, text="For Tower C only."))
     work()
     assert (_logged(first), _logged(second)) == ([], []) and wa.words(meta.to(sender)[-1]) == service._fixed_reply()
@@ -364,7 +371,7 @@ def test_a_links_message_with_the_projects_code_joins_in_each_form_it_is_written
     _join(web, sender, links[first])
     wa.post(web, wa.message(sender, text=written.format(code=links[second], lower=links[second].lower())))
     work()
-    assert "Tower C" in wa.words(meta.to(sender)[-1])
+    assert _became(second) == [site_log.JOINED] and meta.to(sender) == []
     wa.post(web, wa.message(sender, text="To the second."))
     work()
     assert (_logged(first), _logged(second)) == ([], ["To the second."])
@@ -384,7 +391,7 @@ def test_a_report_that_comes_late_is_logged_where_its_phone_wrote_when_it_was_se
     kept_in = {"first": first, "second": second}.get(where)
     assert {p: _logged(p) for p in (first, second)} == {
         p: ["For Tower B: claim against C."] if p == kept_in else [] for p in (first, second)}
-    assert [wa.words(m) for m in meta.to(sender)[before:]] == ["Logged." if where else service._fixed_reply()]
+    assert _said(meta, sender)[before:] == ([] if where else [service._fixed_reply()])
 
 
 @pytest.mark.parametrize("how", ["closed", "blocked", "deleted", "joined again"])
@@ -409,22 +416,18 @@ def test_a_late_report_for_a_log_that_takes_nothing_from_its_phone_any_more_is_l
     assert (_rows(SiteEntry), wa.words(meta.to(sender)[-1])) == ([], service._fixed_reply())
 
 
-@pytest.mark.parametrize("stale", ["link", "leave"])
-def test_a_link_or_a_leave_older_than_what_the_phone_did_since_changes_nothing_and_nothing_is_said(web, meta, stale):
+@pytest.mark.parametrize("hours", [2, 2.5])
+def test_a_link_older_than_what_the_phone_did_since_changes_nothing(web, meta, hours):
     """site_log.take, site_log._changed_last"""
     owner = person()
     first, second = (project_of(owner, name, allowed=False) for name in ("Tower B", "Tower C"))
     sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
-    _join(web, sender, links[first if stale == "link" else second], timestamp=_ago(3))
-    leave = wa.buttons(meta.to(sender)[0])["Leave"]
+    _join(web, sender, links[first], timestamp=_ago(3))
     _join(web, sender, links[second], timestamp=_ago(1))
-    before = len(meta.to(sender))
-    late = {"text": f"Site log {links[first]}"} if stale == "link" else {"button": leave}
-    wa.post(web, wa.message(sender, timestamp=_ago(2), **late))
+    wa.post(web, wa.message(sender, text=f"Site log {links[first]}", timestamp=_ago(hours)))
     wa.post(web, wa.message(sender, text="For C now."))
     work()
-    assert (_logged(first), _logged(second)) == ([], ["For C now."])
-    assert [wa.words(m) for m in meta.to(sender)[before:]] == ["Logged."]
+    assert (_logged(first), _logged(second)) == ([], ["For C now."]) and meta.to(sender) == []
 
 
 @pytest.mark.parametrize("then", ["asked for an account", "connected", "let go by the account", "password changed"])

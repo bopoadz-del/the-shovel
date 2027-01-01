@@ -298,7 +298,7 @@ def receive(message: Dict[str, Any], phone: str, today: str, most_a_day: int,
                 asked.last_inbound_at = utc(sent)
                 row.link_id, row.kind, row.state = asked.id, CONNECT, NEW
                 site_log.leave(session, sender, utc(sent))  # it asks for an account now: no log keeps what it sends
-            elif held is None and site_log.take(session, row, message, phone, today, sent, now):
+            elif held is None and site_log.take(session, row, message, phone, today, sent):
                 pass  # the site log of a project has it; never of a phone that is tied to an account, in whatever state
             elif sent > now - WINDOW and _may_reply(session, sender, today, most_a_day):
                 row.kind, row.state, row.reply_to_enc = STRANGER, NEW, seal(sender)

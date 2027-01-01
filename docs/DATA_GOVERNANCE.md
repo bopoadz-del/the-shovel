@@ -41,9 +41,9 @@ Questions from WhatsApp are kept out of the answer dataset, the learning
 records and the training rows.
 
 A site log (`SITE_LOG_ENABLED`) takes in what people who are not users of the
-platform send. The first reply tells them that their name and number are
-kept with each message, and gives them a button to leave. Nothing of the
-project goes to them but its name.
+platform send. Nothing is sent back to them: no reply, and nothing of the
+project. That their name and number are kept with each message is for the
+project to say where it shares the link.
 
 ## Encryption at rest
 

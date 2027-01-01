@@ -48,7 +48,6 @@ def upgrade() -> None:
             sa.Column("state", sa.String(), nullable=False),
             sa.Column("joined_at", sa.String(), nullable=False),
             sa.Column("left_at", sa.String(), nullable=True),
-            sa.Column("told_full_on", sa.String(), nullable=True),
             sa.UniqueConstraint("project_id", "wa_user_id", name="uq_site_senders_project_person"),
         )
         op.create_index("ix_site_senders_project_id", "site_senders", ["project_id"])

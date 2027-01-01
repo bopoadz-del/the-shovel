@@ -1021,8 +1021,6 @@ class SiteSender(Base):
     #: when it was sent: it belongs to the log its phone wrote to then.
     joined_at: Mapped[str] = mapped_column(String, nullable=False)
     left_at: Mapped[str | None] = mapped_column(String, nullable=True)
-    #: The day this phone was told that no more of it is logged that day.
-    told_full_on: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class SiteEntry(Base):
