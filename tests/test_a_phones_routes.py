@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import logging
 import os
+from urllib.parse import quote, unquote
 
 import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -142,6 +144,96 @@ def test_a_webhook_that_cannot_be_stored_is_sent_again_and_logs_no_words(web, mo
         assert web.post("/v1/whatsapp/webhook", content=body, headers=wa.signed(body)).status_code == status
 
 
+@pytest.mark.parametrize("address,shown", [
+    ("/v1/whatsapp/webhook%3Fhub.verify_token=WORD", "/v1/whatsapp/webhook"), ("/v1/whatsapp/webhook%253Fa=WORD", "/v1/whatsapp/webhook"),
+    ("/v1//whatsapp/%77ebhook/?a=WORD", "/v1//whatsapp/webhook/"), ("/v1/whatsapp/webhook&hub%252Everify_token=WORD", "/v1/whatsapp/webhook&"),
+    ("/whatsapp/webhook?hub.mode=s&hub.verify_token=WORD%26MORE&c=1", "/whatsapp/webhook?hub.mode=s&"), ("/v1/whatsapp/webhook", "/v1/whatsapp/webhook"),
+    ("/v1/whatsapp/webhook///?a=WORD", "/v1/whatsapp/webhook///"), ("/V1/WhatsApp/WebHook?a=WORD", "/V1/WhatsApp/WebHook"),
+    ("/v1/whatsapp/webhook/other?hub.verify_token=WORD&p=2", "/v1/whatsapp/webhook/other?"),
+    ("/v1/whatsapp/webhook%" + "25" * 5 + "3Fa=WORD", "/v1/whatsapp/webhook"), ("/v1/whatsapp/webhook%" + "25" * 40 + "3Fa=WORD", "/v1/whatsapp/webhook"),
+    ("/v1/projects%" + "25" * 5 + "3Fa=1", "/v1/projects%" + "25" * 5 + "3Fa=1"),
+    ("/v1/projects%" + "25" * 40 + "3Fa=1", "/v1/projects"),
+    *((same, same) for same in ("/v1/projects?url=https://github.com/a/b", "/v1/projects?q=Hub.pdf&n=100%25", "/v1/whatsapp/webhooks?page=2",
+                                "/v1/whatsapp/webhook-help?page=2", "/v1/projects?at=/v1/whatsapp/webhook", "GET", "1.1",
+                                "/v1/whatsapp/webhook/other?p=2", "/v1/whatsapp/webhook.json?p=2", "/v1/whatsapp/webhook;x?p=2",
+                                "/v1/whatsapp/webhook~?p=2", "/v1/whatsapp/webhook/./?p=2", "/v1/whatsapp/webhook%20?p=2", "/x/v1/whatsapp/webhook?p=2",
+                                "/v1/whatsapp/webhook/other/?p=2", "/v1/whatsapp/webhook:8?p=2"))])
+def test_an_address_is_logged_without_metas_check_word_and_any_other_whole(address, shown):
+    """door._logged"""
+    assert door._logged(address) == shown
+
+
+def _escaped(text: str, times: int) -> str:
+    for _ in range(times):
+        text = quote(text, safe="")
+    return text
+
+
+@pytest.mark.parametrize("deep", [1, 7, door._DEEP, door._DEEP + 1, door._DEEP + 6])
+@pytest.mark.parametrize("address", ["/v1/projects", "/v1/whatsapp/webhook/other"])
+def test_an_address_escaped_up_to_the_depth_that_is_read_keeps_its_query_and_a_deeper_one_shows_no_word(deep, address):
+    """door._logged, at the limit itself"""
+    plain = address + "?" + _escaped("p=2&q=é", deep)
+    assert door._logged(plain) == (plain if deep <= door._DEEP else plain.partition("%")[0])
+    for asked in (address + _escaped("?hub.verify_token=WORD", deep), address + "?hub.verify_token=WORD&z=" + _escaped("%", deep),
+                  address + "?hub.verify_token=" + _escaped("WO%RD", deep), "/v1/whatsapp/webhook?a=" + _escaped("WO%RD", deep)):
+        shown = door._logged(asked)
+        for _ in range(deep + 2):
+            shown = unquote(shown)
+        assert "RD" not in shown and shown.startswith(("/v1/projects", "/v1/whatsapp/webhook"))
+
+
+@pytest.mark.parametrize("layers", [2_000, 60_000])
+def test_an_address_escaped_many_times_over_costs_the_log_no_more_than_its_length(layers):
+    """door._logged"""
+    began = time.perf_counter()
+    assert door._logged("/v1/whatsapp/webhook%" + "25" * layers + "3Fhub.verify_token=WORD") == "/v1/whatsapp/webhook"
+    assert time.perf_counter() - began < 2
+
+
+HALF = "\ud83d"  # half of a character pair: JSON can hold it, a database cannot
+
+
+@pytest.mark.parametrize("odd,kept_as", [
+    ({"id": f"wamid.{HALF}1"}, 1), ({"id": HALF}, 0), ({"id": {"a": 1}}, 0), ({"id": 7}, 1), ({"from_user_id": f"P{HALF}\0"}, 1),
+    ({"from_user_id": ["P"]}, 1), ({"from": HALF}, 1), ({"timestamp": {"a": HALF}}, 1), ({"timestamp": "9" * 5000}, 1), ({"timestamp": -1}, 1), ({"id": ""}, 0),
+    ({"text": {"body": [HALF]}}, 1),
+    ({"type": "interactive", "interactive": {"button_reply": {"id": f"project:{HALF}\0"}}}, 1)])
+def test_a_signed_message_in_an_odd_shape_is_answered(web, odd, kept_as):
+    """service._said, service._message"""
+    assert wa.post(web, {**wa.message("P.1", text="hello"), **odd}).status_code == 200
+    assert len(rows_of(WhatsAppInbound)) == kept_as
+
+
+@pytest.mark.parametrize("about", [f"d:{HALF}", "d:²", "d:" + "9" * 30, {"d": 1}, f"{HALF}:1"])
+def test_a_report_on_nothing_of_ours_is_answered(web, about):
+    """service.take_in"""
+    body = json.dumps(wa.payload([], [{"id": HALF, "status": "sent", "biz_opaque_callback_data": about}])).encode()
+    assert web.post("/v1/whatsapp/webhook", content=body, headers=wa.signed(body)).status_code == 200
+
+
+@pytest.mark.parametrize("name", ["id", "from", "from_user_id", "timestamp", "text", "type"])
+@pytest.mark.parametrize("digits", [19, 20, 5000])
+def test_a_whole_number_of_any_length_in_any_field_is_answered(web, name, digits):
+    """door._whole"""
+    body = json.dumps(wa.payload([{**wa.message("P.1", text="hello"), name: "@"}])).replace('"@"', "9" * digits).encode()
+    assert web.post("/v1/whatsapp/webhook", content=body, headers=wa.signed(body)).status_code == 200
+    assert len(rows_of(WhatsAppInbound)) == 1 and type(door._whole("9" * digits)) is (int if digits < 20 else str)
+
+
+@pytest.mark.parametrize("name", ["from", "from_user_id"])
+@pytest.mark.parametrize("length", [service.MAX_NAME, service.MAX_NAME + 1])
+def test_a_name_longer_than_any_of_metas_is_nobodys(web, name, length):
+    """service._who"""
+    read, phone_of = service._message({"id": "1", name: "9" * length}, {})
+    assert (phone_of if name == "from" else read["sender"]) == ("9" * length if length == service.MAX_NAME else "")
+
+
+@pytest.mark.parametrize("deep", [b"[" * 200_000, b'{"entry":' * 200_000], ids=["lists", "objects"])
+def test_what_is_too_deep_to_read_is_refused(web, deep):
+    assert web.post("/v1/whatsapp/webhook", content=deep, headers=wa.signed(deep)).status_code == 400
+
+
 @pytest.mark.parametrize("path,counted", [("/v1/whatsapp/webhook", False), ("/v1/whatsapp", True), ("/v1/whatsapp/link", True)])
 def test_metas_address_is_not_counted_against_a_visitors_limit(monkeypatch, web, path, counted):
     from app.core import rate_limit
@@ -173,7 +265,9 @@ def test_while_off_no_route_tells_who_may_ask(monkeypatch, web, asker):
         assert web.request(method, path, headers=head, json={}).status_code == 404
 
 
-@pytest.mark.parametrize("asked", ["/v1/whatsapp/webhook?hub.verify_token=told-by-meta", "/v1/whatsapp?chat=1"])
+@pytest.mark.parametrize("asked", ["/v1/whatsapp/webhook?hub.verify_token=told-by-meta", "/v1/whatsapp?chat=1",
+                                   "/v1/whatsapp/webhook/?hub.verify_token=told-by-meta", "/v1/WhatsApp/webhook?hub%2Everify_token=told-by-meta",
+                                   "//v1/whatsapp/webhook?hub.verify_token=told-by-meta"])
 def test_the_servers_log_does_not_hold_what_meta_asks_with(caplog, asked):
     """door._without_the_query"""
     log = logging.getLogger("uvicorn.access")

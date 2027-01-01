@@ -198,7 +198,11 @@ def test_a_queued_admin_only_block_is_not_there_for_a_user(client, people, monke
     assert (ran, done) == ([task], {"status": "success"})
 
 
-def test_a_queued_listing_does_not_name_a_strangers_file(client, people):
+def test_a_queued_listing_does_not_name_a_strangers_file(client, people, monkeypatch, tmp_path):
+    # A folder of its own: a listing names 500 files at most, and the folder
+    # every test stores in can hold more.
+    for folder in ("DOCUMENT_STORE_ROOT", "LOCAL_DRIVE_ROOT"):
+        monkeypatch.setenv(folder, str(tmp_path))
     path = _upload(client, people.owner, SECRETS[0])
     name = os.path.basename(path)
     args = {"path": ".", "folder_path": "."}
