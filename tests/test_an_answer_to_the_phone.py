@@ -714,6 +714,111 @@ def test_a_figure_is_not_parted_from_a_currency_or_a_unit_a_space_away(run, size
     assert sum(len(_WHOLE.findall(p)) for p in pieces) == len(_WHOLE.findall(whole))
 
 
+#: Ways to write a quantity, and what may stand between two of them. The rule knows none of them: it reads words and figures.
+FORMS = ["{}", "{}€", "$ {}", "$-{}", "-{}", "SAR {}", "SAR -{}", "SAR{}", "US${}", "Rs. {}", "{} mm", "{}mm", "{} m3", "{} m²", "{} kN/m²",
+         "{}°C", "{} °C", "{} %", "{}%", "{}'", '{}"', "({})", "{} ريال", "1,{}", "{}.25", "{} 248", "٤{}٫٥", "*{}* mm", "SAR *{}*", "≈ {}",
+         "± {}", "{} m/s", "AED {}/m2", "{} no."]
+JOINS = [" ", ", ", "; ", " and ", "+", "-", "*", "/", "=", "x", "_", "|", ";", ",", " + ", " x ", " - ", " / ", " = "]
+SIZES = [64, 75, 101, render.SIZE]
+#: Text that can be read in two ways; each has its own test below.
+TWO_WAYS = {("{} 248", " "), ("{} 248", ","), ("*{}* mm", "*")}
+
+
+def _cut(form: str, join: str, size: int) -> tuple[list[str], list[str]]:
+    """The pieces of a run of quantities, with nothing lost, and the quantities that a piece's end parted."""
+    each = [form.format(300 + n % 600) for n in range(size * 5 // (2 * len(form.format(300) + join)) + 20)]
+    whole = "Sum: " + join.join(each)
+    pieces = render.cut(whole, size)
+    assert len(pieces) > 2 and max(map(len, pieces)) <= size and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
+    ends, at = set(), 0
+    for piece in pieces[:-1]:
+        at = whole.index(piece, at) + len(piece)
+        ends.add(at)
+    parted, at = [], len("Sum: ")
+    for one in each:
+        parted += [one] if ends & set(range(at + 1, at + len(one))) else []
+        at += len(one) + len(join)
+    return pieces, parted
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_message_ends_between_two_quantities_and_not_inside_one(form):
+    """render.cut, render._end, render._quantities, render._kinds"""
+    assert {(join, size): parted for join in JOINS for size in SIZES
+            if (form, join) not in TWO_WAYS and (parted := _cut(form, join, size)[1])} == {}
+
+
+def test_the_sweep_holds_each_way_to_write_a_quantity_with_each_join_at_each_size():
+    """render.cut"""
+    runs = {(form, join, size) for form in FORMS for join in JOINS for size in SIZES}
+    assert (len(FORMS), len(JOINS), len(SIZES), len(runs)) == (34, 19, 4, 2584)
+    assert len({(form, join) for form, join, _ in runs} - TWO_WAYS) == 643
+
+
+def _figures_are_whole(pieces: list[str]) -> bool:
+    return all(300 <= int(n) < 900 or n == "248" for piece in pieces for n in re.findall(r"\d+", piece))
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_two_quantities_with_nothing_between_may_be_cut_between_them(size):
+    """render.cut: "*300* mm**301* mm", where a star can be a sign or a mark of bold"""
+    pieces, _parted = _cut("*{}* mm", "*", size)
+    assert _figures_are_whole(pieces) and all(re.search(r" mm\*+$", p) for p in pieces[:-1])
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_figures_with_only_spaces_between_may_be_cut_at_one_of_them(size):
+    """render.cut: "300 248 301 248", four figures or two"""
+    pieces, _parted = _cut("{} 248", " ", size)
+    assert _figures_are_whole(pieces) and all(re.match(r"\d{3}\b", p) for p in pieces[1:])
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_figures_with_a_space_or_a_comma_between_may_be_cut_at_one_of_them(size):
+    """render.cut: "300 248,301 248", where "248,301" can be one figure"""
+    pieces, _parted = _cut("{} 248", ",", size)
+    assert _figures_are_whole(pieces) and all(re.match(r"\d{3}\b", p) for p in pieces[1:])
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_word_between_two_figures_goes_with_the_second_where_the_first_has_its_own(size):
+    """render.cut: "Rs. 300 Rs. 301", and "300 KN 301 KN" the other way round"""
+    pieces, parted = _cut("Rs. {}", " ", size)
+    assert parted == [] and all(p.startswith("Rs. ") for p in pieces[1:])
+    pieces, parted = _cut("{} KN", " ", size)
+    assert parted == [] and all(p.endswith(" KN") for p in pieces)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_an_x_between_two_quantities_ends_the_first_message(size):
+    """render.cut: "*300* mmx*301* mm\""""
+    pieces, parted = _cut("*{}* mm", "x", size)
+    assert parted == [] and all(p.endswith(" mmx") for p in pieces[:-1])
+
+
+@pytest.mark.parametrize("size,prose", [(size, prose) for size in range(60, 110, 7) for prose in [
+    "The retention under clause 14.3 is 5 % of SAR 1,250,000 until 42 days after taking over and the cover is 50 mm at 20 °C ",
+    "about 16 mm at 200 mm centres giving 5.03 cm2 per m for a cost of $ 5.20 per kg or US$ 1,300 per m3 ",
+    "UPVC 110 mm pipe then 10-12 mm and 14-16 mm of gravel ", "القيمة ٤٢٠٫٧٥ ريال والمدة ٤٢ يومًا "]])
+def test_in_prose_a_message_ends_between_two_words_and_not_beside_a_figure(size, prose):
+    """render.cut, render._quantities"""
+    pieces = render.cut(prose * 12, size)
+    assert " ".join(pieces) == (prose * 12).strip() and len(pieces) > 2
+    for one, following in zip(pieces, pieces[1:]):
+        last, first = one.split()[-1], following.split()[0]
+        assert not (last[-1].isdecimal() and last[0].isdecimal()) and not first[0].isdecimal(), (last, first)
+
+
+@pytest.mark.parametrize("text,ends", [
+    ("5 mm 6 mm", ([], [5], [], [])), ("SAR 5 SAR 6", ([], [6], [], [])), ("5+6", ([], [], [2], [])), ("5x6", ([], [], [2], [])),
+    ("5 + 6", ([], [4], [], [])), ("5+$ 6", ([], [2], [], [])), ("5m6m", ([], [], [], [2])), ("the long way", ([4, 9], [], [], [])),
+    ("12 345", ([], [], [], [])), ("1,234 345", ([], [6], [], [])), ("5 m2 and 6 m2", ([5], [], [], [])), ("5 %+6 %", ([], [3], [], [])),
+    ("5SAR6", ([], [], [1], [])), ("Rs735+Rs736", ([], [], [6], [])), ("is 5 of the", ([8], [], [], []))])
+def test_where_a_piece_may_end(text, ends):
+    """render._quantities, render._beside, render._kinds"""
+    assert render._quantities(text) == ends
+
+
 @pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])
 @pytest.mark.parametrize("words,kinds", [("It is 42 days.", 2), ("S-104 is late. " * 600, 3)])
 def test_an_answer_of_which_only_the_notice_arrived_did_not_arrive(monkeypatch, meta, arrived_as, words, kinds):
