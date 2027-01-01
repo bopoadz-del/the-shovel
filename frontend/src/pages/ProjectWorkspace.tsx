@@ -10,10 +10,13 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, hasCards, isOn, SCHEDULER, WHATSAPP, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, hasCards, isOn, SCHEDULER, sendsOut, WHATSAPP, zoneToSend } from '../chat/blocks'
 import ConfirmCards from '../chat/ConfirmCard'
 import type { WaitingCard } from '../chat/confirmations.js'
 import { useConfirmations } from '../chat/useConfirmations'
+import Deliveries from '../chat/Deliveries'
+import { deliveriesOf } from '../chat/deliveries.js'
+import { useDeliveries } from '../chat/useDeliveries'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
@@ -1280,6 +1283,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     return turn && turn.convId === convId ? turn : null
   }, [])
 
+  // How many answers came to the page from the server's store, not streamed.
+  const [landed, setLanded] = useState(0)
   const waitForStoredAnswerOf = useCallback((convId: string, minUserRows: number) => {
     const generation = ++storedAnswerWaitRef.current
     void waitForStoredAnswer({
@@ -1304,7 +1309,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         return
       }
       const kept = historyBelongsToSession(convId, activeIdRef.current, rows)
-      if (kept) setMessages(kept)
+      if (kept) {
+        setMessages(kept)
+        setLanded((n) => n + 1)
+      }
     })
   }, [fetchSessionRows, turnInFlight])
 
@@ -1397,6 +1405,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     }
   }, [])
   const confirmations = useConfirmations(conversationId, hasCards(blocksOn), streaming)
+  const deliveries = useDeliveries(conversationId, sendsOut(blocksOn), streaming, landed)
   const timed = useTimedActions(id, isOn(blocksOn, SCHEDULER))
 
   const openConversation = useCallback((convId: string) => {
@@ -2256,6 +2265,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 onEdit={(card) => setScheduler({ card })}
               />
             ) : undefined}
+            deliveriesOf={(storedId) => {
+              const rows = deliveriesOf(deliveries.rows, storedId)
+              return rows.length ? <Deliveries rows={rows} onChanged={deliveries.changed} /> : null
+            }}
             onExport={(descriptor) => {
               // Data-backed download offer (e.g. cost BOQ / A1–A9 Word). The
               // descriptor's endpoint is server-relative; generation happens

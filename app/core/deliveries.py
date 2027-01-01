@@ -160,6 +160,17 @@ def shown(row: Dict[str, Any]) -> Dict[str, Any]:
             "reason": reason(row), "again": _may_go_again(row)}
 
 
+async def shown_to(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
+    """``shown``, with ``again`` only where the press would be taken now."""
+    out = shown(row)
+    if out["again"]:
+        try:
+            await _SENDERS[row["kind"]].check(row, auth)
+        except HTTPException:
+            out["again"] = False
+    return out
+
+
 def _may_go_again(row: Dict[str, Any]) -> bool:
     return (row["state"] in (FAILED, UNKNOWN) and bool(row["message_id"]) and not row["part"] and not row["gone_at"]
             and on(row["kind"]))

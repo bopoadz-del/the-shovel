@@ -11,17 +11,17 @@ from urllib.parse import quote, unquote
 import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.core import features, users
+from app.core import deliveries, features, users
 from app.core.db import SessionLocal
-from app.core.models import WhatsAppInbound, WhatsAppLink, WhatsAppStranger
-from app.core.whatsapp import service, store
+from app.core.models import Delivery, WhatsAppInbound, WhatsAppLink, WhatsAppStranger
+from app.core.whatsapp import client, service, store
 from app.routers import whatsapp as door
 from tests import meta_on_this_machine as wa
 from tests._dev_key import DEV_KEY
 from tests._fixture_values import PASSWORD
 from tests._routes import served
-from tests.whatsapp_people import QUESTIONS, connected, kept, person, phone, rows_of  # noqa: F401 -- kept is a fixture
-from tests.whatsapp_steps import meta, on, signed_in, web, work  # noqa: F401 -- fixtures
+from tests.whatsapp_people import QUESTIONS, change, connected, kept, person, phone, project_of, rows_of  # noqa: F401 -- kept is a fixture
+from tests.whatsapp_steps import delivery, meta, on, signed_in, to_deliver, web, work  # noqa: F401 -- fixtures
 
 pytestmark = pytest.mark.usefixtures("on")
 
@@ -35,7 +35,10 @@ pytestmark = pytest.mark.usefixtures("on")
     (door.allow_project, "PUT", "/v1/projects/{project_id}/whatsapp", door._connected),
     (door.begin, "POST", "/v1/whatsapp/link", door._connected),
     (door.finish, "POST", "/v1/whatsapp/link/confirm", door._connected),
-    (door.disconnect, "DELETE", "/v1/whatsapp/link", door._connected)])
+    (door.disconnect, "DELETE", "/v1/whatsapp/link", door._connected),
+    (door.list_deliveries, "GET", "/v1/deliveries", door._of_deliveries),
+    (door.read_delivery, "GET", "/v1/deliveries/{delivery_id}", door._of_deliveries),
+    (door.send_again, "POST", "/v1/deliveries/{delivery_id}/again", door._of_deliveries)])
 def test_each_route_is_where_it_is_asked_for_and_asks_who_is_there(function, method, path, asks):
     from app.main import app
 
@@ -256,12 +259,27 @@ def test_a_failed_statement_prints_its_values_only_while_whatsapp_is_off(monkeyp
     assert (words in str(failed.value)) is not is_on and "no_such_table" in str(failed.value)
 
 
+@pytest.mark.parametrize("state,again", [(deliveries.SENT, 409), (deliveries.FAILED, 409)])
+def test_a_user_reads_their_own_deliveries_and_no_others(web, state, again):
+    user, chat = person(), f"c{os.urandom(4).hex()}"
+    row = delivery(state, user=user["id"], chat=chat, error_code=client.NO_PAYMENT if state == deliveries.FAILED else None)
+    at, theirs = f"/v1/deliveries/{row['id']}", signed_in(person())
+    shown = web.get(at, headers=signed_in(user)).json()
+    assert shown == {**deliveries.shown(deliveries.get(row["id"], user["id"])), "again": False} and shown["state"] == state
+    listed = f"/v1/deliveries?conversation_id={chat}"
+    assert web.get(listed, headers=signed_in(user)).json() == {"deliveries": [shown]}
+    assert web.get(listed, headers=theirs).json() == {"deliveries": []}
+    assert web.get(at, headers=theirs).status_code == web.post(f"{at}/again", headers=theirs).status_code == 404
+    assert web.post(f"{at}/again", headers=signed_in(user)).status_code == again  # sent, or with no phone to go to
+
+
 @pytest.mark.parametrize("asker", ["nobody", "a key"])
 def test_while_off_no_route_tells_who_may_ask(monkeypatch, web, asker):
     head = {} if asker == "nobody" else {"Authorization": f"Bearer {DEV_KEY}"}
     monkeypatch.setenv("WHATSAPP_ENABLED", "false")
     for method, path in (("GET", "/v1/whatsapp"), ("POST", "/v1/whatsapp/link"), ("POST", "/v1/whatsapp/link/confirm"),
-                         ("DELETE", "/v1/whatsapp/link")):
+                         ("DELETE", "/v1/whatsapp/link"), ("GET", "/v1/deliveries?conversation_id=c"),
+                         ("GET", "/v1/deliveries/d"), ("POST", "/v1/deliveries/d/again")):
         assert web.request(method, path, headers=head, json={}).status_code == 404
 
 
@@ -280,3 +298,53 @@ def test_the_servers_log_does_not_hold_what_meta_asks_with(caplog, asked):
             log.propagate = before
     assert "told-by-meta" not in caplog.text and "started" in caplog.text and asked.split("hub")[0].rstrip("?") in caplog.text
     assert ("chat=1" in caplog.text) is ("chat" in asked)
+
+
+@pytest.mark.parametrize("path", ["/v1/deliveries?conversation_id={chat}", "/v1/deliveries/{id}"])
+def test_where_answers_went_is_not_there_while_nothing_sends(monkeypatch, web, path):
+    """door._something_sends"""
+    user, chat = person(), f"c{os.urandom(4).hex()}"
+    row = delivery(deliveries.FAILED, user=user["id"], chat=chat)
+    at = path.format(chat=chat, id=row["id"])
+    assert web.get(at, headers=signed_in(user)).status_code == 200
+    monkeypatch.setenv("WHATSAPP_ENABLED", "false")
+    assert web.get(at, headers=signed_in(user)).status_code == 404
+    assert web.post(f"/v1/deliveries/{row['id']}/again", headers=signed_in(user)).status_code == 404
+
+
+@pytest.mark.parametrize("template", ["", "answer_ready"])
+def test_after_the_24_hours_send_again_sends_the_notice_when_there_is_one(monkeypatch, web, meta, template):
+    """deliveries.shown_to"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", template)
+    user = person()
+    project = project_of(user)
+    connected(user, project)
+    row = to_deliver(user, project, "It is 42 days.")
+    change(Delivery, Delivery.id == row["id"], state=deliveries.FAILED)
+    change(WhatsAppLink, WhatsAppLink.user_id == user["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    (listed,) = web.get(f"/v1/deliveries?conversation_id={row['conversation_id']}", headers=signed_in(user)).json()["deliveries"]
+    assert listed["again"] is bool(template)
+    assert web.post(f"/v1/deliveries/{row['id']}/again", headers=signed_in(user)).status_code == (200 if template else 409)
+    work()
+    assert [m["type"] for m in meta.sent] == (["template"] if template else [])
+
+
+@pytest.mark.parametrize("ends", [None, "allowance", "phone", "another phone", "the 24 hours"])
+def test_send_again_is_offered_exactly_where_the_press_is_taken(web, meta, ends):
+    """deliveries.shown_to"""
+    user = person()
+    project = project_of(user)
+    connected(user, project)
+    row = to_deliver(user, project, "It is 42 days.")
+    change(Delivery, Delivery.id == row["id"], state=deliveries.FAILED)
+    if ends == "allowance":
+        store.allow_project(project, user["id"], False)
+    elif ends and "phone" in ends:
+        store.unlink(user["id"])
+        if ends == "another phone":
+            connected(user, project)
+    elif ends:
+        change(WhatsAppLink, WhatsAppLink.user_id == user["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    (listed,) = web.get(f"/v1/deliveries?conversation_id={row['conversation_id']}", headers=signed_in(user)).json()["deliveries"]
+    assert listed["again"] is (ends is None)
+    assert web.post(f"/v1/deliveries/{row['id']}/again", headers=signed_in(user)).status_code == (409 if ends else 200)
