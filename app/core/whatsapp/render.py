@@ -16,6 +16,8 @@ from markdown_it.rules_block.html_block import HTML_SEQUENCES
 
 from app.lib.markdown_docx import cells_of
 
+from app.lib.markdown_docx import CLOSES, OPENS
+
 logger = logging.getLogger(__name__)
 
 MOST = 4
@@ -26,15 +28,23 @@ _RULES = re.compile(r"(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \
 #: What the page reads a line as before it reads it as a table's.
 _SOONER = (fence, blockquote, hr, list_block, html_block, heading)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
-#: Where a piece may end, the best first. A space between two digits is inside
-#: a figure ("12 345"), and so may be "-" and a comma before three digits. They
-#: are taken only where no other end is left. A run of digits alone that is
-#: longer than a piece is cut as it stands.
+#: Where a piece may end, the best first. Each is looked for a little past the
+#: piece's size: whether a mark ends something is told by what follows it. A
+#: comma between two digits ends nothing: it groups a figure or is its decimal mark.
 _ENDS = (re.compile(r"\n\n"), re.compile(r"\n"), re.compile(r"[.!?؟] "), re.compile(r"(?<!\d) | (?!\d)"),
-         re.compile(r"[;؛،|)\]}]|,(?!\d{3}(?!\d))"), re.compile(r"[^\w\s.,٫٬+−±$€£¥%°#(\[{-]"),
-         re.compile(r" "), re.compile(r","), re.compile(r"(?<=\w)(?=-)"), re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])"))
-#: Only at the edge of a word: "__" inside a file's name and "**" of a power are not marks.
-_BOLD = re.compile(r"(?<![\w*)\]])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*(\[])|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
+         re.compile(r"[;؛،|)\]}]|(?<!\d),|,(?!\d)"), re.compile(r"[^\w\s.,٫٬+−±$€£¥%°#(\[{-]"))
+#: A figure with what belongs to it: its sign, its currency in a sign or in
+#: letters before it, the marks and spaces between its digits, and its unit,
+#: "%" or "°" after it. Letters between two figures go with the one before
+#: ("3.5m", "300x"), but capitals that lead into the next go with that one ("SAR5.25").
+#: Where no better end is left a piece ends before one, never inside it.
+_FIGURE = re.compile(r"[+−±-]?[$€£¥]?(?:(?<!\w)[^\W\d_]+|[A-Z]{2,})?\d+(?:[.,٫٬ ]\d+)*(?:(?![A-Z]{2,}\d)[^\W\d_])*\s?[%°]?")
+#: Only where figures stand so close that they read as one longer than a piece:
+#: a space or a comma that does not group three digits, then any, then the size.
+_INSIDE = (re.compile(r" (?!\d{3}(?!\d))"), re.compile(r",(?!\d{3}(?!\d))"), re.compile(r" "), re.compile(r","))
+_AHEAD = 8
+#: Only where words begin and end: "__" inside a file's name, "**" of a power and a sign between two figures are not marks.
+_BOLD = re.compile(rf"{OPENS}\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*){CLOSES}|(?<![\w])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w])")
 _LINES = re.compile(r"\r\n|\r|\n")
 _QUOTE = re.compile(r"^\s*>(?:\s*>)*\s?")
 #: ``[words](address)`` and an image's: a phone shows no link under words.
@@ -300,15 +310,30 @@ def _said(texts: List[str], at: int, end: int, lines: Sequence[str], code: Dict[
     return out
 
 
+def _end(rest: str, size: int) -> int:
+    """Where the piece that begins ``rest`` ends: at the best end there is in
+    its last two thirds, else before the figure that its size falls in."""
+    def last(marks: Sequence["re.Pattern[str]"]) -> int:
+        return next((ends[-1] for mark in marks
+                     if (ends := [m.end() for m in mark.finditer(rest, size // 3, size + _AHEAD) if m.end() <= size])), 0)
+
+    at = last(_ENDS)
+    if at:
+        return at
+    at = size
+    for figure in _FIGURE.finditer(rest, 0, size + _AHEAD):
+        if figure.start() < at < figure.end():
+            at = figure.start()
+    return at or last(_INSIDE)
+
+
 def cut(text: str, size: int = SIZE) -> List[str]:
     """``text`` in pieces of at most ``size``, cut where a line ends, else
-    where a word does: never inside a figure."""
+    where a word does: never inside a figure, but one longer than a piece."""
     out: List[str] = []
     rest = text.strip()
     while len(rest) > size:
-        # Looked for one place further: whether an end is one is told by what follows it.
-        at = next((ends[-1] for mark in _ENDS
-                   if (ends := [m.end() for m in mark.finditer(rest, size // 3, size + 1) if m.end() <= size])), size)
+        at = _end(rest, size) or size
         out.append(rest[:at].rstrip())
         rest = rest[at:].lstrip()
     return [*out, rest] if rest else out

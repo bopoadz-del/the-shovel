@@ -44,12 +44,17 @@ __all__ = [
 ]
 
 # Inline spans: code as it stands, else one, two or three "*" on both sides.
-# A mark opens and closes only at the edge of a word, with no space inside it:
-# "13*20*1.5", "(a)**2**(b)" and "2 * 3 * 4" are figures, not emphasis, and
-# without its marks 13`20` would read as one figure.
+# A mark opens where words begin and closes where they end, with no space
+# inside it: at the line's ends, beside a space, or beside what opens or closes
+# a phrase. Anything else beside it belongs to a figure, and the "*" is a sign:
+# "13*20*1.5", "(a)**2**(b)", "10%*$5,000 + 20%*$6,000" and "12'*8'*$5" stay as
+# they were written, and so does "2 * 3 * 4". Said once, for the page's Word and
+# Excel files and for a phone.
+OPENS = r"""(?:^|(?<=[\s(\[{«“‘>|/:;,=–—-])|(?<=[^\d]["'])|(?<=^["']))"""
+CLOSES = r"""(?=$|[\s)\]}»”’.,;:!?|/=–—-]|["'])"""
 _INLINE_RE = re.compile(
     r"(?P<code>(?<![\w`])`(?P<code_t>[^`\n]+?)`(?![\w`]))"
-    r"|(?<![\w*)\]\\])(?P<mark>\*{1,3})(?=[^\s*])(?P<marked>.+?)(?<=[^\s*\\])(?P=mark)(?![\w*(\[])"
+    rf"|{OPENS}(?P<mark>\*{{1,3}})(?=[^\s*])(?P<marked>.+?)(?<=[^\s*\\])(?P=mark)(?!\*){CLOSES}"
 )
 _STYLES = {"*": "italic", "**": "bold", "***": "bold"}
 
