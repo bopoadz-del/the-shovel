@@ -23,6 +23,7 @@ from scripts.affected_tests_pick import (
     is_test,
     load_map,
     make_plan,
+    plan_by_import,
     shards,
     write_plan,
 )
@@ -381,3 +382,56 @@ def test_changes_carry_both_sides_of_a_python_file(small, change, expected):
     small.after(change)
     found = changes(small.root, "main", "HEAD")
     assert [(c.path, c.status, c.new) for c in found] == expected
+
+
+# -- a pull request into another branch than main ------------------------------------------
+
+@pytest.mark.parametrize("change, mode, chosen", [
+    ({"app/sums.py": SUMS.replace("x * RATE", "RATE * x")}, "chosen", {"add", "rated"}),  # both import it
+    ({"tests/_shared.py": "ANSWER = 2 - 1\n", "docs/notes.txt": "x\n"}, "chosen", {"other"}),
+    ({"tests/test_add.py": None}, "none", set()),
+    ({"docs/notes.txt": "still nothing\n"}, "none", set()),
+    # a file of the app that no test imports, or a test nothing can read: not known to be safe
+    ({"app/fresh.py": "x = 1\n"}, "all", set()),
+    ({"app/fresh.json": "{}\n"}, "all", set()),
+    ({"tests/test_add.py": "def (:\n"}, "all", set()),
+    ({"tests/test_add.py": "x = 1\0\n"}, "all", set()),
+])
+def test_by_import_a_part_runs_the_tests_that_import_it_in_every_suite(small, tmp_path, change, mode, chosen):
+    small.after(change)
+    plan = plan_by_import(small.root, "main", small.map_file)
+    assert (plan.mode, _names(plan)) == (mode, chosen)
+    given = write_plan(plan, tmp_path, sqlite=3, postgres=4)
+    assert (given["mode"], given["virgin_mode"], given["postgres_mode"]) == (mode, mode, mode)
+    for suite in affected_tests_pick.PROFILES:
+        listed = (tmp_path / f"args-{suite}.txt").read_text().split()
+        assert listed == (sorted(plan.tests) if mode != "all" else list(affected_tests_pick.SUITE))
+
+
+@pytest.mark.parametrize("known, seconds", [(True, 2.0), (False, affected_tests_pick.UNKNOWN_SECONDS)])
+def test_by_import_the_map_only_says_how_long_a_test_took(small, tmp_path, known, seconds):
+    small.after({"tests/test_add.py": FILES["tests/test_add.py"] + "\n"})
+    plan = plan_by_import(small.root, "main", small.map_file if known else tmp_path / "none.json")
+    assert (plan.mode, plan.spent, plan.seconds) == ("chosen", {"tests/test_add.py": seconds}, seconds)
+
+
+@pytest.mark.parametrize("base, mode", [("main", "chosen"), ("no-such-branch", "all")])
+def test_by_import_is_asked_for_by_its_flag_and_an_unknown_base_runs_everything(small, tmp_path, base, mode):
+    small.after({"app/sums.py": SUMS.replace("x * RATE", "RATE * x")})
+    assert affected_tests_pick.main(["--root", str(small.root), "pick", "--by-import", "--base", base, "--map",
+                                     str(small.map_file), "--out", str(tmp_path)]) == 0
+    made = json.loads((tmp_path / "plan.json").read_text())
+    assert made["mode"] == mode and ("tests/test_add.py" in made["tests"]) is (mode == "chosen")
+
+
+@pytest.mark.parametrize("raw, mode", [
+    (b"x = 'caf\xe9'\n", "all"),  # a byte that is no utf-8
+    (b"# coding: nosuch\nx = 1\n", "all"),
+    (b"# coding: latin-1\nx = 'caf\xe9'\n", "chosen"),  # Python reads it, so the pick does
+])
+def test_by_import_a_test_is_read_in_the_coding_python_reads_it_in(small, raw, mode):
+    small.after({"tests/test_add.py": "x = 1\n"})
+    (small.root / "tests" / "test_add.py").write_bytes(raw)
+    repo.git(small.root, "commit", "-qam", "bytes")
+    plan = plan_by_import(small.root, "main", small.map_file)
+    assert (plan.mode, _names(plan)) == (mode, {"add"} if mode == "chosen" else set())
