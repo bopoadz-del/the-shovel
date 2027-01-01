@@ -1016,7 +1016,11 @@ class SiteSender(Base):
     shown_tail: Mapped[str | None] = mapped_column(String, nullable=True)
     #: active | left | blocked. A person is active in one project at a time.
     state: Mapped[str] = mapped_column(String, nullable=False)
+    #: When the phone sent the message that brought it in, and the one after
+    #: which it wrote here no more. A message that comes late is placed by
+    #: when it was sent: it belongs to the log its phone wrote to then.
     joined_at: Mapped[str] = mapped_column(String, nullable=False)
+    left_at: Mapped[str | None] = mapped_column(String, nullable=True)
     #: The day this phone was told that no more of it is logged that day.
     told_full_on: Mapped[str | None] = mapped_column(String, nullable=True)
 

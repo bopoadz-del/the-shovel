@@ -424,6 +424,7 @@ CREATE TABLE site_senders (
     shown_tail   TEXT,
     state        TEXT NOT NULL,
     joined_at    TEXT NOT NULL,
+    left_at      TEXT,
     told_full_on TEXT,
     CONSTRAINT uq_site_senders_project_person UNIQUE (project_id, wa_user_id)
 );
