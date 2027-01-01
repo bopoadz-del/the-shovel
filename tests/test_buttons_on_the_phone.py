@@ -3,6 +3,8 @@ and the confirm step a turn prepared."""
 from __future__ import annotations
 
 import asyncio
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -533,3 +535,20 @@ def test_a_card_is_shown_by_the_next_process_when_the_first_one_died(monkeypatch
     service._shown.clear()  # one more process: Meta has it already
     work()
     assert len(meta.to(sender)) == len(said)
+
+
+@pytest.mark.parametrize("callers", [2, 4])
+def test_first_calls_at_the_same_moment_create_the_table_one_after_another(monkeypatch, callers):
+    """confirm.init_db"""
+    inside, most = [], []
+
+    def create(**_how):
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.05)
+        inside.pop()
+    monkeypatch.setattr(confirm.Confirmation.__table__, "create", create)
+    monkeypatch.setattr(confirm, "_initialized_for_url", None)
+    with ThreadPoolExecutor(callers) as pool:
+        list(pool.map(lambda _n: confirm.init_db(), range(callers)))
+    assert set(most) == {1}
