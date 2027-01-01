@@ -2,6 +2,9 @@
 Every database here is a throwaway SQLite file built by the test."""
 from __future__ import annotations
 
+import re
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
@@ -259,10 +262,12 @@ def test_create_with_a_key_runs_the_scratch_drill(monkeypatch, capsys, compare_o
         return FakeNeon()
     monkeypatch.setattr(rd, "neon_http", fake_http)
     monkeypatch.setattr(rd, "run", lambda ep: {"ok": compare_ok and ep == "ep-new-9"})
+    began = datetime.now(timezone.utc).replace(microsecond=0)
     assert rd.main(["--create", "--minutes-back", "30"]) == code
     out = capsys.readouterr().out
     assert got["key"] == "k-test" and "k-test" not in out
-    assert "restore_point=2026-" in out and "deleted_s=" in out
+    point = datetime.fromisoformat(re.search(r"restore_point=(\S+)", out).group(1))
+    assert began <= point + timedelta(minutes=30) <= datetime.now(timezone.utc) and "deleted_s=" in out
 
 
 # ── a refused Neon call names the call that failed (exam rule 5: the stage) ──
