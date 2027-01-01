@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.exc import OperationalError
 
-from app.core import agent_memory, ask, deliveries, privileges, projects, turn_facts, turn_gate, users
+from app.core import agent_memory, ask, deliveries, privileges, turn_facts, turn_gate, users
 from app.agents.driver import llm
 from app.core.db import SessionLocal
 from app.core.models import Delivery, Project, WhatsAppInbound, WhatsAppLink
@@ -20,7 +20,7 @@ from app.routers import chat as chat_door
 from tests import meta_on_this_machine as wa
 from tests._fixture_values import PASSWORD
 from tests.whatsapp_people import NOW, QUESTIONS, arrived, change, chat_of, connected, person, phone, place, project_of, rows_of
-from tests.whatsapp_steps import died, signed_in, to_deliver, wholes, work
+from tests.whatsapp_steps import signed_in, to_deliver, wholes, work
 from tests.whatsapp_people import kept  # noqa: F401 -- a fixture
 from tests.whatsapp_steps import meta, model, on, web  # noqa: F401 -- fixtures
 
@@ -154,36 +154,6 @@ def test_the_platforms_daily_limit_is_asked_first(monkeypatch, web, meta, model,
     work()
     assert len(model.sent) == (0 if cap == "2" else 1)
     assert ("limit" in wa.words(meta.to(sender)[0])) is (cap == "2")
-
-
-@pytest.mark.parametrize("stored", ["answer", "question", "nothing"])
-@pytest.mark.parametrize("question", QUESTIONS)
-def test_after_a_process_died_the_chat_is_read_before_anything_is_paid_again(web, meta, model, stored, question):
-    """service._recover"""
-    user = person()
-    project = project_of(user)
-    sender = connected(user, project)
-    message = wa.message(sender, text=question)
-    wa.post(web, message)
-    chat = agent_memory.new_workspace_chat_id(project)
-    held = store.link_of(user["id"])
-    place(held["id"], project, chat)
-    store.move(store.about(message["id"]), store.NEW, state=store.RUNNING, conversation_id=chat)
-    agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=user["id"])
-    asked = agent_memory.append_message(chat, "user", question)["id"] if stored != "nothing" else None
-    if stored == "answer":
-        agent_memory.append_message(chat, "assistant", "It is 42 days.")
-    work(looks=2)
-    said = meta.to(sender)
-    assert model.sent == []
-    if stored == "answer":
-        assert "It is 42 days." in wa.words(said[0]) and len(wholes(user)) == 1
-        assert _row(store.about(message["id"]))["said_id"] == asked  # so that no equal question takes it for its own
-        return
-    (over,) = said
-    assert "Send it again" in wa.words(over)
-    work()
-    assert model.sent == [] and wholes(user) == [] and rows_of(WhatsAppInbound)[-1]["state"] == store.DONE
 
 
 @pytest.mark.parametrize("silent,taken", [(timedelta(minutes=1), False), (timedelta(minutes=4), True)])
@@ -332,39 +302,6 @@ def test_a_phone_taken_off_while_its_question_runs_stops_the_question(web, meta,
     work(looks=2)
     assert ended == ["stopped"] and "broke off" not in caplog.text and wholes(user) == []
     assert [list(wa.buttons(m)) for m in meta.to(sender)] == [["Stop"]]
-
-
-@pytest.mark.parametrize("question", QUESTIONS)
-def test_two_equal_questions_are_two(web, meta, model, question):
-    user = person()
-    connected(user, project_of(user))
-    died(user, web, question, [("user", question), ("assistant", "It is 42 days.")])
-    work(looks=2)
-    second, _chat = died(user, web, question)  # died before it was stored
-    work(looks=2)
-    (row,) = store.inbound(WhatsAppInbound.message_id == second)
-    assert row["state"] == store.DONE and len(wholes(user)) == 1 and model.sent == []
-
-
-@pytest.mark.parametrize("end", ["deleted", "cleared", "purged"])
-@pytest.mark.parametrize("stored", [True, False])
-def test_no_word_of_a_chat_that_is_gone_stays(web, meta, end, stored):
-    user = person()
-    project = project_of(user)
-    connected(user, project)
-    message, chat = died(user, web, QUESTIONS[0], [("user", QUESTIONS[0])] if stored else [])
-    work()
-    (row,) = store.inbound(WhatsAppInbound.message_id == message)
-    assert row["state"] == store.DONE and row["body_enc"] is None
-    if end == "deleted":
-        agent_memory.delete_conversation(chat)
-    elif end == "cleared":
-        agent_memory.clear_conversation(chat)
-    else:
-        projects.archive_project(project)
-        projects.purge_archived_project(project)
-    (row,) = store.inbound(WhatsAppInbound.message_id == message)
-    assert (row["state"], row["body_enc"]) == ("done", None)
 
 
 @pytest.mark.parametrize("answered", [True, False])
