@@ -104,9 +104,10 @@ Run `python scripts/before_push.py` before the first push of a branch and
 before every later one. It runs, in order: a check that this machine has the
 packages `requirements.txt` pins, the two-input test lint, the scans
 a pull request is blocked on, the pack and catalogue checks, the tests that
-name what changed in BOTH profiles (a changed test file, a test that names a
-changed module or function, and the tests a catalogue, pack or driver change
-has always tripped), then the mutation gate on the changed functions under a
+import what changed in BOTH profiles (a changed test file, a test that imports
+a changed file or names its path or module in its code, itself or through a
+helper, and the
+tests a catalogue, pack or driver change has always tripped), then the mutation gate on the changed functions under a
 time limit. It ends `READY TO PUSH` or `NOT READY`. Of the 21 check runs that
 failed on the last 32 pull requests (27 Dec), 17 failed on a check this runs.
 
