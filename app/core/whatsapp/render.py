@@ -324,7 +324,7 @@ def _end(rest: str, size: int) -> int:
     for figure in _FIGURE.finditer(rest, 0, size + _AHEAD):
         if figure.start() < at < figure.end():
             at = figure.start()
-    return at or last(_INSIDE) or size
+    return at or last(_INSIDE)
 
 
 def cut(text: str, size: int = SIZE) -> List[str]:
@@ -333,7 +333,7 @@ def cut(text: str, size: int = SIZE) -> List[str]:
     out: List[str] = []
     rest = text.strip()
     while len(rest) > size:
-        at = _end(rest, size)
+        at = _end(rest, size) or size
         out.append(rest[:at].rstrip())
         rest = rest[at:].lstrip()
     return [*out, rest] if rest else out
