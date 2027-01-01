@@ -16,8 +16,9 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 from typing import Any, Dict, Optional
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -37,11 +38,42 @@ MAX_WEBHOOK = 3 * 1024 * 1024
 WEBHOOK = "/v1/whatsapp/webhook"
 
 
+#: Meta's address as the server takes it: more slashes between its parts or after it, any letter case, and
+#: nothing else after it. "/webhook/other" and "/webhook.json" are other addresses.
+_OURS = re.compile("/+".join(["", *WEBHOOK.strip("/").split("/")]) + "/*", re.IGNORECASE)
+#: How often an address is read through its escapes. One written deeper is not read further.
+_DEEP = 8
+_ASKED = re.compile(r"hub\.verify_token.*", re.IGNORECASE | re.DOTALL)
+
+
+def _logged(address: str) -> str:
+    """An address as the log may show it. Read as it is meant, however it is
+    escaped: ours goes without what follows its "?", and any other without
+    Meta's check word and what follows it. One escaped deeper than anything
+    sends it is shown up to its first escape, and that part as any address
+    is: reading on would cost the server more with every layer."""
+    meant = address
+    for _ in range(_DEEP + 1):  # the last reading only finds that nothing is left to read
+        meant, was = unquote(meant), meant
+        if meant == was:
+            break
+    else:
+        return _logged(address.partition("%")[0])
+    path = meant.partition("?")[0]
+    shown = _ASKED.sub("", path if _OURS.fullmatch(path) else meant)
+    return address if shown == meant else quote(shown, safe="/?&=:")
+
+
 def _without_the_query(record: logging.LogRecord) -> bool:
     """What Meta asks this address with stands in no line of the server's log."""
     if isinstance(record.args, tuple):
-        record.args = tuple(WEBHOOK if isinstance(a, str) and a.startswith(f"{WEBHOOK}?") else a for a in record.args)
+        record.args = tuple(_logged(a) if isinstance(a, str) else a for a in record.args)
     return True
+
+
+def _whole(digits: str) -> Any:
+    """A whole number of a webhook; one longer than any of Meta's stays text."""
+    return int(digits) if len(digits) < 20 else digits
 
 
 logging.getLogger("uvicorn.access").addFilter(_without_the_query)
@@ -95,8 +127,8 @@ async def webhook(request: Request):
     if not hmac.compare_digest(ours.encode(), (request.headers.get("X-Hub-Signature-256") or "").encode()):
         raise HTTPException(401, "Not accepted")
     try:
-        payload = json.loads(body)
-    except ValueError as exc:
+        payload = json.loads(body, parse_int=_whole)
+    except (ValueError, RecursionError) as exc:  # the second: too deep to be Meta's
         raise HTTPException(400, "Not JSON") from exc
     if isinstance(payload, dict):
         try:
@@ -183,7 +215,11 @@ async def _project(project_id: str, auth: Dict[str, Any]) -> bool:
     """Whether this user may change it; 404 when they cannot open it."""
     if not await off_loop(projects.can_access_project, project_id, auth["user_id"], True):
         raise HTTPException(404, "Not found")
-    return await off_loop(projects.may_change_calendar, project_id, auth["user_id"], auth.get("role"))
+    if await off_loop(projects.may_change_calendar, project_id, auth["user_id"], auth.get("role")):
+        return True
+    if not await off_loop(projects.can_access_project, project_id, auth["user_id"], True):
+        raise HTTPException(404, "Not found")  # it went between the two
+    return False
 
 
 @router.get("/v1/projects/{project_id}/whatsapp")
@@ -200,7 +236,8 @@ class Allow(BaseModel):
 async def allow_project(project_id: str, allow: Allow, auth: dict = Depends(_connected)):
     if not await _project(project_id, auth):
         raise HTTPException(403, "Only the project's owner or an admin can change this.")
-    await off_loop(store.allow_project, projects.storage_project_id(project_id), auth["user_id"], allow.allowed)
+    if not await off_loop(store.allow_project, projects.storage_project_id(project_id), auth["user_id"], allow.allowed):
+        raise HTTPException(404, "Not found")
     return {"allowed": allow.allowed, "may_change": True}
 
 

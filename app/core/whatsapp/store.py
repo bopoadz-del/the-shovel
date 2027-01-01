@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import threading
@@ -18,15 +19,18 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, delete, event, false, func, or_, select, text as sql_text, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, StatementError
 
 from app.core import agent_memory, deliveries, features, file_crypto, users
 from app.core.confirm import utc
 from app.core.db import SessionLocal, engine, get_database_url
-from app.core.models import (WhatsAppInbound as Inbound, WhatsAppLink as Link, WhatsAppProject,
+from app.core.models import (Project, WhatsAppInbound as Inbound, WhatsAppLink as Link, WhatsAppProject,
                              WhatsAppStranger as Stranger, User)
 from app.core.whatsapp import FEATURE, client
+
+logger = logging.getLogger(__name__)
 
 PENDING, CLAIMED, ACTIVE, SUSPENDED = "pending", "claimed", "active", "suspended"
 NEW, HELD, RUNNING, INTERRUPTED, DONE = "new", "held", "running", "interrupted", "done"
@@ -202,15 +206,24 @@ def refuse(link_id: str, today: str, most_a_day: int) -> Optional[str]:
 
 # -- the projects whose content may go there -------------------------------
 
-def allow_project(project_id: str, user_id: str, allowed: bool, now: Optional[datetime] = None) -> None:
+def allow_project(project_id: str, user_id: str, allowed: bool, now: Optional[datetime] = None) -> bool:
+    """Asked many times at once, each is done and none breaks another. False:
+    there is no such project any more."""
     init_db()
     with SessionLocal() as session:
-        row = session.get(WhatsAppProject, project_id)
-        if not allowed and row is not None:
-            session.delete(row)
-        elif allowed and row is None:
-            session.add(WhatsAppProject(project_id=project_id, allowed_by=user_id, allowed_at=utc(_now(now))))
-        session.commit()
+        if allowed:
+            insert = postgresql.insert if session.get_bind().dialect.name == "postgresql" else sqlite.insert
+            wish = insert(WhatsAppProject).values(
+                project_id=project_id, allowed_by=user_id, allowed_at=utc(_now(now))).on_conflict_do_nothing()
+        else:
+            wish = delete(WhatsAppProject).where(WhatsAppProject.project_id == project_id)
+        try:
+            session.execute(wish)
+            session.commit()
+        except IntegrityError:  # it stands on a project, and that one went
+            logger.info("a project went while it was allowed on WhatsApp")
+            return False
+        return session.get(Project, project_id) is not None
 
 
 def allowed_projects() -> set:
@@ -290,8 +303,6 @@ def _changed_hands(session, sender: str, phone: str, moved: bool) -> Optional[Li
                 Link.id).with_for_update()).scalars().all():  # a press just taken moves the phone
         own = bool(sender) and one.wa_user_id == sender
         held = one if own else held
-        if one.state == SUSPENDED:
-            continue
         if moved or (phone and one.phone_enc and unseal(one.phone_enc) != phone if own else sender):
             one.state, one.code_hash = SUSPENDED, None
         elif own and phone and not one.phone_enc:

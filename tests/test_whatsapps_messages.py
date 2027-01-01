@@ -158,7 +158,7 @@ TABLES = {
 
 @pytest.mark.parametrize("table", TABLES.values(), ids=TABLES)
 def test_every_cell_of_a_table_is_in_the_message(table):
-    """render._table, render._read, render._cells, render.as_text"""
+    """render._table, render._read, render.cells_of, render.as_text"""
     text = render.as_text(f"Before\n\n{table}\n\nAfter")
     cells = [c.strip() for line in table.split("\n") if not re.fullmatch(r"[|:\- ]+", line) for c in line.split("|") if c.strip()]
     assert all(c in text for c in cells) and "|" not in text.replace(" | ", "") and "---" not in text
@@ -178,7 +178,7 @@ def test_a_columns_name_and_its_figure_never_read_as_one_figure(head, cell, text
     ("````\n```\n**x**\n````\n**y**", "````\n```\n**x**\n````\n*y*"), ("~~~\n```\n**x**\n~~~\n**y**", "~~~\n```\n**x**\n~~~\n*y*"),
     ("## Rebar 60#", "*Rebar 60#*"), ("## Rebar ##", "*Rebar*"), ("Name ____________", "Name ____________")])
 def test_marks_that_are_not_the_ones_looked_for_stay(markdown, text):
-    """render.as_text, render._cells"""
+    """render.as_text, render.cells_of"""
     assert render.as_text(markdown) == text
 
 
@@ -403,8 +403,8 @@ def test_every_end_of_a_line_that_the_page_knows_is_one(end):
     ("| a | b |", ["a", "b"]), ("a | b", ["a", "b"]), ("  | a |  ", ["a"]), (r"a \| b | c", ["a | b", "c"]), ("a \\\\| b", ["a \\\\", "b"]),
     ("a || b", ["a", "", "b"]), ("a ||", ["a", ""]), ("||", [""]), ("|", []), ("| `x | y` |", ["`x", "y`"]), ("", [])])
 def test_a_row_is_divided_as_the_page_divides_it(row, cells):
-    """render._cells"""
-    assert render._cells(row) == cells
+    """render.cells_of"""
+    assert render.cells_of(row) == cells
 
 
 @pytest.mark.parametrize("lines", [600, 2500])
