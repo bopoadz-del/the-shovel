@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
@@ -55,6 +56,7 @@ MAX_FAILURES = 3
 MISSED_LISTED = 20
 
 _initialized_for_url: Optional[str] = None
+_init_lock = threading.Lock()
 
 
 class NotPossible(ValueError):
@@ -69,12 +71,13 @@ def init_db() -> None:
         return
     from app.core.users import init_db as init_users
 
-    init_users()
-    deliveries.init_db()
-    TimedAction.__table__.create(bind=engine, checkfirst=True)
-    add_missing_columns("timed_actions", deliver_to="TEXT NOT NULL DEFAULT '[]'")  # Alembic 0050
-    TimedActionRun.__table__.create(bind=engine, checkfirst=True)
-    _initialized_for_url = url
+    with _init_lock:  # two first calls at once must not both create them
+        init_users()
+        deliveries.init_db()
+        TimedAction.__table__.create(bind=engine, checkfirst=True)
+        add_missing_columns("timed_actions", deliver_to="TEXT NOT NULL DEFAULT '[]'")  # Alembic 0050
+        TimedActionRun.__table__.create(bind=engine, checkfirst=True)
+        _initialized_for_url = url
 
 
 def utc(moment: datetime) -> str:
