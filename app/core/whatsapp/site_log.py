@@ -52,7 +52,6 @@ WORDS = {
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 #: What every code begins with, and the message that stands in a project's link before its code.
 _BEGINS, _HELLO = "SITE-", "Site log "
-_CODE = re.compile(rf"{_BEGINS}[{_LETTERS}]{{4}}-[{_LETTERS}]{{4}}")
 #: A message in the form of a link's. It is one by how it is written, not by
 #: whether its code opens anything: the link's words and then a word that
 #: begins as a code does (whatever follows), the link's words and one word,
@@ -191,9 +190,7 @@ def entries(project_id: str, since: Optional[str] = None, until: Optional[str] =
 
 def summary(project_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """How many entries the project has and when the last one was sent; None
-    when it has none."""
-    if not project_id:
-        return None
+    when it has none, as for no project."""
     store.init_db()
     with SessionLocal() as session:
         count, last = session.execute(select(func.count(), func.max(SiteEntry.sent_at)).where(
@@ -212,10 +209,8 @@ def _asked(words: str) -> Optional[str]:
 
 def log_of_code(session, words: str) -> Optional[SiteLog]:
     """The open site log a message asks for: it has the form of a link's, and its code is that log's."""
-    code = _asked(words)
-    if code is None or not _CODE.fullmatch(code):
-        return None
-    return session.execute(_open_logs(select(SiteLog)).where(SiteLog.code_hash == _mark(code))).scalar_one_or_none()
+    return session.execute(_open_logs(select(SiteLog)).where(
+        SiteLog.code_hash == _mark(_asked(words) or ""))).scalar_one_or_none()
 
 
 def _open_logs(query):

@@ -381,7 +381,7 @@ def test_a_report_that_comes_late_is_logged_where_its_phone_wrote_when_it_was_se
     assert [wa.words(m) for m in meta.to(sender)[before:]] == ["Logged." if where else service._fixed_reply()]
 
 
-@pytest.mark.parametrize("how", ["closed", "blocked", "deleted"])
+@pytest.mark.parametrize("how", ["closed", "blocked", "deleted", "joined again"])
 def test_a_late_report_for_a_log_that_takes_nothing_from_its_phone_any_more_is_logged_nowhere(web, meta, how):
     """site_log._wrote_to, site_log.set_blocked, site_log.set_open"""
     owner = person()
@@ -389,7 +389,9 @@ def test_a_late_report_for_a_log_that_takes_nothing_from_its_phone_any_more_is_l
     sender, links = _someone(), {p: _code(_open(web, owner, p)["url"]) for p in (first, second)}
     _join(web, sender, links[first], timestamp=_ago(3))
     _join(web, sender, links[second], timestamp=_ago(1))
-    if how == "closed":
+    if how == "joined again":  # a log keeps one time of joining for a phone: what it sent before it left is not placed
+        _join(web, sender, links[first], timestamp=_ago(0.5))
+    elif how == "closed":
         assert site_log.set_open(first, owner["id"], False) == {"open": False, "url": None, "opened_at": None}
     elif how == "blocked":
         (one,) = site_log.senders(first)
