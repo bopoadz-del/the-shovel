@@ -24,7 +24,7 @@ def on(kept, monkeypatch):
     monkeypatch.setattr(client, "_BASE", "http://127.0.0.1:9")  # never the real one, whatever a test forgets
     monkeypatch.setattr(service, "PAIR_S", 0.01)
     monkeypatch.setattr(service, "PRESS_S", 0.02)
-    service._locks.clear()
+    service._locks.clear(), service._shown.clear()
 
 
 @pytest.fixture(scope="module")

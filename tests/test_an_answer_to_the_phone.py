@@ -437,7 +437,7 @@ def test_an_answers_messages_end_with_its_project_and_what_to_do_next(monkeypatc
         asyncio.run(message("P.1", None))
     first, last = meta.to("P.1")
     assert wa.words(first) == words and "Project: " in wa.words(last) and f"https://site.example/projects/{project}?chat={chat}" in wa.words(last)
-    assert wa.buttons(last) == {"Other project": "projects:"}
+    assert wa.buttons(last) == {"New chat": "chat:new", "Other project": "projects:"}
     with pytest.raises(deliveries.NotNow) as stop:
         asyncio.run(service._messages({**row, "message_id": "gone"}))
     assert stop.value.code == service.ANSWER_GONE

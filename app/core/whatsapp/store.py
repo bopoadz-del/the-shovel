@@ -386,6 +386,16 @@ def begin(message_id: str, most: int, now: datetime) -> Optional[Dict[str, Any]]
         return row
 
 
+def end_waiting(link_id: str, message_id: str) -> bool:
+    """End one question of this phone that is not asked yet, whatever it waits for."""
+    with SessionLocal() as session:
+        ended = session.execute(update(Inbound).where(
+            Inbound.message_id == message_id, Inbound.link_id == link_id, Inbound.state.in_((NEW, HELD))).values(
+                state=DONE, body_enc=None)).rowcount
+        session.commit()
+        return ended == 1
+
+
 def said(message_id: str, question_id: str) -> bool:
     """The question is stored in the chat: its words are not kept here."""
     return move(message_id, RUNNING, said_id=question_id, body_enc=None)

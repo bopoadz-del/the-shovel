@@ -331,7 +331,7 @@ def test_a_phone_taken_off_while_its_question_runs_stops_the_question(web, meta,
     wa.post(web, wa.message(sender, text=QUESTIONS[0]))
     work(looks=2)
     assert ended == ["stopped"] and "broke off" not in caplog.text and wholes(user) == []
-    assert [list(wa.buttons(m)) for m in meta.to(sender)] == [[]]
+    assert [list(wa.buttons(m)) for m in meta.to(sender)] == [["Stop"]]
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
