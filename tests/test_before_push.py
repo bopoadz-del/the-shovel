@@ -100,6 +100,22 @@ def test_a_file_that_is_not_a_module_is_named_by_its_path(text, target, named):
     ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1926.md", True),
     ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1927.md", False),
     ('P = "app"\ndef f(m):\n    import_module(f"{P}.lib.{m}.x")\nf("deep")', "app/lib/deep/x.py", True),
+    # the folder is not known and the whole name, or all that follows, is put in later
+    ('def f(name):\n    open(docs() / name)\nf("osha.md")', "docs/know/osha.md", True),
+    ('def f(name):\n    open(Path(docs(), name))\nf("osha.md")', "docs/know/osha.md", True),
+    ('def f(name):\n    open(os.path.join(docs(), name))\nf("know/osha.md")', "docs/know/osha.md", True),
+    ('def f(root, name):\n    open(root + name)\nf(1, "know/osha.md")', "docs/know/osha.md", True),
+    ('def f(root, stem):\n    open(root + stem + ".md")\nf(1, "osha")', "docs/know/osha.md", True),
+    ('def f(stem):\n    open(f"{docs()}{stem}.md")\nf("osha")', "docs/know/osha.md", True),
+    ('@pytest.mark.parametrize("name", ["osha.md"])\ndef test_a(name):\n    open(os.path.join(_dir(), name))', "docs/know/osha.md", True),
+    ('A, B = "docs", "know/osha.md"\nopen(ROOT / A / B)', "docs/know/osha.md", True),
+    # only a whole name, from the start of a folder's or a file's, and only where a path is put together
+    ('def f(name):\n    open(docs() / name)\nf("sha.md")', "docs/know/osha.md", False),
+    ('def f(name):\n    open(docs() / name)\nf("now/osha.md")', "docs/know/osha.md", False),
+    ('def f(root, stem):\n    open(root + stem + ".md")\nf(1, "sha")', "docs/know/osha.md", False),
+    ('def f(name):\n    say(f"{name}: {name}")\nf("osha.md")', "docs/know/osha.md", False),
+    ('x = "osha.md"\ny = len(x)', "docs/know/osha.md", False),
+    ('A, B = "docs", "know/other.md"\nopen(ROOT / A / B)', "docs/know/osha.md", False),
 ])
 def test_a_part_put_in_later_may_be_a_name_or_several_folders(text, target, named):
     assert bp.names_in("tests/sub/test_a.py", text).names(target) is named

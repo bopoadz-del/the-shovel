@@ -185,7 +185,8 @@ _JOINS = frozenset({"Path", "PurePath", "PurePosixPath", "join", "joinpath"})
 class _Texts:
     """The texts of one python file, each as it is when the file runs: a path
     or a text put together from pieces is one text, a name that is given its
-    value once stands for that value, and ``__file__`` is the file. What is
+    value once (alone or beside others, ``A, B = "a", "b"``) stands for that
+    value, and ``__file__`` is the file. What is
     not known (an argument, an imported name) is ``_UNKNOWN`` in its place.
     A docstring is not a text of the code."""
 
@@ -198,8 +199,11 @@ class _Texts:
                 given.setdefault(node.id, [])
             if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
                 for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                    if isinstance(target, ast.Name):
-                        given.setdefault(target.id, []).append(node.value)
+                    both = isinstance(target, (ast.Tuple, ast.List)) and isinstance(node.value, (ast.Tuple, ast.List))
+                    pairs = zip(target.elts, node.value.elts) if both and len(target.elts) == len(node.value.elts) else [(target, node.value)]
+                    for name, value in pairs:
+                        if isinstance(name, ast.Name):
+                            given.setdefault(name.id, []).append(value)
         stored = [n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
         stored += [n.arg for n in nodes if isinstance(n, ast.arg)]
         self.values = {name: v[0] for name, v in given.items() if len(v) == 1 and stored.count(name) == 1}
@@ -208,7 +212,7 @@ class _Texts:
         for node in nodes:  # the outer ones first: a piece of a text is not a text of its own
             if id(node) not in self.used and isinstance(node, (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call)):
                 text = self.read(node)
-                if text.strip(_UNKNOWN + "/."):
+                if text.strip(_UNKNOWN + "/.") or text.count(_UNKNOWN) > 1:
                     self.found.add(text)
 
     def read(self, node: ast.AST, within: tuple[str, ...] = ()) -> str:
@@ -309,10 +313,8 @@ class Names:
         rest = text[len(known[0]):]
         if len(known) == 1:
             return not rest
-        if self._filled(rest, False, known[1:]):
-            return True
-        return any(rest.startswith(put) and self._filled(rest[len(put):], False, known[1:])
-                   for put in self.texts if put and put[0] == rest[:1])
+        return any((not n or rest[:n] in self.texts) and self._filled(rest[n:], False, known[1:])
+                   for n in range(len(rest) + 1))
 
 
 def names_in(path: str, text: str) -> Names:
@@ -334,9 +336,14 @@ def names_in(path: str, text: str) -> Names:
     for token in {t for text in texts for t in (*_NOT_IN_A_PATH.split(text), text)}:
         token = posixpath.normpath(token.rstrip(".")) if token.rstrip(".") else ""
         rest = re.sub(rf"^(?:{_UNKNOWN}*/|\.\./)+", "", token)
+        if not token.strip(_UNKNOWN + "/."):
+            if token.count(_UNKNOWN) > 1:  # folder() / name: a text of this file may be the whole name
+                out.partly.append((True, ("", "")))
+            continue
         _name(out, rest, after=rest != token)
-        if rest[:1] == _UNKNOWN:  # root + "deep/thing.py": what follows may be the end of a path
-            _name(out, rest.lstrip(_UNKNOWN), after=True)
+        if rest[:1] == _UNKNOWN:
+            _name(out, rest.lstrip(_UNKNOWN), after=True)  # root + "deep/thing.py": the end of a path
+            _name(out, rest, after=True)  # root + stem + ".md": a name put in under a folder not known
     return out
 
 
