@@ -4,21 +4,26 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 
-from app.core import timed_runner
+from sqlalchemy import delete
+
+from app.core import timed_actions, timed_runner
+from app.core.db import SessionLocal
+from app.core.models import TimedAction, TimedActionRun
+
+
+def nothing_is_left() -> None:
+    """No item and no run of a test before this one is there. The runner takes
+    the oldest run that is due, whoever's it is, and only so many at once: a
+    test whose clock is later than theirs would run theirs, and not its own."""
+    timed_actions.init_db()
+    timed_runner._runs.clear()  # of a loop that has closed: they cannot end here
+    with SessionLocal() as session:
+        session.execute(delete(TimedActionRun))
+        session.execute(delete(TimedAction))
+        session.commit()
 
 
 async def run_what_is_due(now: datetime) -> None:
-    """One look at ``now``, and what it started to its end.
-
-    Only the runs on this loop are awaited. When a test opens a real server
-    (``SCHEDULER_ENABLED`` + ``TestClient``), its lifespan starts the live
-    scheduler on the portal's own loop; that scheduler's in-flight runs share
-    the one ``timed_runner._runs`` set but belong to a different loop, and
-    gathering one here raises "got Future attached to a different loop". This
-    driver waits on what its own ``look`` started, not on the live scheduler's
-    runs."""
+    """One look at ``now``, and what it started to its end."""
     await timed_runner.look(lambda: now)
-    here = asyncio.get_running_loop()
-    mine = [task for task in timed_runner._runs if task.get_loop() is here]
-    if mine:
-        await asyncio.gather(*mine)
+    await asyncio.gather(*timed_runner._runs)
