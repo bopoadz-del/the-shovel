@@ -633,22 +633,57 @@ def test_a_long_answers_file_and_the_phone_have_the_figures_and_signs_as_they_we
     assert table or line in render.as_text(line)
 
 
-@pytest.mark.parametrize("mark", [";", "|", ",", "/", "*", " ", "-"])
-@pytest.mark.parametrize("figure", ["1000.75", "SAR5.25", "٤٢٠٫٧٥"])
-def test_a_long_run_of_figures_is_cut_between_two_and_never_inside_one(mark, figure):
-    """render.cut"""
-    whole = mark.join([figure] * 400)
-    pieces = render.cut(whole, 101)
-    assert all(len(p) <= 101 for p in pieces) and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
-    assert {f for p in pieces for f in p.split(mark) if f} == {figure}
+#: A mark between two figures that the figure holds itself says nothing of where one ends.
+RUNS = [(mark, figure) for figure in ["1000.75", "SAR5.25", "٤٢٠٫٧٥", "5%", "45°", "300mm", "€1,200.50"]
+        for mark in [";", "|", ",", "/", "*", " ", "-", "=", "x", "_", "+", ":", " and "] if mark not in figure]
+HELD = [(mark, figure) for figure in ["12 345", "1,234,567", "-5", "$5", "(4)", "1.234.567,89"]
+        for mark in [";", "/", "*", "=", "|", "x", "_", "+", " "] if mark not in figure and (mark, figure[0]) != ("+", "-")]
 
 
-@pytest.mark.parametrize("mark", [";", "/", "*", "=", "|"])
-@pytest.mark.parametrize("figure", ["12 345", "1,234,567", "-5", "$5", "(4)"])
-def test_a_figure_with_a_space_a_comma_or_a_sign_in_it_is_not_cut(mark, figure):
+@pytest.mark.parametrize("mark,figure", RUNS)
+@pytest.mark.parametrize("size", [64, 101, 3500])
+def test_a_long_run_of_figures_is_cut_between_two_and_never_inside_one(mark, figure, size):
     """render.cut"""
-    pieces = render.cut(mark.join([figure] * 400), 101)
-    assert {f for p in pieces for f in p.split(mark) if f} == {figure}
+    whole = "abc" + mark.join([figure] * (size * 3 // len(figure + mark) + 50))
+    pieces = render.cut(whole, size)
+    assert all(len(p) <= size for p in pieces) and "".join(pieces).replace(" ", "") == whole.replace(" ", "")
+    assert sum(p.count(figure) for p in pieces) == whole.count(figure)
+
+
+@pytest.mark.parametrize("mark,figure", HELD)
+@pytest.mark.parametrize("size", [64, 101, 3500])
+def test_a_figure_with_a_space_a_comma_or_a_sign_in_it_is_not_cut(mark, figure, size):
+    """render.cut"""
+    whole = "abc" + mark.join([figure] * (size * 3 // len(figure + mark) + 50))
+    pieces = render.cut(whole, size)
+    assert all(len(p) <= size for p in pieces) and sum(p.count(figure) for p in pieces) == whole.count(figure)
+
+
+@pytest.mark.parametrize("line", [
+    "10%*$5,000 + 20%*$6,000 = $1,700", "5%*20%*$1000", "12'*8'*$5", "10%**$5 + 20%**$6", '6"*4"*2', "45°*2*3°",
+    "-5*-6*-7", "€5*€6*€7", "5m*6m*7m = 210 m3", "| Bay | 10%*$5,000 + 20%*$6,000 |"])
+def test_a_sum_with_signs_beside_its_stars_is_sent_as_it_was_written(line):
+    """render.as_text, markdown_docx.strip_inline_markdown, exports.answer_as_word"""
+    from docx import Document
+
+    from app.lib.markdown_docx import strip_inline_markdown
+
+    table = line.startswith("|")
+    sum_ = line.split("|")[2].strip() if table else line
+    assert strip_inline_markdown(sum_) == sum_
+    assert sum_ in render.as_text(f"| 1 | 2 |\n|---|---|\n{line}" if table else line)
+    data, _file = exports.answer_as_word("Synthetic", f"Sums\n\n| 1 | 2 |\n|---|---|\n{line}" if table else f"Sums\n\n{line}", None, "c-1")
+    made = Document(io.BytesIO(data))
+    held = [c.text for c in made.tables[0].rows[1].cells] if table else [p.text for p in made.paragraphs]
+    assert sum_ in held
+
+
+@pytest.mark.parametrize("line,said", [
+    ("**Total**: 5%", "*Total*: 5%"), ("is **$5,000**.", "is *$5,000*."), ("**5%** of **$6**", "*5%* of *$6*"),
+    ("(**C40**) and \"**q**\"", "(*C40*) and \"*q*\""), ("**A**/**B**=**5**", "*A*/*B*=*5*")])
+def test_bold_beside_a_sign_is_still_bold_on_the_phone(line, said):
+    """render.as_text"""
+    assert render.as_text(line) == said
 
 
 @pytest.mark.parametrize("arrived_as", [deliveries.SENT, deliveries.READ])
