@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import logging
 import os
@@ -146,11 +147,27 @@ def test_a_webhook_that_cannot_be_stored_is_sent_again_and_logs_no_words(web, mo
     ("/v1/whatsapp/webhook%3Fhub.verify_token=WORD", "/v1/whatsapp/webhook"), ("/v1/whatsapp/webhook%253Fa=WORD", "/v1/whatsapp/webhook"),
     ("/v1//whatsapp/%77ebhook/?a=WORD", "/v1//whatsapp/webhook/"), ("/v1/whatsapp/webhook&hub%252Everify_token=WORD", "/v1/whatsapp/webhook&"),
     ("/whatsapp/webhook?hub.mode=s&hub.verify_token=WORD%26MORE&c=1", "/whatsapp/webhook?hub.mode=s&"), ("/v1/whatsapp/webhook", "/v1/whatsapp/webhook"),
+    ("/v1/whatsapp/webhook///?a=WORD", "/v1/whatsapp/webhook///"), ("/V1/WhatsApp/WebHook?a=WORD", "/V1/WhatsApp/WebHook"),
+    ("/v1/whatsapp/webhook/other?hub.verify_token=WORD&p=2", "/v1/whatsapp/webhook/other?"),
+    ("/v1/whatsapp/webhook%" + "25" * 5 + "3Fa=WORD", "/v1/whatsapp/webhook"), ("/v1/whatsapp/webhook%" + "25" * 40 + "3Fa=WORD", "/v1/whatsapp/webhook"),
+    ("/v1/projects%" + "25" * 5 + "3Fa=1", "/v1/projects%" + "25" * 5 + "3Fa=1"),
+    ("/v1/projects%" + "25" * 40 + "3Fa=1", "/v1/projects"),
     *((same, same) for same in ("/v1/projects?url=https://github.com/a/b", "/v1/projects?q=Hub.pdf&n=100%25", "/v1/whatsapp/webhooks?page=2",
-                                "/v1/whatsapp/webhook-help?page=2", "/v1/projects?at=/v1/whatsapp/webhook", "GET", "1.1"))])
+                                "/v1/whatsapp/webhook-help?page=2", "/v1/projects?at=/v1/whatsapp/webhook", "GET", "1.1",
+                                "/v1/whatsapp/webhook/other?p=2", "/v1/whatsapp/webhook.json?p=2", "/v1/whatsapp/webhook;x?p=2",
+                                "/v1/whatsapp/webhook~?p=2", "/v1/whatsapp/webhook/./?p=2", "/v1/whatsapp/webhook%20?p=2", "/x/v1/whatsapp/webhook?p=2",
+                                "/v1/whatsapp/webhook/other/?p=2", "/v1/whatsapp/webhook:8?p=2"))])
 def test_an_address_is_logged_without_metas_check_word_and_any_other_whole(address, shown):
     """door._logged"""
     assert door._logged(address) == shown
+
+
+@pytest.mark.parametrize("layers", [2_000, 60_000])
+def test_an_address_escaped_many_times_over_costs_the_log_no_more_than_its_length(layers):
+    """door._logged"""
+    began = time.perf_counter()
+    assert door._logged("/v1/whatsapp/webhook%" + "25" * layers + "3Fhub.verify_token=WORD") == "/v1/whatsapp/webhook"
+    assert time.perf_counter() - began < 2
 
 
 HALF = "\ud83d"  # half of a character pair: JSON can hold it, a database cannot

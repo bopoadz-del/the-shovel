@@ -35,18 +35,29 @@ MAX_WEBHOOK = 3 * 1024 * 1024
 WEBHOOK = "/v1/whatsapp/webhook"
 
 
-_OURS = re.compile("/+".join(["", *WEBHOOK.strip("/").split("/")]) + r"(?![\w-])", re.IGNORECASE)
+#: Meta's address as the server takes it: more slashes between its parts or after it, any letter case, and
+#: nothing else after it. "/webhook/other" and "/webhook.json" are other addresses.
+_OURS = re.compile("/+".join(["", *WEBHOOK.strip("/").split("/")]) + "/*", re.IGNORECASE)
+#: How often an address is read through its escapes. One written deeper is not read further.
+_DEEP = 8
 _ASKED = re.compile(r"hub\.verify_token.*", re.IGNORECASE | re.DOTALL)
 
 
 def _logged(address: str) -> str:
-    """An address as the log may show it. Read as it is meant, however often
-    it is escaped: ours goes without what follows its "?", and any other
-    without Meta's check word and what follows it."""
-    meant, was = address, None
-    while meant != was:
+    """An address as the log may show it. Read as it is meant, however it is
+    escaped: ours goes without what follows its "?", and any other without
+    Meta's check word and what follows it. One escaped deeper than anything
+    sends it is shown up to its first escape: reading on would cost the
+    server more with every layer."""
+    meant = address
+    for _ in range(_DEEP):
         meant, was = unquote(meant), meant
-    shown = _ASKED.sub("", meant.partition("?")[0] if _OURS.match(meant) else meant)
+        if meant == was:
+            break
+    else:
+        return address.partition("%")[0]
+    path = meant.partition("?")[0]
+    shown = _ASKED.sub("", path if _OURS.fullmatch(path) else meant)
     return address if shown == meant else quote(shown, safe="/?&=:")
 
 
