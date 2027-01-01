@@ -36,17 +36,12 @@ FEATURE = features.register(features.Feature(
     "site_log", "SITE_LOG_ENABLED", needs=WHATSAPP.needs, outside=True, requires=(WHATSAPP.name,)))
 
 ACTIVE, LEFT, BLOCKED = "active", "left", "blocked"
-#: What an inbound row of the site log is, which is also what its phone is told.
+#: What became of a message the site log took, kept on its inbound row. Its
+#: phone is told nothing: the site log collects, and sends nothing back.
 JOINED, ENTRY, NOT_TEXT, LEFT_NOW, FULL, CONNECTED = (
     "site_joined", "site_entry", "site_not_text", "site_left", "site_full", "site_connected")
-#: Those answered without a connected account behind them.
-REPLIED = (JOINED, ENTRY, NOT_TEXT, LEFT_NOW, FULL)
-LEAVE = "site:leave:"
+#: Said to a phone that is connected to an account, by that account's own chat.
 WORDS = {
-    ENTRY: "Logged.",
-    NOT_TEXT: "The site log takes text for now. This was not logged.",
-    LEFT_NOW: "This phone no longer writes to the site log.",
-    FULL: "No more messages from this phone are logged today.",
     CONNECTED: "This phone is connected to an account, so what it sends is a question. "
                "A site log takes messages from phones that are not connected.",
 }
@@ -247,12 +242,10 @@ def _wrote_to(session, sender: str, at: str) -> Optional[SiteSender]:
     return next((one for one in held if one.state == ACTIVE or (one.left_at or "") > at), None)
 
 
-def _answer(row: Inbound, kind: str, project_id: str, sender: str, in_time: bool) -> bool:
-    """The row is the site log's. Its phone is told what became of it, unless
-    the message is older than the 24 hours in which WhatsApp takes a reply."""
+def _its(row: Inbound, kind: str, project_id: str) -> bool:
+    """The row is the site log's, and says what became of the message.
+    Nothing is sent to its phone."""
     row.kind, row.project_id = kind, project_id
-    if in_time:
-        row.state, row.reply_to_enc = store.NEW, store.seal(sender)
     return True
 
 
@@ -263,33 +256,22 @@ def _known(held: SiteSender, name: str, phone: str) -> None:
         held.phone_enc, held.shown_tail = store.seal(phone), phone[-4:]
 
 
-def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str,
-         sent: datetime, now: datetime) -> bool:
+def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str, sent: datetime) -> bool:
     """What the site log does with a message from a phone that is tied to no
     account. False: it is not the site log's, and the phone is an unknown
-    sender. A blocked phone and a code that opens nothing are that too: they
-    are told nothing about the project.
+    sender. A blocked phone and a code that opens nothing are that too.
+    Whatever it does with a message, it sends nothing to the phone.
 
     A message is taken as it would have been when it was sent, since one can
-    come late and after a later one. A link or a Leave that is older than
-    what the phone has done since changes nothing, and nothing is said. A
-    report is the log's that its phone wrote to when it sent it. A phone that
-    asks for another project and does not get in leaves the one it wrote to:
-    what it sends next is meant for the other, and is logged in neither."""
+    come late and after a later one. A link that is older than what the
+    phone has done since changes nothing. A report is the log's that its
+    phone wrote to when it sent it. A phone that asks for another project
+    and does not get in leaves the one it wrote to: what it sends next is
+    meant for the other, and is logged in neither."""
     if not on():
         return False
     sender, words, name = message["sender"], message["words"], message.get("name") or ""
-    in_time, at = sent > now - store.WINDOW, utc(sent)
-    if message["kind"] == store.BUTTON and words.startswith(LEAVE):
-        held = session.execute(select(SiteSender).where(
-            SiteSender.id == words[len(LEAVE):], SiteSender.wa_user_id == sender,
-            SiteSender.state == ACTIVE).with_for_update()).scalar_one_or_none()
-        if held is None:
-            return False
-        if at < held.joined_at:
-            return True  # pressed before it joined again
-        held.state, held.left_at = LEFT, at
-        return _answer(row, LEFT_NOW, held.project_id, sender, in_time)
+    at = utc(sent)
     if message["kind"] == store.TEXT and _asked(words) is not None:
         if at < _changed_last(session, sender):
             return True  # a link sent before what the phone has done since
@@ -298,41 +280,24 @@ def take(session, row: Inbound, message: Dict[str, Any], phone: str, today: str,
             SiteSender.project_id == log.project_id, SiteSender.wa_user_id == sender).with_for_update()).scalar_one_or_none()
         left = leave(session, sender, at)
         if log is None or (held is not None and held.state == BLOCKED):
-            return left is not None and _answer(row, LEFT_NOW, left, sender, in_time)
+            return left is not None and _its(row, LEFT_NOW, left)
         if held is None:
             held = SiteSender(id=uuid.uuid4().hex, project_id=log.project_id, wa_user_id=sender)
             session.add(held)
         held.state, held.joined_at, held.left_at = ACTIVE, at, None
         _known(held, name, phone)
-        return _answer(row, JOINED, log.project_id, sender, in_time)
+        return _its(row, JOINED, log.project_id)
     held = _wrote_to(session, sender, at)
     if held is None:
         return False
     if held.state == ACTIVE:
         _known(held, name, phone)
     if message["kind"] != store.TEXT:
-        return _answer(row, NOT_TEXT, held.project_id, sender, in_time)
+        return _its(row, NOT_TEXT, held.project_id)
     logged = session.execute(select(func.count()).select_from(SiteEntry).where(
         SiteEntry.sender_id == held.id, SiteEntry.received_at >= today)).scalar_one()
     if logged >= most_a_day():
-        told, held.told_full_on = held.told_full_on == today, today
-        return _answer(row, FULL, held.project_id, sender, in_time and not told)
+        return _its(row, FULL, held.project_id)
     session.add(SiteEntry(id=uuid.uuid4().hex, project_id=held.project_id, sender_id=held.id, message_id=row.message_id,
                           body_enc=store.seal(words[:store.MAX_WORDS]), sent_at=at, received_at=row.received_at))
-    return _answer(row, ENTRY, held.project_id, sender, in_time)
-
-
-# -- what the phone is told ---------------------------------------------------------
-
-def reply(row: Dict[str, Any], to: str) -> Dict[str, Any]:
-    """The words for the phone, and the button under them when it just joined."""
-    if row["kind"] != JOINED:
-        return {"words": WORDS[row["kind"]], "buttons": []}
-    with SessionLocal() as session:
-        project = session.get(Project, row["project_id"])
-        held = session.execute(select(SiteSender).where(
-            SiteSender.project_id == row["project_id"], SiteSender.wa_user_id == to)).scalar_one_or_none()
-    return {"words": f"This phone now writes to the site log of {project.name if project else 'the project'}. "
-                     "Every message you send here is kept there for the project's team, with your WhatsApp name "
-                     "and number. No answer comes back.",
-            "buttons": [(f"{LEAVE}{held.id}", "Leave")] if held else []}
+    return _its(row, ENTRY, held.project_id)
