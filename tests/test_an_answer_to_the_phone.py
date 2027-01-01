@@ -748,11 +748,11 @@ def test_a_message_ends_between_two_quantities_and_not_inside_one(form):
             if (form, join) not in TWO_WAYS and (parted := _cut(form, join, size)[1])} == {}
 
 
-def test_the_sweep_holds_each_way_to_write_a_quantity_with_each_join_at_each_size():
-    """render.cut"""
-    runs = {(form, join, size) for form in FORMS for join in JOINS for size in SIZES}
-    assert (len(FORMS), len(JOINS), len(SIZES), len(runs)) == (34, 19, 4, 2584)
-    assert len({(form, join) for form, join, _ in runs} - TWO_WAYS) == 643
+@pytest.mark.parametrize("ways,sizes,runs", [(set(), 4, 2584), (TWO_WAYS, 1, 643)])
+def test_the_sweep_holds_each_way_to_write_a_quantity_with_each_join_at_each_size(ways, sizes, runs):
+    """render.cut: 34 x 19 x 4 runs, and the pairings that can be read in one way only"""
+    held = {(form, join, size) for form in FORMS for join in JOINS for size in SIZES[:sizes] if (form, join) not in ways}
+    assert (len(FORMS), len(JOINS), len(SIZES), len(held)) == (34, 19, 4, runs)
 
 
 def _figures_are_whole(pieces: list[str]) -> bool:
