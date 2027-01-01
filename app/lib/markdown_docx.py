@@ -46,18 +46,21 @@ __all__ = [
 # Inline spans: code as it stands, else one, two or three "*" on both sides,
 # with no space inside them. A "*" is a sign, not a mark, where it follows a
 # figure: straight after a digit, or after what ends a figure (a unit of one or
-# two letters, "%", "°", a quote for feet or inches, a closing bracket) that
-# itself follows a digit; and a mark does not close straight before a letter
-# or a digit. So "13*20*1.5", "(4)**2**(3)", "10%*$5,000 + 20%*$6,000",
-# "12'*8'*$5", "5m*6m*7m" and "L*W*H" stay as they were written, and so does
-# "2 * 3 * 4"; and a mark is a mark whatever else stands beside it:
-# "**5%**[1]", "**5%**،", "**5%**+**6%**", and after a word written onto it.
-# Said once, for the page's Word and Excel files and for a phone.
-OPENS = r"""(?<![\d\\*])(?<!\d[%°'"′″)\]}])(?<!\d[^\W\d_])(?<!\d[^\W\d_]{2})"""
+# two letters, written onto it or a space away, "%", "°", a quote for feet or
+# inches, a closing bracket) that itself follows a digit; a mark does not close
+# straight before a letter or a digit; and one "*" alone does not open inside
+# a word. So "13*20*1.5", "(4)**2**(3)", "10%*$5,000 + 20%*$6,000",
+# "12'*8'*$5", "5m*6m*7m", "10 m*$2*$3" and "L*W*H" stay as they were written,
+# and so does "2 * 3 * 4"; and a mark is a mark whatever else stands beside
+# it: "**5%**[1]", "**5%**،", "**5%**+**6%**", and bold after a word written
+# onto it. Said once, for the page's Word and Excel files and for a phone.
+_ENDS_A_FIGURE = "%°'\"′″’”)\\]}"
+OPENS = (rf"""(?<![\d\\*])(?<!\d[{_ENDS_A_FIGURE}])(?<!\d[^\W\d_])(?<!\d[^\W\d_]{{2}})"""
+         r"""(?<!\d [^\W\d_])(?<!\d [^\W\d_]{2})""")
 CLOSES = r"""(?![\w*])"""
 _INLINE_RE = re.compile(
     r"(?P<code>(?<![\w`])`(?P<code_t>[^`\n]+?)`(?![\w`]))"
-    rf"|{OPENS}(?P<mark>\*{{1,3}})(?=[^\s*])(?P<marked>.+?)(?<=[^\s*\\])(?P=mark)(?!\*){CLOSES}"
+    rf"|{OPENS}(?:(?=\*\*)|(?<!\w))(?P<mark>\*{{1,3}})(?=[^\s*])(?P<marked>.+?)(?<=[^\s*\\])(?P=mark)(?!\*){CLOSES}"
 )
 _STYLES = {"*": "italic", "**": "bold", "***": "bold"}
 

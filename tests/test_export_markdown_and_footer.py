@@ -133,6 +133,10 @@ def test_snake_case_identifiers_are_never_italicised_or_eaten():
     ("13`20` and `x_1`, `5`", "13`20` and x_1, 5"),
     ("is:**SAR 1,234.00**.", "is:SAR 1,234.00."),
     (r"\*a note\*", r"\*a note\*"),
+    # curly quotes for feet and inches end a figure as the straight ones do
+    ("12’*6’*$2", "12’*6’*$2"), ("12”*6”*$2", "12”*6”*$2"),
+    # one star alone does not open inside a word, nor after a unit a space from its figure
+    ("L*W*H = 5, *approx*", "L*W*H = 5, approx"), ("10 m*$2*$3", "10 m*$2*$3"), ("و**5 m3**،", "و5 m3،"),
 ])
 def test_inline_stripping(raw, plain):
     assert strip_inline_markdown(raw) == plain
