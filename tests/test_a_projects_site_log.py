@@ -576,7 +576,7 @@ def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, m
     post_from(web, site, "Ali Hassan", report)
     work()
     asker = connected(owner, project)
-    model.replies = [_call("read_site_log"), {"content": f"Ali Hassan reported from site: {report}"}]
+    model.replies = [_call("read_site_log"), {"content": f"The site log has this from Ali Hassan: {report}"}]
     wa.post(web, wa.message(asker, text="What came in from site today?"))
     work(looks=3)
     read = [m for turn in model.sent for m in turn if m.get("role") == "tool"]
@@ -586,6 +586,25 @@ def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, m
     said = [m for m in agent_memory.get_messages(held["conversation_id"], limit=None) if m["role"] == "assistant"][-1]
     assert figure in said["content"] and "Ali Hassan" in said["content"]
     assert said["content"].endswith("Reported from site, not verified: Site log") and "Calculated with" not in said["content"]
+
+
+@pytest.mark.parametrize("answer", ["The specification limits a free fall to 1.8 m.", "Fresh concrete is placed at no more than 32 degrees."])
+def test_an_answer_that_read_the_log_and_does_not_name_it_is_not_credited_to_it(web, meta, model, answer):
+    """sources.tool_credit_lines"""
+    owner = person()
+    project = project_of(owner, "Tower B")
+    site = _someone()
+    post_from(web, site, "Ali Hassan", f"Site log {_code(_open(web, owner, project)['url'])}")
+    post_from(web, site, "Ali Hassan", "Crane 2 is down.")
+    work()
+    asker = connected(owner, project)
+    model.replies = [_call("read_site_log"), {"content": answer}]
+    wa.post(web, wa.message(asker, text="What does the specification say?"))
+    work(looks=3)
+    assert [m for turn in model.sent for m in turn if m.get("role") == "tool"]  # the log was read
+    held = store.link_of(owner["id"])
+    said = [m for m in agent_memory.get_messages(held["conversation_id"], limit=None) if m["role"] == "assistant"][-1]
+    assert answer in said["content"] and "Reported from site" not in said["content"] and "Site log" not in said["content"]
 
 
 @pytest.mark.parametrize("zone,local", [("Asia/Dubai", "10:29"), ("America/New_York", "01:29"), ("", "06:29")])

@@ -347,7 +347,9 @@ def tool_credit_lines(calls: List[Dict[str, Any]], said: str = "") -> str:
     by its own title, however many times it ran. A workflow is credited as
     'Prepared with: <its name>'. A tool that ``said`` (the
     answer and its closing notes) already credits by name is not credited
-    again."""
+    again. A tool that reads and does not calculate is credited only where
+    ``said`` names what it read: read and left out of the answer, it gave
+    the answer nothing."""
     from app.agents.core import tool_registry
     from app.agents.driver import routes
     from app.agents.provenance_trail import OWN_LABEL
@@ -375,8 +377,10 @@ def tool_credit_lines(calls: List[Dict[str, Any]], said: str = "") -> str:
         if name == KNOWLEDGE_LOOKUP:
             shown = {}
         spec = tool_registry.get(name)
-        lead = getattr(spec, "credit", "") or (
-            OWN_LABEL.capitalize() if getattr(spec, "own_working", False) else "Calculated with")
+        reads = getattr(spec, "credit", "")
+        if reads and tool_label(name, {}).lower() not in said.lower():
+            continue
+        lead = reads or (OWN_LABEL.capitalize() if getattr(spec, "own_working", False) else "Calculated with")
         line = lead + ": " + tool_label(name, shown)
         if name == KNOWLEDGE_LOOKUP and titles:
             line += f" ({'; '.join(titles)})"
