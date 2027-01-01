@@ -47,7 +47,11 @@ export function useDeliveries(conversationId: string | null, on: boolean, answer
   useEffect(() => {
     if (chat && !answering) read(chat)
   }, [chat, answering, read])
-  useEffect(() => () => { asked.current += 1; reading.current = false }, [chat])
+  const shownChat = useRef(chat)
+  useEffect(() => {
+    shownChat.current = chat
+    return () => { asked.current += 1; reading.current = false }
+  }, [chat])
 
   const lastLanded = useRef(landed)
   useEffect(() => {
@@ -69,6 +73,9 @@ export function useDeliveries(conversationId: string | null, on: boolean, answer
   }, [next, chat, held, read])
 
   const changed = useCallback((row: DeliveryRow) => {
+    // The press was made in a chat the user has left since: the read of the
+    // one that is open now goes on.
+    if (shownChat.current !== chat) return
     setHeld((was) => ({ ...was, rows: withRow(was.rows, row), gone: false, quiet: 0 }))
     // A read under way may not know of the press: it is asked anew.
     if (reading.current && chat !== null) read(chat)

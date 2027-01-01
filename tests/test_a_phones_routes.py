@@ -312,6 +312,23 @@ def test_where_answers_went_is_not_there_while_nothing_sends(monkeypatch, web, p
     assert web.post(f"/v1/deliveries/{row['id']}/again", headers=signed_in(user)).status_code == 404
 
 
+@pytest.mark.parametrize("template", ["", "answer_ready"])
+def test_after_the_24_hours_send_again_sends_the_notice_when_there_is_one(monkeypatch, web, meta, template):
+    """deliveries.shown_to"""
+    monkeypatch.setenv("WHATSAPP_READY_TEMPLATE", template)
+    user = person()
+    project = project_of(user)
+    connected(user, project)
+    row = to_deliver(user, project, "It is 42 days.")
+    change(Delivery, Delivery.id == row["id"], state=deliveries.FAILED)
+    change(WhatsAppLink, WhatsAppLink.user_id == user["id"], last_inbound_at="2026-01-01T00:00:00Z")
+    (listed,) = web.get(f"/v1/deliveries?conversation_id={row['conversation_id']}", headers=signed_in(user)).json()["deliveries"]
+    assert listed["again"] is bool(template)
+    assert web.post(f"/v1/deliveries/{row['id']}/again", headers=signed_in(user)).status_code == (200 if template else 409)
+    work()
+    assert [m["type"] for m in meta.sent] == (["template"] if template else [])
+
+
 @pytest.mark.parametrize("ends", [None, "allowance", "phone", "another phone", "the 24 hours"])
 def test_send_again_is_offered_exactly_where_the_press_is_taken(web, meta, ends):
     """deliveries.shown_to"""

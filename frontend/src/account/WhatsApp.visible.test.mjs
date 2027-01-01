@@ -42,7 +42,7 @@ const link = (more = {}) => ({ state: null, phone_ending: null, code_expires_at:
 
 let api
 beforeEach(() => {
-  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [], wait: {}, sent: {}, chats: {}, asked: [], refuse: null }
+  api = { on: ['scheduler', 'whatsapp'], link: link(), allow: { allowed: false, may_change: true }, items: [], wait: {}, sent: {}, chats: {}, listed: [], asked: [], refuse: null }
   dom.window.localStorage.clear()
   dom.window.sessionStorage.clear()
   dom.window.localStorage.setItem('tf_token', 't')
@@ -75,7 +75,7 @@ globalThis.fetch = async (url, init = {}) => {
     case 'POST /v1/timed-actions/preview': return json({ next: [], shown: [] })
     case 'GET /v1/deliveries': return json({ deliveries: api.sent[u.searchParams.get('conversation_id')] ?? [] })
     case 'GET /v1/confirmations': return json({ confirmations: [] })
-    case 'GET /v1/projects/p7/conversations': return json({ conversations: [] })
+    case 'GET /v1/projects/p7/conversations': return json({ conversations: api.listed })
     case 'GET /v1/projects/p7':
       return json({ id: 'p7', name: 'Invented quay', documents: [], held_document_count: 0, searchable_document_count: 0 })
     case 'GET /v1/agents': return json({ agents: [] })
@@ -500,3 +500,24 @@ test('a press does not lose what a read under way was to say', async () => {
   assert.deepEqual([...host.querySelectorAll('.chat-list .deliveries')].map((l) => l.textContent).slice(0, 2),
     ['WhatsApp: delivered', 'WhatsApp: read'])
 })
+
+const OTHER = 'ws-p7-1782639600000999999'
+for (const read of ['while the other is read', 'after the other was read']) {
+  test(`a press that returns in another chat, ${read}, takes nothing from it`, async () => {
+    api.chats = { [CHAT]: talk('m2', 'The second.'), [OTHER]: talk('m1', 'The first.') }
+    api.sent = { [CHAT]: [sent('d2', { message_id: 'm2', state: 'failed', again: true })], [OTHER]: [sent('d1', { state: 'read' })] }
+    api.listed = [{ id: OTHER, conversation_id: OTHER, title: 'Chat B', preview: 'Chat B', message_count: 2, updated_at: '2027-01-01T00:00:00Z' }]
+    dom.window.sessionStorage.setItem('shovel.session.p7', CHAT)
+    const host = await open()
+    let pressed, rows
+    api.wait['POST /v1/deliveries/d2/again'] = new Promise((resolve) => { pressed = resolve })
+    await press(button(host, 'Send again'))
+    if (read.startsWith('while')) api.wait['GET /v1/deliveries'] = new Promise((resolve) => { rows = resolve })
+    await press([...host.querySelectorAll('button')].find((b) => /Chat B/.test(b.textContent)))
+    pressed()
+    await settle()
+    rows?.()
+    await settle()
+    assert.deepEqual([...host.querySelectorAll('.chat-list .deliveries')].map((l) => l.textContent), ['WhatsApp: read'])
+  })
+}
