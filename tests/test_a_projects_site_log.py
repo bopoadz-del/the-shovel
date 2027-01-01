@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app.agents.base import site_log_tools
 from app.agents.core import tool_registry
+from app.agents.driver import context
 from app.core import agent_memory, features, projects, turn_facts, users
 from app.core.confirm import utc
 from app.core.db import SessionLocal
@@ -628,3 +629,53 @@ def test_a_turn_is_told_that_there_is_a_site_log_only_when_something_is_in_it(we
     system = "\n".join(m["content"] for m in model.sent[0] if m["role"] == "system")
     assert (f"This project has a site log: {entries} {'entry' if entries == 1 else 'entries'} sent" in system) == bool(entries)
     assert "Note 0." not in system
+
+
+@pytest.mark.parametrize("zone,shown", [("Asia/Dubai", "Monday 2027-01-04 10:29"), ("", "Monday 2027-01-04 06:29 UTC")])
+def test_a_stored_time_is_shown_on_the_users_clock_or_in_utc(zone, shown):
+    """site_log_tools._shown"""
+    assert site_log_tools._shown("2027-01-04T06:29:00Z", ZoneInfo(zone) if zone else None) == shown
+
+
+@pytest.mark.parametrize("switch,offered", [("true", True), ("false", False)])
+def test_the_read_tool_is_offered_only_while_the_site_log_is_on(monkeypatch, switch, offered):
+    """site_log_tools._available"""
+    monkeypatch.setenv("SITE_LOG_ENABLED", switch)
+    assert site_log_tools._available() is offered
+
+
+@pytest.mark.parametrize("project", [None, ""])
+def test_a_chat_in_no_project_reads_no_site_log(project):
+    """site_log_tools.handle_read_site_log"""
+    got = asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+        agent=None, name="read_site_log", args={}, project_id=project)))
+    assert got["ok"] is False and got["result"]["error"].startswith("This chat is in no project")
+
+
+@pytest.mark.parametrize("entries", [1, 3])
+def test_the_line_of_a_turn_says_how_many_entries_there_are_and_when_the_last_was_sent(web, meta, entries):
+    """context.site_log_line"""
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    for n in range(entries):
+        wa.post(web, wa.message(site, text=f"Note {n}."))
+    last = site_log.summary(projects.storage_project_id(project))["last_sent_at"]
+    line = context.site_log_line(project)
+    assert line.startswith(f"This project has a site log: {entries} {'entry' if entries == 1 else 'entries'} sent")
+    assert f"the last one sent {last} (UTC)" in line and "Note 0." not in line
+
+
+@pytest.mark.parametrize("switch", ["SITE_LOG_ENABLED", "WHATSAPP_ENABLED"])
+def test_a_turn_gets_no_line_while_the_site_log_is_off(monkeypatch, web, meta, switch):
+    """context.site_log_line"""
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    wa.post(web, wa.message(site, text="Note 0."))
+    on = context.site_log_line(project)
+    monkeypatch.setenv(switch, "false")
+    assert on.startswith("This project has a site log: 1 entry") and context.site_log_line(project) == ""
+
