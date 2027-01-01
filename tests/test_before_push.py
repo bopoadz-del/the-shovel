@@ -1,4 +1,4 @@
-"""The one command run before a push picks the tests that name a change, runs
+"""The one command run before a push picks the tests that import a change, runs
 the checks a pull request is blocked on in one order, and never reports a
 stopped mutation gate, or a tree it left rewritten, as a pass."""
 from __future__ import annotations
@@ -8,56 +8,223 @@ import pytest
 from scripts import before_push as bp
 
 
-# --- which functions a diff changes ----------------------------------------------
+# --- what a test file stands on ----------------------------------------------------
 
-@pytest.mark.parametrize("diff,names", [
-    ("+def materialize_document_file(doc):\n+    return 1\n", {"materialize_document_file"}),
-    ("+    async def handle_look_at_page(call):\n@@ -10,3 +10,4 @@ def with_defaults(entry):\n+    x = 1\n",
-     {"handle_look_at_page", "with_defaults"}),
-    ("-def removed_function(a):\n context\n", set()),                 # a removed line names nothing
-    ("+def run(x):\n+def main():\n+def load(y):\n", set()),          # too common to select a test by
+@pytest.mark.parametrize("path,name", [
+    ("app/core/projects.py", "app.core.projects"), ("app/core/rag/__init__.py", "app.core.rag"),
 ])
-def test_changed_names_are_the_functions_a_diff_defines_or_changes_inside(diff, names):
-    assert bp.changed_names(diff) == names
+def test_a_file_is_imported_by_its_dotted_name_and_a_package_by_its_folders(path, name):
+    assert bp.dotted(path) == name
 
 
-@pytest.mark.parametrize("changed,expected", [
-    (["app/core/projects.py"], {"app/core/projects.py", "app.core.projects"}),
-    (["app/agents/driver/tools.py", "tests/test_x.py", "config/a.yaml"],
-     {"app/agents/driver/tools.py", "app.agents.driver.tools"}),
+@pytest.mark.parametrize("text,imported", [
+    ("import app.core.x\n", {"app", "app.core", "app.core.x"}),
+    ("def f():\n    from app.core import x as y\n", {"app", "app.core", "app.core.x"}),
+    ("from . import people\nfrom .meta import Phone\n",
+     {"tests", "tests.sub", "tests.sub.people", "tests.sub.meta", "tests.sub.meta.Phone"}),
+    ("\ufeffimport os\n", {"os"}),                 # a file saved with a byte order mark
+    ("# import app.core.x\nx = 1\n", set()),
 ])
-def test_module_names_are_how_a_test_names_a_changed_file(changed, expected):
-    assert bp.module_names(changed) == expected
+def test_what_a_file_imports_is_read_wherever_the_import_stands(text, imported):
+    assert bp.names_in("tests/sub/test_a.py", text).imported == imported
+
+
+@pytest.mark.parametrize("path", ["tests/test_broken.py", "tests/people.py"])
+def test_a_file_that_is_not_python_is_named(path):
+    with pytest.raises(SyntaxError) as stopped:
+        bp.names_in(path, "def (:\n")
+    assert stopped.value.filename == path
+
+
+HERE = "HERE = Path(__file__).resolve().parent\nROOT = HERE.parents[1]\n"
+
+
+@pytest.mark.parametrize("text", [
+    'run("scripts/x.py")', 'run("python ./scripts/x.py --fast")', 'open("../scripts/x.py")', 'say("see scripts/x.py.")',
+    HERE + 'load(ROOT / "scripts" / "x.py")', HERE + 'S = ROOT / "scripts"\nload(str(S / "x.py"))',
+    'open(Path(__file__).parents[2].joinpath("scripts", "x.py"))',
+    'open(os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "x.py"))',
+    'def f(root):\n    open(root / "scripts/x.py")', 'def f(root):\n    open(f"{root}/scripts/x.py")',
+    'def f(root):\n    open(root + "/scripts/x.py")', 'open(scripts_dir() / "x.py")',
+    # the name is put in later, and stands elsewhere in the file
+    'def load(name):\n    return spec(ROOT / "scripts" / f"{name}.py")\nload("x")',
+    'for n in ["x.py", "y.py"]:\n    open(f"scripts/{n}")',
+    # by module
+    'setattr("scripts.x.f", None)', 'M = "scripts.x"\nsetattr(f"{M}.f", None)', 'import_module("scripts." + "x")',
+    "from scripts import x", 'sys.path.insert(0, "scripts")\nimport x',
+    # the folder is not known here and the file's name is put in later
+    'def load(stem):\n    return Path(folder(), stem + ".py")\nload("x")', 'def load(root, name):\n    return root / f"{name}.py"\nload(1, "x")',
+    # what is not known is joined on with no "/" of its own
+    'def f(root):\n    open(root + "scripts/x.py")', 'def f(root):\n    open(root + "x.py")', 'def f(root):\n    open(f"{root}scripts/x.py")',
+])
+def test_a_file_named_in_the_code_is_named_however_its_path_is_put_together(text):
+    one = bp.names_in("tests/sub/test_a.py", text)
+    assert one.names("scripts/x.py") and not one.names("scripts/z.py")
+
+
+@pytest.mark.parametrize("text", [
+    '"""scripts/x.py and scripts.x"""', "# scripts/x.py\ny = 1", "def f():\n    'scripts/x.py'",
+    'run("scripts/x.pyc")', 'run("scripts/x.py.bak")', 'run("old-scripts/x.py")', 'run("scripts/x.py-old")',
+    'run("my/scripts/x.py")', 'run("scripts/ax.py")', 'open(f"{root}/other/x.py")', 'open("x.py")',
+    'setattr("scripts.x_old.f", None)', 'setattr("my.scripts.x.f", None)', 'say("x")', "import x", "from other import x",
+    'S = "scripts"\nS = "other"\nopen(S + "/x.py.bak")', 'def load(name):\n    return ROOT / "scripts" / f"{name}.py"\nload("y")',
+    ", ".join(['A = A + "scripts"', "B = Path(__file__).parents[9]"]).replace(", ", "\n"),
+    # a name put in later that is another's, and an end that is only the end of a longer name
+    'def load(stem):\n    return Path(folder(), stem + ".py")\nload("y")', 'def load(stem):\n    return Path(folder(), stem + ".md")\nload("x")',
+    'def f(root):\n    open(root + "pts/x.py")', 'def f(root):\n    open(root + "x.pyc")', 'def f(root):\n    open(f"{root}/my-x.py")',
+])
+def test_a_word_a_comment_or_a_longer_name_names_nothing(text):
+    one = bp.names_in("tests/sub/test_a.py", text)
+    assert not one.names("scripts/x.py") and not one.names("other/scripts/x.py")
+
+
+@pytest.mark.parametrize("text,target,named", [
+    ('open(ROOT / "schema.sql")', "schema.sql", True), ('open("schema.sql.bak")', "schema.sql", False),
+    ('open("old-schema.sql")', "schema.sql", False), ('build("Dockerfile.worker")', "Dockerfile", False),
+    ('build("Dockerfile")', "Dockerfile", True), ('open(Path(__file__).with_name("a") / "fixtures" / "a.json")', "tests/sub/a/fixtures/a.json", True),
+    ('open(Path(__file__).with_name("data.json"))', "tests/sub/data.json", True), ('open(Path(__file__).with_name("data.json"))', "tests/data.json", False),
+    ('open(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir, "docs/a.md"))', "docs/a.md", True),
+    ('def f(root):\n    open(f"{root}{os.sep}a.md")', "docs/a.md", True),
+    ('open(Path(__file__).parent / "fixtures" / "a.json")', "tests/sub/fixtures/a.json", True),
+    ('open(Path(__file__).parent / "fixtures" / "a.json")', "tests/fixtures/a.json", False),
+    ('open("docs/a plan (new).md")', "docs/a plan (new).md", True), ("import app.core.x", "app/core/__init__.py", True),
+])
+def test_a_file_that_is_not_a_module_is_named_by_its_path(text, target, named):
+    assert bp.names_in("tests/sub/test_a.py", text).names(target) is named
+
+
+@pytest.mark.parametrize("text,target,named", [
+    ('for n in ("lib/deep/x.py", "b.py"):\n    (ROOT / "app" / n).read_text()', "app/lib/deep/x.py", True),
+    ('for n in ("lib/deep/x.py",):\n    open(f"app/{n}")', "app/lib/deep/x.py", True),
+    ('for m in ("lib/deep",):\n    open(f"app/{m}/x.py")', "app/lib/deep/x.py", True),
+    ('def f(a, b):\n    open(f"app/{a}/deep/{b}.py")\nf("lib", "x")', "app/lib/deep/x.py", True),
+    ('def f(a, b):\n    open(f"app/{a}/deep/{b}.py")\nf("lib", "y")', "app/lib/deep/x.py", False),
+    ('for m in ("lib/deep",):\n    open(f"app/{m}/y.py")', "app/lib/deep/x.py", False),
+    ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1926.md", True),
+    ('def f(stem):\n    Path(folder(), stem + ".md")\nf("osha_1926")', "docs/knowledge/osha_1927.md", False),
+    ('P = "app"\ndef f(m):\n    import_module(f"{P}.lib.{m}.x")\nf("deep")', "app/lib/deep/x.py", True),
+    # the folder is not known and the whole name, or all that follows, is put in later
+    ('def f(name):\n    open(docs() / name)\nf("osha.md")', "docs/know/osha.md", True),
+    ('def f(name):\n    open(Path(docs(), name))\nf("osha.md")', "docs/know/osha.md", True),
+    ('def f(name):\n    open(os.path.join(docs(), name))\nf("know/osha.md")', "docs/know/osha.md", True),
+    ('def f(root, name):\n    open(root + name)\nf(1, "know/osha.md")', "docs/know/osha.md", True),
+    ('def f(root, stem):\n    open(root + stem + ".md")\nf(1, "osha")', "docs/know/osha.md", True),
+    ('def f(stem):\n    open(f"{docs()}{stem}.md")\nf("osha")', "docs/know/osha.md", True),
+    ('@pytest.mark.parametrize("name", ["osha.md"])\ndef test_a(name):\n    open(os.path.join(_dir(), name))', "docs/know/osha.md", True),
+    ('A, B = "docs", "know/osha.md"\nopen(ROOT / A / B)', "docs/know/osha.md", True),
+    # only a whole name, from the start of a folder's or a file's, and only where a path is put together
+    ('def f(name):\n    open(docs() / name)\nf("sha.md")', "docs/know/osha.md", False),
+    ('def f(name):\n    open(docs() / name)\nf("now/osha.md")', "docs/know/osha.md", False),
+    ('def f(root, stem):\n    open(root + stem + ".md")\nf(1, "sha")', "docs/know/osha.md", False),
+    ('def f(name):\n    say(f"{name}: {name}")\nf("osha.md")', "docs/know/osha.md", False),
+    ('x = "osha.md"\ny = len(x)', "docs/know/osha.md", False),
+    ('A, B = "docs", "know/other.md"\nopen(ROOT / A / B)', "docs/know/osha.md", False),
+    # a sum or a division of numbers or lists puts no path together
+    ('assert 1+1==2\nx = "osha.md"', "docs/know/osha.md", False), ('def f(n):\n    return n+1\nx = "osha.md"', "docs/know/osha.md", False),
+    ('def f(n):\n    return n/2\nx = "osha.md"', "docs/know/osha.md", False), ('a = [1]+[2]\nx = "osha.md"', "docs/know/osha.md", False),
+    ('N = 5\ndef f(n):\n    return n + N\nx = "osha.md"', "docs/know/osha.md", False),
+    # beside a path written out, a number is its digits in an f-string or in str(), and a sum there is a part not known
+    ("LIMIT = 10\nrun(f'python app/core/store.py --minutes {LIMIT}')", "app/core/store.py", True),
+    ("def f(i):\n    return f'app/core/store.py:{i + 1}'", "app/core/store.py", True),
+    ("x = 'app/core/store.py:' + str(12)", "app/core/store.py", True),
+    ("V = 2\nopen(ROOT / 'docs' / f'v{V}.md')", "docs/v2.md", True), ("V = 3\nopen(ROOT / 'docs' / f'v{V}.md')", "docs/v2.md", False),
+    ("open(ROOT / 'docs' / f'v{2}.md')", "docs/v2.md", True), ("def f(n):\n    open(ROOT / 'docs' / f'v{n:02d}.md')\nf(2)", "docs/v2.md", False),
+    ("N = 3\nsetattr(f'app.core.store.f{N}', 1)", "app/core/store.py", True),
+    ("def f(n):\n    return [n + 1, 'app/core/store.py']", "app/core/store.py", True),
+    ("def f(n):\n    return n + len('app/core/store.py')", "app/core/store.py", True),
+    # a module written whole, and what is inside it put in later
+    ('def f(door):\n    setattr(f"app.core.store.{door}", 1)', "app/core/store.py", True),
+    ('def f(door):\n    setattr(f"app.core.store_old.{door}", 1)', "app/core/store.py", False),
+    ('def f(door):\n    setattr(f"app.core.sto.{door}", 1)', "app/core/store.py", False),
+    ('def f(m):\n    setattr(f"app.lib.{m}.go", 1)\nf("deep.x")', "app/lib/deep/x.py", True),
+    ('def f(m):\n    setattr(f"app.lib.{m}.go", 1)\nf("deep.y")', "app/lib/deep/x.py", False),
+    ('def f(m):\n    setattr(f"app.lib.{m}.go", 1)\nf("deep.x_old")', "app/lib/deep/x.py", False),
+])
+def test_a_part_put_in_later_may_be_a_name_or_several_folders(text, target, named):
+    assert bp.names_in("tests/sub/test_a.py", text).names(target) is named
+
+
+@pytest.mark.parametrize("path,steps,above", [
+    ("tests/sub/a.py", 1, "tests/sub"), ("tests/a.py", 2, "."), ("tests/a.py", 3, bp._UNKNOWN), (bp._UNKNOWN, 1, bp._UNKNOWN),
+])
+def test_above_the_root_of_the_repository_nothing_is_known(path, steps, above):
+    assert bp._above(path, steps) == above
 
 
 # --- which tests are run ---------------------------------------------------------
 
-TESTS = {
-    "tests/test_finder.py": "from app.core import projects\nprojects.materialize_document_file(doc)\n",
-    "tests/test_double.py": 'monkeypatch.setattr(store, "with_defaults", lambda e: e)\n',
-    "tests/test_other.py": "from app.core.projects_old import thing\n",
-    "tests/test_driver_catalogue.py": "the catalogue\n",
-    "tests/test_kernel_packs.py": "the packs\n",
-    "tests/test_changed.py": "nothing of the above\n",
+SOURCES = {
+    "tests/conftest.py": "from app.core import store\n",
+    "tests/people.py": "from app.core import store\n",
+    "tests/meta.py": "from tests.people import Person\n",
+    "tests/test_direct.py": "def test_a():\n    from app.core.store import about\n",
+    "tests/test_double.py": 'from app.core import store\nmonkeypatch.setattr(store, "about", None)\n',
+    "tests/test_by_text.py": 'monkeypatch.setattr("app.core.store.about", None)\n',
+    "tests/test_starts_it.py": 'run(["python", "app/core/store.py"])\n',
+    "tests/test_through.py": "from tests import meta\n",
+    "tests/test_word.py": '"""app.core.store"""\n# app/core/store.py\nsay = "about the store"\nabout = 1\n',
+    "tests/test_longer.py": 'from app.core.store_old import a\nopen("app/core/store.pyc")\nopen("my/app/core/store.py")\n',
+    "tests/test_schema.py": 'ROOT.joinpath("schema.sql")\n',
+    "tests/test_starts_a_helper.py": 'run(["python", "tests/people.py"])\n',
+    "tests/test_uses_conftest.py": "from tests.conftest import client\n",
+    "tests/sub/conftest.py": "import os\n",
+    "tests/sub/test_below.py": "import os\n",
+    "tests/test_driver_catalogue.py": "import os\n",
+    "tests/test_kernel_packs.py": "import os\n",
 }
+OF_THE_STORE = ["tests/test_by_text.py", "tests/test_direct.py", "tests/test_double.py",
+                "tests/test_starts_a_helper.py", "tests/test_starts_it.py", "tests/test_through.py"]
 
 
-@pytest.mark.parametrize("changed,names,picked", [
-    # a test that names the changed function is run: the double of a changed signature is found
-    (["app/core/x.py"], {"with_defaults"}, ["tests/test_double.py"]),
-    (["app/core/x.py"], {"materialize_document_file"}, ["tests/test_finder.py"]),
-    # a changed test file is run itself
-    (["tests/test_changed.py"], set(), ["tests/test_changed.py"]),
+@pytest.mark.parametrize("changed,picked", [
+    # imported, replaced by a text, started as a script, or reached through two
+    # helpers; not a word, a comment, a longer name, or a conftest every test has
+    (["app/core/store.py"], OF_THE_STORE),
+    (["app/core/other.py"], []),
+    # what is not python is found by its path
+    (["schema.sql"], ["tests/test_schema.py"]),
+    (["docs/readme.md"], []),
+    # a changed test, a changed helper, a deleted test
+    (["tests/test_word.py"], ["tests/test_word.py"]),
+    (["tests/people.py"], ["tests/test_starts_a_helper.py", "tests/test_through.py"]),
+    (["tests/test_gone.py"], []),
+    # a changed conftest brings what is beside and below it
+    (["tests/sub/conftest.py"], ["tests/sub/test_below.py"]),
+    (["tests/conftest.py"], sorted(p for p in SOURCES if "/test_" in p)),
+    (["conftest.py"], sorted(p for p in SOURCES if "/test_" in p)),
     # a change under a watched path brings the tests it has always tripped
-    (["app/agents/driver/catalogue.py"], set(),
-     ["tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
-    (["catalogue_packs/commercial.json", "tests/test_changed.py"], {"with_defaults"},
-     ["tests/test_changed.py", "tests/test_double.py", "tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
-    # a name that only begins another is not that name
-    (["app/core/x.py"], {"with_default"}, []),
+    (["app/agents/driver/catalogue.py"], ["tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"]),
+    (["catalogue_packs/commercial.json", "app/core/store.py"],
+     sorted([*OF_THE_STORE, "tests/test_driver_catalogue.py", "tests/test_kernel_packs.py"])),
+    ([], []),
 ])
-def test_tests_for_a_change(changed, names, picked):
-    assert bp.tests_for(changed, names, TESTS) == picked
+def test_tests_for_a_change(changed, picked):
+    assert bp.tests_for(changed, SOURCES) == picked
+
+
+@pytest.mark.parametrize("module,test", [
+    ("scripts/before_push.py", "tests/test_before_push.py"),
+    ("scripts/affected_tests_pick.py", "tests/test_affected_tests_pick.py"),
+])
+def test_a_module_of_this_repository_brings_its_own_test(module, test):
+    sources = {p.relative_to(bp.ROOT).as_posix(): p.read_text(encoding="utf-8")
+               for p in (bp.ROOT / "tests").glob("test_*_p*.py")}
+    assert test in bp.tests_for([module], sources)
+
+
+@pytest.mark.parametrize("changed", [["app/core/store.py"], ["app/core/store.py", "config/a.yaml"]])
+def test_the_command_runs_the_tests_of_what_git_says_changed(changed, monkeypatch, capsys):
+    asked, planned = [], []
+    monkeypatch.setattr(bp, "_git", lambda *args: "\n".join(changed) if args[0] == "diff" else " M tests/x.py\n")
+    monkeypatch.setattr(bp, "tests_for", lambda paths, sources: asked.append((paths, sources)) or ["tests/test_a.py"])
+    monkeypatch.setattr(bp, "run", lambda steps: planned.extend(steps) or 0)
+
+    assert bp.main(["--base", "origin/work", "--no-mutants"]) == 0
+
+    paths, sources = asked[0]
+    assert paths == [*changed, "tests/x.py"] and {"tests/conftest.py", "tests/test_before_push.py"} <= set(sources)
+    assert sum("tests/test_a.py" in s.command for s in planned) == 2
+    assert f"{len(changed) + 1} changed file(s) against origin/work; 1 test file(s) import the change" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("changed,brings", [
@@ -223,7 +390,7 @@ def test_the_plan_runs_the_lint_the_scans_both_profiles_and_the_gate_last(change
     assert [s.command[1] for s in steps[2:8]] == [
         "scripts/scan_hardwiring.py", "scripts/scan_exception_pass.py", "scripts/audit_stubs.py",
         "scripts/scan_repo_hygiene.py", "scripts/check_kernel_packs.py", "scripts/build_catalogue_json.py"]
-    profiles = [s for s in steps if s.name.startswith("tests that name the change")]
+    profiles = [s for s in steps if s.name.startswith("tests that import the change")]
     assert [s.env["CEREBRUM_VIRGIN"] for s in profiles] == ["true", "false"]
     assert all(tests[0] in s.command for s in profiles)
     last = steps[-1]
@@ -235,7 +402,7 @@ def test_the_plan_runs_the_lint_the_scans_both_profiles_and_the_gate_last(change
 @pytest.mark.parametrize("tests", [[], ["tests/test_finder.py", "tests/test_double.py"]])
 def test_with_no_test_to_run_no_test_step_is_planned(tests):
     steps = bp.plan("origin/main", ["config/a.yaml"], tests, python="py")
-    assert bool([s for s in steps if s.name.startswith("tests that name")]) is bool(tests)
+    assert bool([s for s in steps if s.name.startswith("tests that import")]) is bool(tests)
 
 
 # --- the verdicts ----------------------------------------------------------------
