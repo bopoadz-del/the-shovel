@@ -552,3 +552,38 @@ def test_first_calls_at_the_same_moment_create_the_table_one_after_another(monke
     with ThreadPoolExecutor(callers) as pool:
         list(pool.map(lambda _n: confirm.init_db(), range(callers)))
     assert set(most) == {1}
+
+
+@pytest.mark.parametrize("waiting", [store.NEW, store.HELD])
+def test_end_waiting_ends_this_links_waiting_question_once(waiting):
+    """store.end_waiting: only the phone that asked, only a message that is
+    still waiting, and only the first time."""
+    user = person()
+    connected(user, project_of(user))
+    a = store.link_of(user["id"])["id"]
+    other = person()
+    connected(other, project_of(other))
+    b = store.link_of(other["id"])["id"]
+    m = arrived(store.link_of(user["id"]), QUESTIONS[0], state=waiting)["message_id"]
+
+    assert store.end_waiting(b, m) is False  # another phone cannot end it
+    assert store.end_waiting(a, "wamid.not-a-message") is False  # nothing waits under that id
+    assert store.end_waiting(a, m) is True  # its own phone ends it
+    row = _row(m)
+    assert row["state"] == store.DONE and row["body_enc"] is None
+    assert store.end_waiting(a, m) is False  # it is already ended
+
+
+@pytest.mark.parametrize("waiting", [store.NEW, store.HELD])
+def test_stop_pressed_on_a_waiting_question_says_stopped(web, meta, waiting):
+    """service._press over store.end_waiting: Stop on a question that only
+    waits (no turn runs) ends the wait and says so."""
+    user = person()
+    sender = connected(user)  # connected, no project chosen: a question only waits
+    held = store.link_of(user["id"])
+    m = arrived(held, QUESTIONS[0], state=waiting)["message_id"]
+
+    _button(held, f"stop:{m}")
+    work(looks=2)
+    assert any(wa.words(msg) == "Stopped." for msg in meta.to(sender))
+    assert _row(m)["state"] == store.DONE
