@@ -86,17 +86,22 @@ jobs:
 
       - id: diff
         env:
+          EVENT: ${{ github.event_name }}
           BASE_BRANCH: ${{ github.base_ref }}
+          MAIN_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           # Compared with the branch a pull request goes to. A push to main is
           # compared with the commit the map was built on: the last one whose
           # whole suite passed, so a push whose run this one replaced counts.
           docs_only=$(python3 -m scripts.affected_tests_pick docs --base "${BASE_BRANCH:+origin/$BASE_BRANCH}" --map test-map/map.json)
+          # Into another branch than main the pick below decides alone: the map
+          # behind this answer is main's, and knows nothing of a work branch.
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_BRANCH" != "$MAIN_BRANCH" ]; then docs_only=false; fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           # CI runs the full suite once per PR, on the READY state. A draft
           # PR runs only the fast checks (fast.yml); the heavy jobs below are
           # skipped while the PR is a draft and run once it is marked ready.
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+          if [ "$EVENT" = "pull_request" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             echo "is_draft=true" >> "$GITHUB_OUTPUT"
           else
             echo "is_draft=false" >> "$GITHUB_OUTPUT"

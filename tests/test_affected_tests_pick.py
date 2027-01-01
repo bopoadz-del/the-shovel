@@ -395,6 +395,7 @@ def test_changes_carry_both_sides_of_a_python_file(small, change, expected):
     ({"app/fresh.py": "x = 1\n"}, "all", set()),
     ({"app/fresh.json": "{}\n"}, "all", set()),
     ({"tests/test_add.py": "def (:\n"}, "all", set()),
+    ({"tests/test_add.py": "x = 1\0\n"}, "all", set()),
 ])
 def test_by_import_a_part_runs_the_tests_that_import_it_in_every_suite(small, tmp_path, change, mode, chosen):
     small.after(change)

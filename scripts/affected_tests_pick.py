@@ -923,7 +923,7 @@ def plan_by_import(root: Path, base: str, map_file: Path | None) -> Plan:
     except CannotKnow as exc:
         return Plan("all", str(exc), alone=marked(root))
     except SyntaxError as exc:
-        return Plan("all", f"{exc.filename} cannot be read as Python: {exc.msg}", alone=marked(root))
+        return Plan("all", f"{exc.filename or 'a test file'} cannot be read as Python: {exc.msg}", alone=marked(root))
     try:
         seconds = load_map(map_file)["seconds"]
     except CannotKnow:

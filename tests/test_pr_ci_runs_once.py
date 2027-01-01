@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import affected_tests_map
 from tests import _reach_repo as repo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -200,3 +201,42 @@ def test_a_part_of_a_larger_change_runs_its_own_tests_and_the_way_into_main_runs
     assert (given["mode"], given["virgin_mode"], given["postgres_mode"]) == (mode, mode, mode)
     for suite in ("production-like", "virgin", "postgres"):
         assert (tmp_path / "picked" / f"args-{suite}.txt").read_text().split() == files
+
+
+@pytest.fixture(scope="module")
+def mapped(tmp_path_factory) -> tuple[Path, str]:
+    """A small repository with the map CI would have built of it, main and a
+    work branch at the same commit."""
+    made = tmp_path_factory.mktemp("mapped")
+    root = made / "repo"
+    commit = repo.build(root, made / "records")
+    (root / "test-map").mkdir()
+    assert affected_tests_map.main(["--root", str(root), "--records", str(made / "records"), "--commit", commit,
+                                    "--out", str(root / "test-map" / "map.json")]) == 0
+    (root / ".git" / "info" / "exclude").write_text("test-map/\n")
+    for name in ("main", "work"):
+        repo.git(root, "update-ref", f"refs/remotes/origin/{name}", commit)
+    return root, commit
+
+
+@pytest.mark.parametrize("event, base, path, docs_only, mode", [
+    # into another branch the pick decides alone: a file of the app tied to no test is not known to be safe
+    ("pull_request", "work", "app/notes.md", "false", "all"),
+    ("pull_request", "work", "docs/notes.md", "false", "none"),
+    # into main a document that nothing reads runs nothing, as before
+    ("pull_request", "main", "docs/notes.md", "true", None),
+])
+def test_only_the_way_into_main_skips_the_suites_for_a_document(
+        mapped, tmp_path, event, base, path, docs_only, mode):
+    """``docs_only`` true is what keeps every job after this one from running."""
+    root, commit = mapped
+    repo.git(root, "checkout", "-q", "-B", "change", commit)
+    repo.commit(root, {path: "words\n"})
+    env = {"EVENT": event, "BASE_BRANCH": base, "MAIN_BRANCH": "main", "RUNNER_TEMP": str(tmp_path), "PYTHONPATH": str(ROOT)}
+    first = _step("test.yml", "changes", "diff")
+    first = {**first, "run": first["run"].replace("${{ github.event.pull_request.draft }}", "false")}
+    assert "${{" not in first["run"]
+    assert _run(first, root, tmp_path, env, []) == {"docs_only": docs_only, "is_draft": "false"}
+    if mode:
+        shutil.rmtree(tmp_path / "bin")
+        assert _run(_step("test.yml", "changes", "pick"), root, tmp_path, env, [])["mode"] == mode
