@@ -510,3 +510,19 @@ def test_with_no_report_in_time_it_is_not_known(out, minutes, ends):
     _set(deliveries.split(over, ("1",))[0], state=READ)
     deliveries.give_up_waiting()
     assert _now(over)["state"] == READ  # its process died after the last report
+
+
+@pytest.mark.parametrize("came", [DELIVERED, READ])
+def test_a_senders_late_word_does_not_take_back_a_report(out, came):
+    """deliveries.change"""
+    row = out.row(WRITING, worker="w")
+    assert deliveries.report(row["id"], row["attempt"], came)
+    assert not asyncio.run(deliveries.ended(row, SENT)) and _now(row)["state"] == came
+
+
+@pytest.mark.parametrize("came", [DELIVERED, READ])
+def test_one_that_arrived_after_all_is_not_sent_again(out, came):
+    """deliveries.report"""
+    row = out.row(WAITING, attempt=2)
+    assert deliveries.report(row["id"], 1, came) and _now(row)["state"] == came
+    assert not deliveries.take(row)

@@ -148,7 +148,7 @@ def test_a_project_is_chosen_on_the_phone_while_it_is_allowed(meta, open_still):
     service.take_in(wa.payload([wa.message(held["wa_user_id"], button=f"project:{other}")]))
     work()
     assert store.link(held["id"])["project_id"] == (other if open_still else project)
-    assert [wa.words(m) for m in meta.sent] == ["This phone asks in Another now." if open_still else service.NOT_ALLOWED]
+    assert [wa.words(m) for m in meta.sent] == ["This phone asks in Another now." if open_still else service.WORDS[service.NOT_ALLOWED]]
 
 
 @pytest.mark.parametrize("pressed,connected", [("notme:", False), ("notme:another", True), ("nothing:yes", True)])

@@ -15,7 +15,7 @@ import hmac
 import json
 import logging
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -23,7 +23,8 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core import features, projects, turn_facts, users
+from app.core import deliveries, features, projects, turn_facts, users
+from app.core.models import Delivery
 from app.core.offload import off_loop
 from app.core.whatsapp import FEATURE, client, service, store
 from app.dependencies import require_user
@@ -139,9 +140,17 @@ def _shown(user_id: str) -> Dict[str, Any]:
             "projects": [{"id": p["id"], "name": p["name"]} for p in service.open_projects(user_id)]}
 
 
+def _trouble() -> Optional[Dict[str, Any]]:
+    """The last thing WhatsApp refused, for an admin: the reason and when."""
+    refused = deliveries.latest(Delivery.kind == FEATURE.name, Delivery.state == deliveries.FAILED,
+                                Delivery.error_code.in_((client.NO_PAYMENT, client.NO_TOKEN, client.REFUSED)))
+    return {"reason": deliveries.reason(refused), "at": refused["updated_at"]} if refused else None
+
+
 @router.get("/v1/whatsapp")
 async def read(auth: dict = Depends(_connected)):
-    return await off_loop(_shown, auth["user_id"])
+    shown = await off_loop(_shown, auth["user_id"])
+    return {**shown, **({"trouble": await off_loop(_trouble)} if auth.get("role") == "admin" else {})}
 
 
 class Change(BaseModel):

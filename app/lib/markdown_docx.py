@@ -40,24 +40,53 @@ __all__ = [
     "render_markdown_into_docx",
     "strip_inline_markdown",
     "split_blocks",
+    "cells_of",
 ]
 
-# Inline spans, longest delimiter first so ** wins over *.
-# Each alternative demands a non-space just inside the delimiters, so "2 * 3 *
-# 4" and a bare asterisk are left alone.
+# Inline spans: code as it stands, else one, two or three "*" on both sides,
+# with no space inside them. A "*" is a sign, not a mark, where it follows a
+# figure: straight after a digit, or after what ends a figure (a unit of one or
+# two letters, written onto it or a space away, "%", "°", a quote for feet or
+# inches, a closing bracket) that itself follows a digit; a mark does not close
+# straight before a letter or a digit; and one "*" alone does not open inside
+# a word. So "13*20*1.5", "(4)**2**(3)", "10%*$5,000 + 20%*$6,000",
+# "12'*8'*$5", "5m*6m*7m", "10 m*$2*$3" and "L*W*H" stay as they were written,
+# and so does "2 * 3 * 4"; and a mark is a mark whatever else stands beside
+# it: "**5%**[1]", "**5%**،", "**5%**+**6%**", and bold after a word written
+# onto it. Said once, for the page's Word and Excel files and for a phone.
+_ENDS_A_FIGURE = "%°'\"′″’”)\\]}"
+OPENS = (rf"""(?<![\d\\*])(?<!\d[{_ENDS_A_FIGURE}])(?<!\d[^\W\d_])(?<!\d[^\W\d_]{{2}})"""
+         r"""(?<!\d [^\W\d_])(?<!\d [^\W\d_]{2})""")
+CLOSES = r"""(?![\w*])"""
 _INLINE_RE = re.compile(
-    r"(?P<code>`(?P<code_t>[^`\n]+?)`)"
-    r"|(?P<bold>\*\*(?P<bold_t>[^\s*](?:[^*]*[^\s*])?)\*\*)"
-    r"|(?P<ital>\*(?P<ital_t>[^\s*](?:[^*]*[^\s*])?)\*)"
+    r"(?P<code>(?<![\w`])`(?P<code_t>[^`\n]+?)`(?![\w`]))"
+    rf"|{OPENS}(?:(?=\*\*)|(?<!\w))(?P<mark>\*{{1,3}})(?=[^\s*])(?P<marked>.+?)(?<=[^\s*\\])(?P=mark)(?!\*){CLOSES}"
 )
+_STYLES = {"*": "italic", "**": "bold", "***": "bold"}
 
-_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<text>.+?)\s*#*$")
+_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<text>.+?)(?:\s+#+)?\s*$")
 _BULLET_RE = re.compile(r"^\s{0,6}[-*•]\s+(?P<text>.+)$")
-_NUMBER_RE = re.compile(r"^\s{0,6}\d+[.)]\s+(?P<text>.+)$")
+_NUMBER_RE = re.compile(r"^\s{0,6}(?P<no>\d+[.)])\s+(?P<text>.+)$")
 _QUOTE_RE = re.compile(r"^\s{0,3}>\s?(?P<text>.*)$")
 _HRULE_RE = re.compile(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$")
 _FENCE_RE = re.compile(r"^\s{0,3}(?:```|~~~)(?P<lang>[A-Za-z0-9+#-]*)\s*$")
 _TABLE_SEP_CELL_RE = re.compile(r"^:?-{1,}:?$")
+
+
+#: A bar that divides two cells. One after a backslash stands in its cell, and two backslashes are a backslash.
+_BAR = re.compile(r"\\[\\|]|(\|)")
+
+
+def cells_of(line: str) -> List[str]:
+    """The cells of one row, divided as the page divides them. What stands
+    before the first bar or after the last is a cell only when it says something."""
+    bars = [found.start(1) for found in _BAR.finditer(line) if found.group(1)]
+    cells = [line[a:b] for a, b in zip([0, *(bar + 1 for bar in bars)], [*bars, len(line)])]
+    if not cells[0].strip(" \t"):
+        cells = cells[1:]
+    if cells and not cells[-1].strip(" \t"):
+        cells = cells[:-1]
+    return [cell.strip().replace("\\|", "|") for cell in cells]
 
 
 def _is_table_row(line: str) -> bool:
@@ -65,15 +94,8 @@ def _is_table_row(line: str) -> bool:
     return s.startswith("|") and s.endswith("|") and s.count("|") >= 2
 
 
-def _table_cells(line: str) -> List[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
-
-
 def _is_table_separator(line: str) -> bool:
-    if not _is_table_row(line):
-        return False
-    cells = _table_cells(line)
-    return bool(cells) and all(_TABLE_SEP_CELL_RE.match(c.replace(" ", "")) for c in cells)
+    return all(_TABLE_SEP_CELL_RE.match(c.replace(" ", "")) for c in cells_of(line))
 
 
 def iter_inline(text: str) -> Iterable[Tuple[str, str]]:
@@ -84,10 +106,8 @@ def iter_inline(text: str) -> Iterable[Tuple[str, str]]:
             yield ("", text[pos:m.start()])
         if m.group("code"):
             yield ("code", m.group("code_t"))
-        elif m.group("bold"):
-            yield ("bold", m.group("bold_t"))
-        else:
-            yield ("italic", m.group("ital_t"))
+        else:  # what stands inside may hold marks of its own; they come off, its words stay
+            yield (_STYLES[m.group("mark")], strip_inline_markdown(m.group("marked")))
         pos = m.end()
     if pos < len(text or ""):
         yield ("", text[pos:])
@@ -138,12 +158,12 @@ def split_blocks(text: str) -> List[dict]:
         if _is_table_row(line):
             flush_para()
             rows: List[List[str]] = []
+            under = i + 1  # the line of rules stands under the head; a row of "-" further down says something
             while i < len(lines) and _is_table_row(lines[i]):
-                if not _is_table_separator(lines[i]):
-                    rows.append(_table_cells(lines[i]))
+                if i != under or not _is_table_separator(lines[i]):
+                    rows.append(cells_of(lines[i]))
                 i += 1
-            if rows:
-                blocks.append({"kind": "table", "rows": rows})
+            blocks.append({"kind": "table", "rows": rows})
             continue
 
         if not line.strip():
@@ -182,7 +202,7 @@ def split_blocks(text: str) -> List[dict]:
         n = _NUMBER_RE.match(line)
         if n:
             flush_para()
-            blocks.append({"kind": "number", "text": n.group("text")})
+            blocks.append({"kind": "number", "text": n.group("text"), "no": n.group("no")})
             i += 1
             continue
 
@@ -218,8 +238,10 @@ def _styled_paragraph(doc: Any, style: str | None):
     return doc.add_paragraph()
 
 
-def render_markdown_into_docx(doc: Any, text: str) -> int:
-    """Append ``text``'s markdown to ``doc``. Returns the block count."""
+def render_markdown_into_docx(doc: Any, text: str, own_numbers: bool = False) -> int:
+    """Append ``text``'s markdown to ``doc``. Returns the block count. With
+    ``own_numbers`` a numbered line keeps the number the text gives it; Word
+    else counts through all lists of the document."""
     from docx.shared import Pt
 
     blocks = split_blocks(text)
@@ -231,6 +253,8 @@ def render_markdown_into_docx(doc: Any, text: str) -> int:
                             level=min(max(blk["level"], 1), 6))
         elif kind == "bullet":
             _add_runs(_styled_paragraph(doc, "List Bullet"), blk["text"])
+        elif kind == "number" and own_numbers:
+            _add_runs(doc.add_paragraph(), f"{blk['no']} {blk['text']}")
         elif kind == "number":
             _add_runs(_styled_paragraph(doc, "List Number"), blk["text"])
         elif kind == "quote":
