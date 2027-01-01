@@ -124,9 +124,37 @@ def test_snake_case_identifiers_are_never_italicised_or_eaten():
     ("2 * 3 * 4", "2 * 3 * 4"),
     ("no markers here", "no markers here"),
     ("snake_case_name", "snake_case_name"),
+    # figures and signs beside a mark are what the answer says, not emphasis
+    ("13*20*1.5 = 390", "13*20*1.5 = 390"),
+    ("2**3**4", "2**3**4"),
+    ("(4)**2**(3) and [6]*5*[7]", "(4)**2**(3) and [6]*5*[7]"),
+    ("***both*** and *one **two** three*", "both and one two three"),
+    ("**13*20*1.5 m3**", "13*20*1.5 m3"),
+    ("13`20` and `x_1`, `5`", "13`20` and x_1, 5"),
+    ("is:**SAR 1,234.00**.", "is:SAR 1,234.00."),
+    (r"\*a note\*", r"\*a note\*"),
+    # curly quotes for feet and inches end a figure as the straight ones do
+    ("12’*6’*$2", "12’*6’*$2"), ("12”*6”*$2", "12”*6”*$2"),
+    # one star alone does not open inside a word, nor after a unit a space from its figure
+    ("L*W*H = 5, *approx*", "L*W*H = 5, approx"), ("10 m*$2*$3", "10 m*$2*$3"), ("و**5 m3**،", "و5 m3،"),
 ])
 def test_inline_stripping(raw, plain):
     assert strip_inline_markdown(raw) == plain
+
+
+@pytest.mark.parametrize("raw,text", [("## Class C#", "Class C#"), ("## Slab ##", "Slab"), ("# 5 # 6", "5 # 6")])
+def test_a_heading_keeps_what_belongs_to_its_words(raw, text):
+    assert split_blocks(raw)[0]["text"] == text
+
+
+@pytest.mark.parametrize("row,cells", [(r"| 5\|6 | 7 |", ["5|6", "7"]), ("| | 7 |", ["", "7"]), ("|| 7 |", ["", "7"]), ("| 7 | |", ["7", ""]), ("| - | -- |", ["-", "--"])])
+def test_a_figure_stays_under_its_own_column(row, cells):
+    assert split_blocks(f"| A | B |\n|---|---|\n{row}")[0]["rows"][1] == cells
+
+
+@pytest.mark.parametrize("under,rows", [("|:--|--:|", 2), ("| - | - |", 2), ("| - | 5 |", 3), ("|---|", 2)])
+def test_only_the_line_of_rules_under_a_head_is_left_out(under, rows):
+    assert len(split_blocks(f"| A | B |\n{under}\n| 1 | 2 |")[0]["rows"]) == rows
 
 
 def test_bold_wins_over_italic_on_a_double_delimiter():
