@@ -215,8 +215,11 @@ class _Texts:
         self.found: set[str] = set()
         for node in nodes:  # the outer ones first: a piece of a text is not a text of its own
             if id(node) not in self.used and isinstance(node, (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call)):
+                before = set(self.used)
                 text = self.read(node)
-                if _NO_TEXT not in text and (text.strip(_UNKNOWN + "/.") or text.count(_UNKNOWN) > 1):
+                if _NO_TEXT in text:  # no text as a whole: what stands inside it is read on its own
+                    self.used = before | {id(node)}
+                elif text.strip(_UNKNOWN + "/.") or text.count(_UNKNOWN) > 1:
                     self.found.add(text)
 
     def read(self, node: ast.AST, within: tuple[str, ...] = ()) -> str:
@@ -232,7 +235,7 @@ class _Texts:
             value = None if node.id in within else self.values.get(node.id)
             return self.read(value, (*within, node.id)) if value is not None else _UNKNOWN
         if isinstance(node, ast.JoinedStr):
-            return "".join(self.read(v.value if isinstance(v, ast.FormattedValue) else v, within) for v in node.values)
+            return "".join(self._said(v, within) if isinstance(v, ast.FormattedValue) else self.read(v, within) for v in node.values)
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
             between = "/" if isinstance(node.op, ast.Div) else ""
             return self.read(node.left, within) + between + self.read(node.right, within)
@@ -247,6 +250,18 @@ class _Texts:
             return self._called(node, within)
         return _UNKNOWN if isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred, ast.IfExp, ast.NamedExpr, ast.Await)) else _NO_TEXT
 
+    def _said(self, node: ast.AST, within: tuple[str, ...]) -> str:
+        """What ``node`` is once it is written into a text (``f"{n}"``,
+        ``str(n)``): a number is its digits, and what is no text there is a
+        part that is not known."""
+        if isinstance(node, ast.FormattedValue):
+            return self._said(node.value, within) if node.format_spec is None and node.conversion == -1 else _UNKNOWN
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return str(node.value)
+        value = self.values.get(node.id) if isinstance(node, ast.Name) and node.id not in within else None
+        text = self._said(value, (*within, node.id)) if value is not None else self.read(node, within)
+        return _UNKNOWN if _NO_TEXT in text else text
+
     def _called(self, node: ast.Call, within: tuple[str, ...]) -> str:
         of = node.func.value if isinstance(node.func, ast.Attribute) else None
         name = node.func.attr if of is not None else getattr(node.func, "id", "")
@@ -259,6 +274,8 @@ class _Texts:
             return _above(self.read(node.args[0], within), 1)
         if name == "with_name" and len(node.args) == 1 and of is not None:
             return _above(self.read(of, within), 1) + "/" + self.read(node.args[0], within)
+        if name == "str" and len(node.args) == 1:
+            return self._said(node.args[0], within)
         if name in _SAME and len(node.args) == 1:
             return self.read(node.args[0], within)
         if name in _SAME and not node.args and of is not None:
