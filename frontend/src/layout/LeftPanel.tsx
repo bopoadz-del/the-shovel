@@ -16,7 +16,7 @@
  *   • Sign out — bottom of rail.
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { Plus, LogOut, Download, RotateCcw, Settings, MessageSquare, Pencil, LifeBuoy, Trash2, CalendarDays, Clock } from 'lucide-react'
+import { Plus, LogOut, Download, RotateCcw, Settings, MessageSquare, Pencil, LifeBuoy, Trash2, CalendarDays, Clock, Smartphone } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { apiGet, ApiError } from '../lib/api'
@@ -65,6 +65,8 @@ interface Props {
   onOpenCalendar?: () => void
   /** Open the user's Scheduler; absent while that block is off. */
   onOpenScheduler?: () => void
+  /** Open the user's phone on WhatsApp; absent while that block is off. */
+  onOpenWhatsApp?: () => void
   /** Results of timed questions the user has not looked at. */
   newResults?: number
   /** The open session's own files (W2), listed under "This session":
@@ -138,6 +140,7 @@ export default function LeftPanel({
   documents,
   onOpenCalendar,
   onOpenScheduler,
+  onOpenWhatsApp,
   newResults,
   sessionDocuments,
   onRetrySessionDocuments,
@@ -450,6 +453,12 @@ export default function LeftPanel({
             {newResults ? (
               <span className="left-panel__count" aria-label={`${newResults} new`}>{newResults}</span>
             ) : null}
+          </button>
+        ) : null}
+        {activeProjectId && onOpenWhatsApp ? (
+          <button type="button" className="left-panel__admin" onClick={onOpenWhatsApp}>
+            <Smartphone size={14} />
+            <span>WhatsApp</span>
           </button>
         ) : null}
         <Link to="/support" className="left-panel__support">
