@@ -105,6 +105,26 @@ def notes_index(project_id: Optional[str]) -> str:
             "turn replaces a note marked project.\n" + "\n".join(lines))
 
 
+def site_log_line(project_id: Optional[str]) -> str:
+    """That this project has a site log with entries, how many and when the
+    last one was sent: one line, never an entry. The model decides whether to
+    read it. Empty while the block is off or nothing was logged."""
+    from app.core import projects
+    from app.core.whatsapp import site_log
+
+    if not project_id or not site_log.on():
+        return ""
+    try:
+        held = site_log.summary(projects.storage_project_id(project_id))
+    except Exception:  # noqa: BLE001 -- the line never blocks the turn
+        logging.getLogger(__name__).warning("site log line unavailable for this turn", exc_info=True)
+        return ""
+    if not held:
+        return ""
+    return (f"This project has a site log: {held['count']} {'entry' if held['count'] == 1 else 'entries'} sent over "
+            f"WhatsApp by people on site, the last one sent {held['last_sent_at']} (UTC). Read them with read_site_log.")
+
+
 #: The teaching last built, under the key it was built from (``_teaching_key``).
 #: One entry: a new key replaces it.
 _TEACHING: Dict[Any, str] = {}
@@ -221,6 +241,9 @@ def system_message(project_id: Optional[str], user_id: Optional[str], hat: Optio
     index = notes_index(project_id)
     if index:
         parts.append(index)
+    line = site_log_line(project_id)
+    if line:
+        parts.append(line)
     return {"role": "system", "content": "\n\n".join(parts)}
 
 

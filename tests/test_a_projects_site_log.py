@@ -3,16 +3,21 @@ project reads it. Meta is a server on this machine (tests/meta_on_this_machine.p
 the webhook, the store and the loop are the real ones."""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
 
-from app.core import features, projects, users
+from app.agents.base import site_log_tools
+from app.agents.core import tool_registry
+from app.agents.driver import context
+from app.core import agent_memory, features, projects, turn_facts, users
 from app.core.confirm import utc
 from app.core.db import SessionLocal
 from app.core.models import Project, SiteEntry, SiteLog, SiteSender, WhatsAppInbound
@@ -306,8 +311,9 @@ def test_off_it_takes_nothing_and_its_routes_are_not_there(monkeypatch, web, met
     sender = _someone()
     code = _code(_open(web, owner, project)["url"])
     _join(web, sender, code)
+    offered = "read_site_log" not in tool_registry.unavailable()
     monkeypatch.setenv(switch, "false")
-    assert not features.on("site_log")
+    assert not features.on("site_log") and offered and "read_site_log" in tool_registry.unavailable()
     assert web.get(f"/v1/projects/{project}/site-log", headers=signed_in(owner)).status_code == 404
     if switch == "SITE_LOG_ENABLED":
         wa.post(web, wa.message(sender, text="While it is off."))
@@ -548,3 +554,128 @@ def test_a_project_removed_for_good_takes_its_site_log_with_it(web, meta, entrie
     for table in (SiteLog, SiteSender, SiteEntry):
         assert _rows(table, table.project_id == project) == []
     assert len(_rows(SiteEntry, SiteEntry.project_id == other)) == entries
+
+
+# -- the model reads it -------------------------------------------------------------
+
+def _call(name, **args):
+    return {"content": "", "tool_calls": [{"id": "c1", "type": "function",
+                                            "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+
+@pytest.mark.parametrize("report,figure", [("2 trucks of rebar came late, at 14:20.", "2"), ("Slab L3: 185 m3 poured.", "185")])
+def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, meta, model, report, figure):
+    owner = person()
+    project = project_of(owner, "Tower B")
+    code = _code(_open(web, owner, project)["url"])
+    site = _someone()
+    post_from(web, site, "Ali Hassan", f"Site log {code}")
+    post_from(web, site, "Ali Hassan", report)
+    work()
+    asker = connected(owner, project)
+    model.replies = [_call("read_site_log"), {"content": f"Ali Hassan reported from site: {report}"}]
+    wa.post(web, wa.message(asker, text="What came in from site today?"))
+    work(looks=3)
+    read = [m for turn in model.sent for m in turn if m.get("role") == "tool"]
+    assert read and report in read[-1]["content"] and "Not verified" in read[-1]["content"]
+    assert '"from": "Ali Hassan"' in read[-1]["content"] and '"phone_ending": "4321"' in read[-1]["content"]
+    held = store.link_of(owner["id"])
+    said = [m for m in agent_memory.get_messages(held["conversation_id"], limit=None) if m["role"] == "assistant"][-1]
+    assert figure in said["content"] and "Ali Hassan" in said["content"]
+    assert said["content"].endswith("Reported from site, not verified: Site log") and "Calculated with" not in said["content"]
+
+
+@pytest.mark.parametrize("zone,local", [("Asia/Dubai", "10:29"), ("America/New_York", "01:29"), ("", "06:29")])
+def test_a_time_is_read_on_the_users_clock(web, meta, zone, local):
+    """site_log_tools.handle_read_site_log, site_log_tools._utc"""
+    owner = person()
+    project = project_of(owner)
+    code = _code(_open(web, owner, project)["url"])
+    site, sent = _someone(), datetime(2027, 1, 4, 6, 29, tzinfo=timezone.utc)
+    _join(web, site, code)
+    wa.post(web, wa.message(site, text="Slab L3: 185 m3 poured."))
+    change(SiteEntry, SiteEntry.project_id == project, sent_at="2027-01-04T06:29:00Z")
+    assert local == (sent.astimezone(ZoneInfo(zone)) if zone else sent).strftime("%H:%M")
+    hour, minute = int(local[:2]), local[3:]
+    before, after = (f"2027-01-04T{hour + step:02}:{minute}" for step in (-1, 1))
+
+    def count(**args):
+        token = turn_facts.set(turn_facts.Facts(zone=zone))
+        try:
+            got = asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+                agent=None, name="read_site_log", args=args, project_id=project)))
+        finally:
+            turn_facts._CURRENT.reset(token)
+        return got["result"].get("count", "refused")
+    assert count(since=before) == count(until=after) == count(since=before, until=after) == 1
+    assert count(since=after) == count(until=before) == 0
+    assert count(since="2027-01-04T07:29+01:00", until="2027-01-04T07:30+01:00") == 1
+    assert count(since="last week") == "refused"
+    assert count(since="0001-01-01T00:00+14:00") == "refused"
+
+
+@pytest.mark.parametrize("entries", [0, 1, 2])
+def test_a_turn_is_told_that_there_is_a_site_log_only_when_something_is_in_it(web, meta, model, entries):
+    owner = person()
+    project = project_of(owner, "Tower B")
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    for n in range(entries):
+        wa.post(web, wa.message(site, text=f"Note {n}."))
+    work()
+    asker = connected(owner, project)
+    wa.post(web, wa.message(asker, text=QUESTIONS[0]))
+    work(looks=3)
+    system = "\n".join(m["content"] for m in model.sent[0] if m["role"] == "system")
+    assert (f"This project has a site log: {entries} {'entry' if entries == 1 else 'entries'} sent" in system) == bool(entries)
+    assert "Note 0." not in system
+
+
+@pytest.mark.parametrize("zone,shown", [("Asia/Dubai", "Monday 2027-01-04 10:29"), ("", "Monday 2027-01-04 06:29 UTC")])
+def test_a_stored_time_is_shown_on_the_users_clock_or_in_utc(zone, shown):
+    """site_log_tools._shown"""
+    assert site_log_tools._shown("2027-01-04T06:29:00Z", ZoneInfo(zone) if zone else None) == shown
+
+
+@pytest.mark.parametrize("switch,offered", [("true", True), ("false", False)])
+def test_the_read_tool_is_offered_only_while_the_site_log_is_on(monkeypatch, switch, offered):
+    """site_log_tools._available"""
+    monkeypatch.setenv("SITE_LOG_ENABLED", switch)
+    assert site_log_tools._available() is offered
+
+
+@pytest.mark.parametrize("project", [None, ""])
+def test_a_chat_in_no_project_reads_no_site_log(project):
+    """site_log_tools.handle_read_site_log"""
+    got = asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+        agent=None, name="read_site_log", args={}, project_id=project)))
+    assert got["ok"] is False and got["result"]["error"].startswith("This chat is in no project")
+
+
+@pytest.mark.parametrize("entries", [1, 3])
+def test_the_line_of_a_turn_says_how_many_entries_there_are_and_when_the_last_was_sent(web, meta, entries):
+    """context.site_log_line"""
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    for n in range(entries):
+        wa.post(web, wa.message(site, text=f"Note {n}."))
+    last = site_log.summary(projects.storage_project_id(project))["last_sent_at"]
+    line = context.site_log_line(project)
+    assert line.startswith(f"This project has a site log: {entries} {'entry' if entries == 1 else 'entries'} sent")
+    assert f"the last one sent {last} (UTC)" in line and "Note 0." not in line
+
+
+@pytest.mark.parametrize("switch", ["SITE_LOG_ENABLED", "WHATSAPP_ENABLED"])
+def test_a_turn_gets_no_line_while_the_site_log_is_off(monkeypatch, web, meta, switch):
+    """context.site_log_line"""
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    wa.post(web, wa.message(site, text="Note 0."))
+    on = context.site_log_line(project)
+    monkeypatch.setenv(switch, "false")
+    assert on.startswith("This project has a site log: 1 entry") and context.site_log_line(project) == ""
+

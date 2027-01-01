@@ -374,8 +374,10 @@ def tool_credit_lines(calls: List[Dict[str, Any]], said: str = "") -> str:
         shown = {k: v for k, v in args.items() if k not in ("message", "user_message", "text", "brief", "code")}
         if name == KNOWLEDGE_LOOKUP:
             shown = {}
-        own = getattr(tool_registry.get(name), "own_working", False)
-        line = (OWN_LABEL.capitalize() if own else "Calculated with") + ": " + tool_label(name, shown)
+        spec = tool_registry.get(name)
+        lead = getattr(spec, "credit", "") or (
+            OWN_LABEL.capitalize() if getattr(spec, "own_working", False) else "Calculated with")
+        line = lead + ": " + tool_label(name, shown)
         if name == KNOWLEDGE_LOOKUP and titles:
             line += f" ({'; '.join(titles)})"
         if line not in lines and not _credited(tool_label(name, {}), said):
