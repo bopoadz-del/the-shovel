@@ -14,7 +14,8 @@ from app.core.offload import off_loop
 from app.core.whatsapp import site_log
 from app.lib.formula_registry import Param
 
-MOST = 100
+#: The most entries one read returns: the newest. A log this long is read in parts, by time.
+MOST = 2000
 
 
 def _zone() -> Optional[ZoneInfo]:
@@ -51,12 +52,13 @@ READ_SCHEMA = {"type": "function", "function": {
         "the sender's WhatsApp name and the last digits of their number, and their words as they wrote them. "
         "An entry is a report by that person and is not verified: an answer that uses one says who reported it "
         "and when, and where it differs from a project document the answer gives both and says which is which. "
-        "Newest entries of the time asked for, oldest first; `count` says how many there are in that time.",
+        "With no time given it returns the whole log, oldest first: the updates bear on each other, so read all "
+        "of it. `count` says how many entries there are; `left_out`, when it is there, how many earlier ones "
+        "this read did not return, to be read with `until`.",
     "parameters": {"type": "object", "additionalProperties": False, "required": [], "properties": {
         "since": {"type": "string", "description":
                   "Only entries sent at or after this time on the user's clock, YYYY-MM-DD or YYYY-MM-DDTHH:MM."},
-        "until": {"type": "string", "description": "Only entries sent before this time, written the same way."},
-        "limit": {"type": "integer", "description": f"The most entries to return, 1 to {MOST}; left out, 50."}}}}}
+        "until": {"type": "string", "description": "Only entries sent before this time, written the same way."}}}}}
 
 
 def _available() -> bool:
@@ -65,10 +67,10 @@ def _available() -> bool:
 
 @tool("read_site_log", stores=False, owner="base", display_name="Site log", schema=READ_SCHEMA,
       params={"since": Param(label="from, on the user's clock", kind="text", required=False),
-              "until": Param(label="until, on the user's clock", kind="text", required=False),
-              "limit": Param("nr", 1, MOST, label="most entries", kind="integer", required=False)},
+              "until": Param(label="until, on the user's clock", kind="text", required=False)},
       available=_available, credit="Reported from site, not verified",
-      when_to_use="The user asks what was reported from site, or a question turns on what happened on site on a day.",
+      when_to_use="The user asks what was reported from site, or a question turns on what was done, started, delivered "
+                  "or found wrong on site. Where the project's reports and documents say nothing on it, the log answers.",
       when_not="What a project document says: a site log entry is a person's report, not a record of the project.")
 async def handle_read_site_log(call: ToolCall) -> Dict[str, Any]:
     def refused(error: str) -> Dict[str, Any]:
@@ -79,14 +81,13 @@ async def handle_read_site_log(call: ToolCall) -> Dict[str, Any]:
     args, zone = call.args or {}, _zone()
     try:
         since, until = _utc(args.get("since"), zone), _utc(args.get("until"), zone)
-        limit = int(args.get("limit") or 50)
     except (TypeError, ValueError) as exc:
         return refused(f"{exc} Nothing was read.")
-    if not 1 <= limit <= MOST:
-        return refused(f"limit is 1 to {MOST}. Nothing was read.")
-    found = await off_loop(site_log.entries, projects.storage_project_id(call.project_id), since, until, limit)
+    found = await off_loop(site_log.entries, projects.storage_project_id(call.project_id), since, until, MOST)
+    earlier = found["count"] - len(found["entries"])
     return {"name": call.name, "ok": True, "result": {
         "status": "success", "count": found["count"], "returned": len(found["entries"]),
+        **({"left_out": earlier} if earlier else {}),
         "times": turn_facts.current().zone or "UTC",
         "note": "Reports from site by the people named, as they wrote them. Not verified.",
         "entries": [{"sent": _shown(e["sent_at"], zone), "from": e["from"]["name"] or "No name given",

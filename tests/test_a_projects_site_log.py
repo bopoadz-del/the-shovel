@@ -682,3 +682,34 @@ def test_a_turn_gets_no_line_while_the_site_log_is_off(monkeypatch, web, meta, s
     monkeypatch.setenv(switch, "false")
     assert on.startswith("This project has a site log: 1 entry") and context.site_log_line(project) == ""
 
+
+
+@pytest.mark.parametrize("entries", [60, 130])
+def test_the_model_reads_the_whole_log_when_no_time_is_given(web, meta, entries):
+    """site_log_tools.handle_read_site_log"""
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    for n in range(entries):
+        wa.post(web, wa.message(site, text=f"Note {n}."))
+    got = asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+        agent=None, name="read_site_log", args={}, project_id=project)))["result"]
+    assert (got["count"], got["returned"], "left_out" in got) == (entries, entries, False)
+    assert {e["words"] for e in got["entries"]} == {f"Note {n}." for n in range(entries)}
+
+
+@pytest.mark.parametrize("most", [3, 4])
+def test_a_log_longer_than_one_read_returns_its_newest_and_says_how_many_are_left_out(monkeypatch, web, meta, most):
+    """site_log_tools.handle_read_site_log"""
+    monkeypatch.setattr(site_log_tools, "MOST", most)
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]), timestamp=_ago(8))
+    for n in range(6):
+        wa.post(web, wa.message(site, text=f"Note {n}.", timestamp=_ago(6 - n)))
+    got = asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+        agent=None, name="read_site_log", args={}, project_id=project)))["result"]
+    assert (got["count"], got["returned"], got["left_out"]) == (6, most, 6 - most)
+    assert [e["words"] for e in got["entries"]] == [f"Note {n}." for n in range(6 - most, 6)]
