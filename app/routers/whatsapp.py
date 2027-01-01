@@ -47,15 +47,15 @@ def _logged(address: str) -> str:
     """An address as the log may show it. Read as it is meant, however it is
     escaped: ours goes without what follows its "?", and any other without
     Meta's check word and what follows it. One escaped deeper than anything
-    sends it is shown up to its first escape: reading on would cost the
-    server more with every layer."""
+    sends it is shown up to its first escape, and that part as any address
+    is: reading on would cost the server more with every layer."""
     meant = address
-    for _ in range(_DEEP):
+    for _ in range(_DEEP + 1):  # the last reading only finds that nothing is left to read
         meant, was = unquote(meant), meant
         if meant == was:
             break
     else:
-        return address.partition("%")[0]
+        return _logged(address.partition("%")[0])
     path = meant.partition("?")[0]
     shown = _ASKED.sub("", path if _OURS.fullmatch(path) else meant)
     return address if shown == meant else quote(shown, safe="/?&=:")

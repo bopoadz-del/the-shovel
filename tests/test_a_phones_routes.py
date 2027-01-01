@@ -6,6 +6,7 @@ import time
 import json
 import logging
 import os
+from urllib.parse import quote, unquote
 
 import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -160,6 +161,26 @@ def test_a_webhook_that_cannot_be_stored_is_sent_again_and_logs_no_words(web, mo
 def test_an_address_is_logged_without_metas_check_word_and_any_other_whole(address, shown):
     """door._logged"""
     assert door._logged(address) == shown
+
+
+def _escaped(text: str, times: int) -> str:
+    for _ in range(times):
+        text = quote(text, safe="")
+    return text
+
+
+@pytest.mark.parametrize("deep", [1, 7, door._DEEP, door._DEEP + 1, door._DEEP + 6])
+@pytest.mark.parametrize("address", ["/v1/projects", "/v1/whatsapp/webhook/other"])
+def test_an_address_escaped_up_to_the_depth_that_is_read_keeps_its_query_and_a_deeper_one_shows_no_word(deep, address):
+    """door._logged, at the limit itself"""
+    plain = address + "?" + _escaped("p=2&q=é", deep)
+    assert door._logged(plain) == (plain if deep <= door._DEEP else address + "?")
+    for asked in (address + _escaped("?hub.verify_token=WORD", deep), address + "?hub.verify_token=WORD&z=" + _escaped("%", deep),
+                  address + "?hub.verify_token=" + _escaped("WO%RD", deep), "/v1/whatsapp/webhook?a=" + _escaped("WO%RD", deep)):
+        shown = door._logged(asked)
+        for _ in range(deep + 2):
+            shown = unquote(shown)
+        assert "RD" not in shown and shown.startswith(("/v1/projects", "/v1/whatsapp/webhook"))
 
 
 @pytest.mark.parametrize("layers", [2_000, 60_000])
