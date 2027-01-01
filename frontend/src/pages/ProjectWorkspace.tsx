@@ -10,7 +10,7 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, hasCards, isOn, SCHEDULER, sendsOut, WHATSAPP, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, hasCards, isOn, SCHEDULER, sendsOut, SITE_LOG, WHATSAPP, zoneToSend } from '../chat/blocks'
 import ConfirmCards from '../chat/ConfirmCard'
 import type { WaitingCard } from '../chat/confirmations.js'
 import { useConfirmations } from '../chat/useConfirmations'
@@ -24,6 +24,7 @@ import LeftPanel from '../layout/LeftPanel'
 import CalendarPanel from '../project/CalendarPanel'
 import Modal from '../components/Modal'
 import WhatsAppAllowance from '../project/WhatsAppAllowance'
+import SiteLogPanel from '../project/SiteLogPanel'
 import WhatsAppPanel from '../account/WhatsAppPanel'
 import TimedActionsPanel from '../project/TimedActionsPanel'
 import { useTimedActions } from '../project/useTimedActions'
@@ -2401,6 +2402,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           <div className="ws-modal__body">
             <CalendarPanel projectId={id ?? ''} />
             {isOn(blocksOn, WHATSAPP) && <WhatsAppAllowance projectId={id ?? ''} />}
+            {isOn(blocksOn, SITE_LOG) && <SiteLogPanel projectId={id ?? ''} />}
           </div>
         </div>
       </div>
