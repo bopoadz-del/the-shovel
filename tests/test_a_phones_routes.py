@@ -77,12 +77,12 @@ def test_the_page_reads_how_the_phone_stands(ends):
 def test_with_asking_off_the_number_takes_messages_in_and_nothing_else_is_there(web, meta, monkeypatch, missing):
     """door._asking, store.receive"""
     user = person("admin")
-    connected(user)
+    mine = connected(user)
     monkeypatch.delenv(missing)
     head = signed_in(user)
     assert web.get("/v1/whatsapp/webhook", params={"hub.mode": "subscribe", "hub.verify_token": "asked-by-the-test",
                                                    "hub.challenge": "7"}).status_code == 200
-    for sender in ("P.1", "P.unknown"):  # the first is a connected phone, the second nobody's
+    for sender in (mine, "P.unknown"):  # the first is the user's connected phone, the second nobody's
         assert wa.post(web, wa.message(sender, text="hello")).status_code == 200
     work()
     assert meta.sent == []  # no answer, and no fixed reply to an unknown sender
@@ -271,7 +271,8 @@ def test_metas_address_is_not_counted_against_a_visitors_limit(monkeypatch, web,
 def test_a_failed_statement_prints_its_values_only_while_whatsapp_is_off(monkeypatch, words, is_on):
     """store._no_words_in_an_error"""
     monkeypatch.setenv("WHATSAPP_ENABLED", str(is_on).lower())
-    assert features.on(store.FEATURE.name) is is_on
+    monkeypatch.delenv("WHATSAPP_ASK_ENABLED")  # the number alone decides it: a site log's words come in without asking
+    assert features.on("whatsapp_line") is is_on and not features.on("whatsapp")
     from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 

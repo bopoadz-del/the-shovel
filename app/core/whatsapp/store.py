@@ -28,7 +28,7 @@ from app.core.confirm import utc
 from app.core.db import SessionLocal, engine, get_database_url
 from app.core.models import (Project, SiteEntry, SiteLog, SiteSender, WhatsAppInbound as Inbound, WhatsAppLink as Link,
                              WhatsAppProject, WhatsAppStranger as Stranger, User)
-from app.core.whatsapp import FEATURE, client
+from app.core.whatsapp import LINE, client
 
 logger = logging.getLogger(__name__)
 
@@ -108,9 +108,10 @@ def _alone(session, what: str) -> None:
 
 @event.listens_for(Engine, "handle_error")
 def _no_words_in_an_error(context: Any) -> None:
-    """While the block is on, the values of a statement that failed do not
-    stand in the error's text, and so in no log: they can be a person's words."""
-    if isinstance(context.sqlalchemy_exception, StatementError) and features.on(FEATURE.name):
+    """While the number is connected, the values of a statement that failed
+    do not stand in the error's text, and so in no log: they can be a
+    person's words."""
+    if isinstance(context.sqlalchemy_exception, StatementError) and features.on(LINE.name):
         context.sqlalchemy_exception.hide_parameters = True
 
 

@@ -32,7 +32,7 @@ export function sendsOut(blocksOn) {
 
 /** Blocks that need the user's time zone on a turn: a date said in the
  *  user's own day, or a time on the user's own clock. */
-const NEED_ZONE = [EARLIER_CHATS, SCHEDULER, WHATSAPP]
+const NEED_ZONE = [EARLIER_CHATS, SCHEDULER, WHATSAPP, SITE_LOG]
 
 /** The names the server lists as on; [] on any failure, so a block the page
  *  could not confirm stays off. */

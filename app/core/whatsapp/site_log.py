@@ -26,7 +26,7 @@ from urllib.parse import quote
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from app.core import features
+from app.core import features, turn_facts
 from app.core.confirm import utc
 from app.core.db import SessionLocal
 from app.core.models import Project, SiteEntry, SiteLog, SiteSender, WhatsAppInbound as Inbound
@@ -34,6 +34,7 @@ from app.core.whatsapp import LINE, client, store
 
 FEATURE = features.register(features.Feature(
     "site_log", "SITE_LOG_ENABLED", outside=True, requires=(LINE.name,)))
+turn_facts.dated_by(FEATURE.name)  # "what came in today" needs the day, on the user's clock
 
 ACTIVE, LEFT, BLOCKED = "active", "left", "blocked"
 #: What became of a message the site log took, kept on its inbound row. Its

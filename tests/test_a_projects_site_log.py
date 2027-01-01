@@ -749,3 +749,15 @@ def test_the_site_log_takes_reports_with_asking_from_the_phone_off_and_nothing_i
     work()
     assert _logged(project) == ["Crane 2 is down."] and meta.sent == []
 
+
+@pytest.mark.parametrize("missing", ["WHATSAPP_ASK_ENABLED", "WHATSAPP_ACCESS_TOKEN"])
+def test_a_turn_is_told_the_day_while_the_site_log_is_on_with_asking_from_the_phone_off(monkeypatch, missing):
+    """turn_facts.dated_by"""
+    monkeypatch.delenv(missing)
+    monkeypatch.delenv("SCHEDULER_ENABLED", raising=False)
+    monkeypatch.delenv("EARLIER_CHATS_ENABLED", raising=False)
+    assert features.on("site_log") and not features.on("whatsapp")
+    told = turn_facts.block()  # a turn on the page
+    monkeypatch.setenv("SITE_LOG_ENABLED", "false")
+    assert told and turn_facts.block() == ""
+
