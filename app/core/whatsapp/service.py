@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 KIND = FEATURE.name
 LOOK_S, PAIR_S = 3.0, 6.0
-MAX_NAME = 512
 NO_ACCESS, NOT_ALLOWED, NOT_CONNECTED, ANSWER_GONE = (
     "no_access", "project_not_allowed", "not_connected", "answer_gone")
 WORDS = {
@@ -46,6 +45,7 @@ WORDS = {
 }
 #: The part that is the approved notice; those of an answer are numbered.
 NOTICE = "notice"
+MAX_NAME = 512
 _WORKER = uuid.uuid4().hex
 
 _task: Optional[asyncio.Task] = None
