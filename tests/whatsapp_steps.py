@@ -1,5 +1,5 @@
-"""What the tests of a phone's messages share: Meta, the page, stored
-answers, and the loop's looks."""
+"""What the tests of a phone's messages share: Meta, the page, a scripted model,
+stored answers, and the loop's looks."""
 from __future__ import annotations
 
 import asyncio
@@ -9,17 +9,21 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core import agent_memory, deliveries, jwt_auth
+from app.agents.driver import llm, trace_store
+from app.core import agent_memory, deliveries, jwt_auth, privileges
 from app.core.models import Delivery
 from app.core.whatsapp import client, service, store
+from tests import meta_on_this_machine as wa
+from tests.lane5_core_support import install_driver_stream
 from tests.meta_on_this_machine import Meta
-from tests.whatsapp_people import NOW, change, person
+from tests.whatsapp_people import NOW, change, person, place
 
 
 @pytest.fixture
 def on(kept, monkeypatch):
     monkeypatch.setattr(client, "_BASE", "http://127.0.0.1:9")  # never the real one, whatever a test forgets
     monkeypatch.setattr(service, "PAIR_S", 0.01)
+    monkeypatch.setattr(service, "PRESS_S", 0.02)
     service._locks.clear()
 
 
@@ -56,6 +60,34 @@ def work(clock=None, looks=1):
     asyncio.run(asyncio.wait_for(go(), 30))  # work that starts itself again without end is a fault, not a wait
 
 
+class Model:
+    """Answers with who the server says is asking, or with what it is given."""
+
+    def __init__(self):
+        self.sent, self.replies, self.hold = [], [], None
+
+    async def call(self, _agent, messages, offered, model="", timeout=120.0):
+        self.sent.append([dict(m) for m in messages])
+        if self.hold is not None:
+            await self.hold()
+        reply = self.replies.pop(0) if self.replies else {"content": f"Answer for {privileges.caller_user()}."}
+        return {"status": "success", "message": reply}
+
+    def asked(self):
+        return [[m["content"] for m in turn if m["role"] == "user"][-1] for turn in self.sent]
+
+
+@pytest.fixture
+def model(on, monkeypatch, web):
+    monkeypatch.setenv("DRIVER_MODE", "request")
+    install_driver_stream(monkeypatch)
+    trace_store.forget_held()
+    held = Model()
+    monkeypatch.setattr(llm, "call", held.call)
+    yield held
+    trace_store.forget_held()
+
+
 def wholes(user):
     return deliveries.rows(Delivery.user_id == user["id"], Delivery.part == "", Delivery.message_id.is_not(None))
 
@@ -77,6 +109,21 @@ def to_deliver(user, project, answer, citations=None, now=None):
     return deliveries.add(deliveries.row_of(
         f"{answer_id}:whatsapp:{held['id']}", "whatsapp", user["id"], project_id=project, conversation_id=chat,
         message_id=answer_id, target=held["id"], now=now))
+
+
+def died(user, web, question, stored=(), said=None):
+    """A question whose process died; what its chat holds; the message's id."""
+    held = store.link_of(user["id"])
+    project = held["project_id"]
+    message = wa.message(held["wa_user_id"], text=question)
+    wa.post(web, message)
+    chat = held["conversation_id"] or agent_memory.new_workspace_chat_id(project)
+    place(held["id"], project, chat)
+    agent_memory.get_or_create_conversation(chat, "project-assistant", project, owner_id=user["id"])
+    store.move(store.about(message["id"]), store.NEW, state=store.RUNNING, conversation_id=chat)
+    for role, words in stored:
+        agent_memory.append_message(chat, role, words)
+    return store.about(message["id"]), chat
 
 
 def someone():

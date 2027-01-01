@@ -202,7 +202,8 @@ def test_a_person_has_one_run_at_a_time_and_so_many_a_day(monkeypatch, most):
 @pytest.mark.parametrize("end,state", [
     ({"complete": True, "ended": "answer"}, "done"), ({"complete": True, "ended": None}, "done"),
     ({"complete": True, "ended": "asked_input"}, "needs_you"), ({"complete": False, "ended": "ceiling"}, "failed"),
-    ({"complete": False, "ended": None}, "failed"), (None, "stopped")])
+    ({"complete": False, "ended": None}, "failed"), (None, "stopped"),
+    ({}, "stopped"), ({"answers": "q1"}, "stopped")])
 def test_how_a_run_ended(end, state):
     assert store.outcome(end) == state
 

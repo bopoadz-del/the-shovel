@@ -1,24 +1,26 @@
-"""Answers the phones: takes what came in, connects a phone to its user, and
-sends the stored answers out.
+"""Answers the phones: takes what came in, asks through the one door of a turn,
+and sends the stored answers out.
 
-The webhook only stores (``take_in``). A loop in the server process takes the
-rows from the database. One process answers one user at a time (the lease on
-their link), and each message of ours is written down before it goes, so
-nothing is sent twice.
+The webhook only stores (``take_in``). A loop in the server process, because a
+running turn lives there, takes the rows from the database. One
+process answers one user at a time (the lease on their link), so nothing is
+asked or sent twice, and whatever dies half way is read back before anything
+is done again.
 """
 from __future__ import annotations
 
 import asyncio
 import contextvars
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Sequence, Tuple
 
 from fastapi import HTTPException
 from sqlalchemy.exc import OperationalError
 
-from app.core import audit, deliveries, features, projects, users
+from app.core import ask, audit, deliveries, features, projects, turn_facts, turn_gate, users
 from app.core.confirm import utc
 from app.core.models import Delivery, WhatsAppInbound as Inbound
 from app.core.offload import off_loop
@@ -27,7 +29,7 @@ from app.core.whatsapp import FEATURE, client, render, store
 logger = logging.getLogger(__name__)
 
 KIND = FEATURE.name
-LOOK_S, PAIR_S = 3.0, 6.0
+LOOK_S, BEAT_S, PAIR_S = 3.0, 30.0, 6.0
 NO_ACCESS, NOT_ALLOWED, NOT_CONNECTED, ANSWER_GONE = (
     "no_access", "project_not_allowed", "not_connected", "answer_gone")
 WORDS = {
@@ -52,6 +54,7 @@ _task: Optional[asyncio.Task] = None
 _serving: Dict[str, asyncio.Task] = {}
 _sending: Dict[str, asyncio.Task] = {}
 _replying: Dict[str, asyncio.Task] = {}  # to unknown senders
+_turns: Dict[str, Dict[str, Any]] = {}  # link id -> the row whose question runs here
 _locks: Dict[str, asyncio.Lock] = {}
 _woken: Optional[asyncio.Event] = None
 
@@ -442,7 +445,7 @@ async def _not_theirs(held: Dict[str, Any], now: datetime) -> None:
         await _send_fixed(to)
 
 
-# -- the projects it asks in -----------------------------------------------------
+# -- what a connected user sends ------------------------------------------------
 
 def _stored_as(project_id: Optional[str]) -> str:
     return projects.storage_project_id(project_id) if project_id else ""
@@ -471,66 +474,290 @@ async def _offer_projects(held: Dict[str, Any], about: str) -> None:
         to, f"Which project is this about?{more}", "Projects", rows, mark))
 
 
+async def _press(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any], now: datetime) -> None:
+    """A button of ours. Its id says what it is about; a typed word never does."""
+    what, _, rest = store.unseal(row["body_enc"]).partition(":")
+    about, said = row["message_id"], ""
+    if what == "project":
+        found = next((p for p in await off_loop(open_projects, held["user_id"]) if p["id"] == rest), None)
+        if found is None:
+            said = WORDS[NOT_ALLOWED]
+        elif not await off_loop(store.choose_project, held["id"], rest, row["received_at"]):
+            said = f"This phone asks in {found['name']} now."
+    elif what == "projects":
+        await _offer_projects(held, about)
+    elif what == "notme" and rest == held["id"]:
+        await _not_theirs(held, now)
+    if said:
+        await _tell(held, about, _text(said))
+
+
+def _asked_and_answered(row: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """The row's question as the chat stores it, and the answer under it. A
+    question that another message of this phone is known to have asked is not
+    this one, however equal its words."""
+    from app.core import agent_memory
+
+    words, chat = store.unseal(row["body_enc"]), agent_memory.get_messages(row["conversation_id"], limit=None)
+    others = {r["said_id"] for r in store.inbound(Inbound.link_id == row["link_id"], Inbound.said_id.is_not(None),
+                                                  Inbound.message_id != row["message_id"])}
+    asked = next((i for i in range(len(chat) - 1, -1, -1) if chat[i]["role"] == "user" and (
+        chat[i]["id"] == row["said_id"] or (not row["said_id"] and chat[i]["id"] not in others and chat[i]["content"] == words
+                                            and chat[i]["created_at"][:19] >= row["received_at"][:19]))), None)
+    if asked is None:
+        return None, None
+    answer_id = agent_memory.answer_under(row["conversation_id"], chat[asked]["id"])
+    return chat[asked], next((m for m in chat if m["id"] == answer_id), None)
+
+
+async def _recover(held: Dict[str, Any], row: Dict[str, Any], clock) -> None:
+    """A question that was running when its process died. The chat is read
+    first: an answer there is sent, and nothing is paid for twice silently."""
+    asked, answer = await off_loop(_asked_and_answered, row)
+    if asked is not None:
+        row["said_id"] = asked["id"]
+    if answer is not None:
+        await off_loop(store.answered, row, held, answer["id"], clock())
+    elif await off_loop(store.move, row["message_id"], store.RUNNING, state=store.DONE, body_enc=None) \
+            and _window_open(held, clock()):
+        await _tell(held, f"{row['message_id']}:end", _text(
+            "The service stopped while it worked on your question. Send it again if you still need it."), row)
+
+
+def _chat_went(row: Dict[str, Any]) -> bool:
+    """The question's chat was cleared or deleted since it was taken."""
+    return any(r["conversation_id"] is None for r in store.inbound(Inbound.message_id == row["message_id"]))
+
+
+async def _question(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any], clock) -> bool:
+    """One question, from the phone to the stored answer, in the project and
+    the chat the phone was in when it came. False: no room now."""
+    from app.core import agent_memory, usage_tracker
+
+    message_id = about = row["message_id"]
+    try:
+        began = await off_loop(store.begin, message_id, _number("WHATSAPP_MAX_TURNS", 2), clock())
+    except store.NoRoom:
+        logger.info("whatsapp: the question of %s waits for room", about)
+        return False
+    if began is None:
+        return True
+    row.update(began)
+    words, chat = store.unseal(row["body_enc"]), row["conversation_id"]
+    turn_gate.MINE.set(row.setdefault("turn", turn_gate.Mine()))
+    if await off_loop(usage_tracker.is_over_cap, held["user_id"], float(os.getenv("USAGE_DAILY_CAP_USD") or "0")):
+        await off_loop(store.move, message_id, store.RUNNING, state=store.DONE, body_enc=None)
+        await _tell(held, f"{about}:end", _text("Today's limit for the use of the assistant was reached."), row)
+        return True
+    await _tell(held, f"{about}:start", _text("Working on it."), row)
+    turn_facts.set(turn_facts.Facts(channel=turn_facts.WHATSAPP, zone=held["time_zone"]))
+    history = [{"role": m["role"], "content": m["content"]}
+               for m in await off_loop(agent_memory.get_messages, chat, None)]
+    reason, stopped = "", False
+
+    async def note_the_question() -> None:
+        stored = agent_memory.question_stored(chat) if not row["said_id"] else None
+        if stored:
+            try:
+                await off_loop(store.said, message_id, stored)
+            except Exception:  # noqa: BLE001 -- the turn is paid for: it goes on, and this is tried at the next frame
+                logger.warning("whatsapp: the question of %s is not noted yet", about, exc_info=True)
+                return
+            row["said_id"] = stored
+
+    try:
+        reason, stopped = await ask.put(auth, words, row["project_id"], chat, history, note_the_question)
+        await note_the_question()
+    except HTTPException as exc:
+        if exc.status_code == 503 and await off_loop(store.move, message_id, store.RUNNING, state=store.NEW):
+            return False  # no room now: it is asked at a later look
+        reason = str(exc.detail)
+    gone = await off_loop(_chat_went, row)
+    asked, answer = await off_loop(_asked_and_answered, row)
+    if answer is not None and not gone:
+        row["said_id"] = asked["id"]
+        if await off_loop(store.answered, row, held, answer["id"], clock()):
+            return True
+        gone = await off_loop(_chat_went, row)
+        if not gone:
+            return True  # another process has it
+    await off_loop(store.move, message_id, store.RUNNING, state=store.DONE, body_enc=None)
+    if await off_loop(store.may_use, held["id"]) is None:
+        return True
+    words = f"No answer came. {reason}".strip()
+    if gone:
+        words = "The chat was cleared or deleted on the page while this was worked on. Send the question again if you still need it."
+    elif stopped:
+        words = "Stopped."
+    await _tell(held, f"{about}:end", _text(words), row)
+    return True
+
+
+# -- one user, by one process ---------------------------------------------------
+
+async def _turn(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any], clock) -> bool:
+    """False: the server had no room, and the question waits for a later look."""
+    try:
+        if not await _question(held, row, auth, clock):
+            return False
+    finally:
+        if _turns.get(held["id"]) is row:
+            del _turns[held["id"]]
+    done = await off_loop(deliveries.rows, Delivery.target == held["id"],
+                          Delivery.state == deliveries.WAITING, Delivery.part == "", Delivery.message_id.is_not(None))
+    for whole in done:
+        await deliver(whole, clock)
+    return True
+
+
+def _in_a_turn(held: Dict[str, Any], row: Dict[str, Any]) -> bool:
+    """A turn of the question's chat is in this process."""
+    return turn_gate.at_door(turn_gate.turn_key(held["user_id"], row["conversation_id"])) is not None
+
+
+async def _serve(link_id: str, clock) -> None:
+    """Everything that waits for this link, in the order it came. A button is
+    taken at once, also while a question runs."""
+    turn: Optional[asyncio.Task] = None
+    running: Dict[str, Any] = {}  # the question of ``turn``; the link and the chat can go under it
+    beat = asyncio.create_task(_keep_lease(link_id, clock))
+    try:
+        while not beat.done():
+            if turn is not None and turn.done():
+                if not turn.result():
+                    return
+                turn = None
+            try:
+                held = await off_loop(store.link, link_id)
+                if held is None:
+                    return
+                rows, auth = await _waiting(held, clock)
+                if turn is None:
+                    row = await _next_question(held, rows, auth, clock)
+                    if row is None and not rows or row is not None and _in_a_turn(held, row):
+                        return
+                    if row is not None:
+                        running = {**row, "turn": turn_gate.Mine()}
+                        _turns[link_id] = running
+                        turn = asyncio.create_task(_turn(held, running, auth, clock))
+                    continue
+                if not auth:
+                    return  # the phone may not be used any more: what runs for it is stopped
+                if await off_loop(_chat_went, running):  # the turn ends, and says so
+                    running["turn"].stop()
+            except OperationalError as exc:  # the database is away: what waits is taken at a later look
+                logger.warning("whatsapp: a look for %s failed (%s)", link_id, type(exc).__name__)
+                if turn is None:
+                    return
+            except Exception:  # noqa: BLE001 -- a paid turn is not lost to one failed look; the lease bounds it
+                if turn is None:
+                    raise
+                logger.warning("whatsapp: a look beside the running question of %s failed", link_id, exc_info=True)
+            await asyncio.wait({turn, beat}, timeout=PRESS_S, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        beat.cancel()
+        if turn is not None and not turn.done():
+            turn.cancel()
+            running["turn"].stop()
+        if _turns.get(link_id) is running:  # one that never began gives nothing back itself
+            del _turns[link_id]
+        await off_loop(store.give_lease_back, link_id, _WORKER)
+
+
+async def _waiting(held: Dict[str, Any], clock) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """What of this link is not done, once every button and the like of it is
+    taken; and the user as the caller, empty while the phone is not connected.
+    All of it is read again after each: it can have changed the rest."""
+    from app.dependencies import act_as
+
+    while True:
+        rows = await off_loop(store.inbound, Inbound.link_id == held["id"], Inbound.state.in_((store.NEW, store.RUNNING)))
+        now_held = await off_loop(store.link, held["id"])
+        user = await off_loop(users.get_user_by_id, held["user_id"])
+        connected = user is not None and await off_loop(store.may_use, held["id"]) is not None
+        auth = act_as(user) if connected else {}
+        row = next((r for r in rows if r["kind"] != store.TEXT and r["state"] == store.NEW), None)
+        if row is None or now_held is None:
+            return rows, auth
+        try:
+            await _quick(now_held, row, auth, clock())
+        except OperationalError:
+            raise  # the database is away: it is taken at a later look
+        except Exception:  # noqa: BLE001 -- one press that broke never holds up the rest
+            logger.exception("whatsapp: press %s broke off", row["message_id"])
+        await off_loop(store.move, row["message_id"], store.NEW, state=store.DONE, body_enc=None)
+
+
+async def _next_question(held: Dict[str, Any], rows: List[Dict[str, Any]], auth: Dict[str, Any],
+                         clock) -> Optional[Dict[str, Any]]:
+    """The question to ask now. None when there is none, or after a step that
+    changed what waits: the rows are read again then. One that ran is read back
+    only once no turn of its chat is left in this process."""
+    row = rows[0] if rows else None
+    if row is None:
+        return None
+    if not auth:
+        await off_loop(store.move, row["message_id"], row["state"], state=store.DONE, body_enc=None)
+    elif row["state"] == store.RUNNING:
+        if _in_a_turn(held, row):
+            return row
+        await _recover(held, row, clock)
+    elif row["sent_at"] < utc(clock() - store.WINDOW):
+        if await off_loop(store.move, row["message_id"], store.NEW, state=store.DONE, body_enc=None) \
+                and _window_open(held, clock()):
+            await _tell(held, f"{row['message_id']}:end", _text(
+                "A question from more than 24 hours ago was not asked. Send it again if you still need it."), row)
+    elif await _in_an_open_project(row["project_id"], held["user_id"]):
+        return row
+    elif await off_loop(store.move, row["message_id"], store.NEW, state=store.HELD):
+        await _offer_projects(held, row["message_id"])
+    return None
+
+
+async def _quick(held: Dict[str, Any], row: Dict[str, Any], auth: Dict[str, Any], now: datetime) -> None:
+    """What needs no turn. ``auth`` is empty while the phone is not connected."""
+    if row["kind"] == store.CONNECT and auth:
+        await _tell(held, row["message_id"], _text(
+            "This phone is already connected to an account. Disconnect it there first, then send the code again."))
+    elif row["kind"] == store.CONNECT:
+        if held["state"] == store.PENDING:
+            await _ask_to_connect(held, row)
+    elif not auth:
+        await _connecting(held, row, now)
+    elif row["kind"] == store.BUTTON:
+        await _press(held, row, auth, now)
+    else:
+        await _tell(held, row["message_id"], _text("I can read text here, nothing else yet."))
+
+
+#: How soon a button pressed while a question runs is seen.
+PRESS_S = 1.0
+
+
 async def _in_an_open_project(project_id: Optional[str], user_id: str) -> bool:
     return bool(project_id) and await off_loop(store.allowed, _stored_as(project_id)) \
         and await off_loop(projects.can_access_project, project_id, user_id, True)
 
 
-async def _press(held: Dict[str, Any], row: Dict[str, Any], now: datetime) -> None:
-    """A button of ours on a connected phone. Its id says what it is about; a
-    typed word never does."""
-    what, _, rest = store.unseal(row["body_enc"]).partition(":")
-    about = row["message_id"]
-    if what == "project":
-        found = next((p for p in await off_loop(open_projects, held["user_id"]) if p["id"] == rest), None)
-        if found is not None:
-            await off_loop(store.choose_project, held["id"], rest, row["received_at"])
-        await _tell(held, about, _text(f"This phone asks in {found['name']} now." if found else WORDS[NOT_ALLOWED]))
-    elif what == "projects":
-        await _offer_projects(held, about)
-    elif what == "notme" and rest == held["id"]:
-        await _not_theirs(held, now)
+async def _held_no_more(now: datetime) -> None:
+    """A question that waits for a project is asked when its own opened again,
+    and is closed like any other when it is too old."""
+    for row in await off_loop(store.inbound, Inbound.state == store.HELD):
+        held = await off_loop(store.link, row["link_id"])
+        if held is not None and (row["sent_at"] < utc(now - store.WINDOW)
+                                 or await _in_an_open_project(row["project_id"], held["user_id"])):
+            await off_loop(store.move, row["message_id"], store.HELD, state=store.NEW)
 
 
-# -- one user, by one process ---------------------------------------------------
-
-async def _serve(link_id: str, clock) -> None:
-    """Everything that waits for this link, in the order it came. Each is
-    looked at anew: the one before it can have changed the link."""
-    try:
-        while True:
-            held = await off_loop(store.link, link_id)
-            rows = await off_loop(store.inbound, Inbound.link_id == link_id, Inbound.state == store.NEW)
-            if held is None or not rows:
+async def _keep_lease(link_id: str, clock) -> None:
+    """Returns when the link is no longer this process's."""
+    while True:
+        await asyncio.sleep(BEAT_S)
+        try:
+            if not await off_loop(store.take_lease, link_id, _WORKER, clock()):
                 return
-            connected = await off_loop(store.may_use, link_id) is not None
-            row = rows[0]
-            try:
-                await _quick(held, row, connected, clock())
-            except OperationalError as exc:  # the database is away: it is taken at a later look
-                logger.warning("whatsapp: message %s waits (%s)", row["message_id"], type(exc).__name__)
-                return
-            except Exception:  # noqa: BLE001 -- one message that broke never holds up the rest
-                logger.exception("whatsapp: message %s broke off", row["message_id"])
-            await off_loop(store.move, row["message_id"], store.NEW, state=store.DONE, body_enc=None)
-    finally:
-        await off_loop(store.give_lease_back, link_id, _WORKER)
-
-
-async def _quick(held: Dict[str, Any], row: Dict[str, Any], connected: bool, now: datetime) -> None:
-    about = row["message_id"]
-    if row["kind"] == store.CONNECT and connected:
-        await _tell(held, about, _text(
-            "This phone is already connected to an account. Disconnect it there first, then send the code again."))
-    elif row["kind"] == store.CONNECT:
-        if held["state"] == store.PENDING:
-            await _ask_to_connect(held, row)
-    elif row["kind"] == store.BUTTON:
-        await (_press if connected else _connecting)(held, row, now)
-    elif connected and not await _in_an_open_project(held["project_id"], held["user_id"]):
-        await _offer_projects(held, about)
-    elif connected:
-        await _tell(held, about, _text("This phone is connected. Questions are answered on the page, not here."))
+        except Exception:  # noqa: BLE001 -- one missed beat is not the end of the lease
+            logger.warning("whatsapp: lease of %s not kept", link_id, exc_info=True)
 
 
 # -- the loop ---------------------------------------------------------------------
@@ -563,7 +790,9 @@ async def look(clock=_clock) -> None:
             _start(_replying, row["message_id"], _reply_to_stranger(row))
         elif silent:  # its process died, or its day is over: no second reply, and not two in one day
             await off_loop(store.move, row["message_id"], row["state"], state=store.DONE, reply_to_enc=None)
-    open_rows = await off_loop(store.inbound, Inbound.link_id.is_not(None), Inbound.state == store.NEW)
+    await _held_no_more(now)
+    open_rows = await off_loop(store.inbound, Inbound.link_id.is_not(None),
+                               Inbound.state.in_((store.NEW, store.RUNNING)))
     for link_id in dict.fromkeys(r["link_id"] for r in open_rows):
         if link_id not in _serving and await off_loop(store.take_lease, link_id, _WORKER, now):
             _start(_serving, link_id, _serve(link_id, clock))
@@ -598,7 +827,7 @@ async def stop() -> None:
     """Stop looking and stop what runs: the rows stay, and the next process
     reads them back."""
     global _task
-    tasks: Set[asyncio.Task] = {t for t in (_task, *_serving.values(), *_sending.values(), *_replying.values()) if t is not None}
+    tasks = {t for t in (_task, *_serving.values(), *_sending.values(), *_replying.values()) if t is not None}
     _task = None
     for task in tasks:
         task.cancel()

@@ -663,7 +663,8 @@ def append_message(
 
     An assistant message stores its provenance record (where each figure and
     fact came from): passed in, else the record of the answer just finished
-    in this task. ``turn_end`` says how its turn ended (``last_answer``).
+    in this task. ``turn_end`` says how its turn ended (``last_answer``); the
+    question it answers is written beside that (``answer_under``).
     """
     _ensure_db()
     mid = str(uuid.uuid4())
@@ -679,6 +680,9 @@ def append_message(
 
         content = answer_exit.check_text_or_fallback(content)
     asked = _QUESTION.get() if role == "user" else None
+    question_id = question_stored(conversation_id) if role == "assistant" else None
+    if question_id:
+        turn_end = {**(turn_end or {}), "answers": question_id}
     if role == "user" and (channel := turn_facts.unteachable()):
         turn_end = {"channel": channel}  # ``taught_nothing``
     with _lock:
@@ -780,6 +784,24 @@ def get_messages(conversation_id: str, limit: Optional[int] = 40) -> List[Dict[s
             .limit(limit)
         ).all()
     return [_message_as_dict(m) for m in reversed(rows)]
+
+
+def answer_under(conversation_id: str, question_id: str) -> Optional[str]:
+    """The id of the stored answer to this question, the newest when it has
+    several. An answer names its question, so another question asked in the
+    chat meanwhile is not taken for the end of this one. One that names none
+    (a stopped answer) counts when it stands right under the question."""
+    _ensure_db()
+    with SessionLocal() as session:
+        said = session.execute(
+            select(Message.id, Message.role, Message.turn_end).where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at, Message.id)).all()
+    at = next((n for n, m in enumerate(said) if m.id == question_id), None)
+    after = [(m.id, m.role, json.loads(m.turn_end or "{}").get("answers")) for m in said[at + 1:]] if at is not None else []
+    own = [mid for mid, _role, answers in after if answers == question_id]
+    if own:
+        return own[-1]
+    return after[0][0] if after and after[0][1] == "assistant" and after[0][2] is None else None
 
 
 def taught_nothing(conversation_id: Optional[str]) -> str:

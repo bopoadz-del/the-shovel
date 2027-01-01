@@ -361,6 +361,31 @@ def move(message_id: str, was: str, **values: Any) -> bool:
         return moved == 1
 
 
+class NoRoom(Exception):
+    """So many questions of phones run already."""
+
+
+def begin(message_id: str, most: int, now: datetime) -> Optional[Dict[str, Any]]:
+    """Take one new question to ask it now: its row as it stands then, None
+    when it does not wait any more. ``NoRoom`` when ``most`` run, whichever
+    process asks them; one whose process died is not counted."""
+    with SessionLocal() as session:
+        _alone(session, "turns")
+        taken = session.execute(update(Inbound).where(  # first, so that SQLite counts with no other writer beside it
+            Inbound.message_id == message_id, Inbound.state == NEW).values(state=RUNNING)).rowcount
+        if not taken:
+            return None
+        runs = session.execute(select(func.count()).select_from(Inbound).join(Link, Link.id == Inbound.link_id).where(
+            Inbound.kind == TEXT, Inbound.state == RUNNING, Inbound.message_id != message_id,
+            Link.turn_lease_until > utc(now))).scalar_one()
+        if runs >= most:
+            session.rollback()
+            raise NoRoom
+        row = _dict(session.get(Inbound, message_id))
+        session.commit()
+        return row
+
+
 def said(message_id: str, question_id: str) -> bool:
     """The question is stored in the chat: its words are not kept here."""
     return move(message_id, RUNNING, said_id=question_id, body_enc=None)
@@ -409,22 +434,23 @@ def _asked_since(link_id: str, pressed_at: Optional[str]):
                 Inbound.received_at > pressed_at if pressed_at else false())
 
 
-def choose_project(link_id: str, project_id: str, pressed_at: Optional[str] = None) -> None:
+def choose_project(link_id: str, project_id: str, pressed_at: Optional[str] = None) -> bool:
     """The user's choice, on the phone (``pressed_at``: when that press came)
     or on the page: a new chat when it is another project. The questions that
     waited for a choice are asked there now; one that came before it, while a
-    project was chosen, stays with that one."""
+    project was chosen, stays with that one. Whether any is asked there now."""
     with SessionLocal() as session:
         held = session.execute(select(Link).where(Link.id == link_id).with_for_update()).scalar_one_or_none()
         if held is None:
-            return
+            return False
         if held.project_id != project_id:
             held.project_id, held.conversation_id = project_id, agent_memory.new_workspace_chat_id(project_id)
-        session.execute(update(Inbound).where(Inbound.link_id == link_id, Inbound.kind == TEXT, or_(
+        asked = session.execute(update(Inbound).where(Inbound.link_id == link_id, Inbound.kind == TEXT, or_(
             Inbound.state == HELD, and_(Inbound.state == NEW, Inbound.project_id.is_(None)),
             _asked_since(link_id, pressed_at))).values(
-                state=NEW, project_id=project_id, conversation_id=held.conversation_id))
+                state=NEW, project_id=project_id, conversation_id=held.conversation_id)).rowcount
         session.commit()
+        return bool(asked)
 
 
 def new_chat(link_id: str, pressed_at: Optional[str] = None) -> None:
