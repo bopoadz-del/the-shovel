@@ -123,6 +123,15 @@ def test_a_file_that_is_not_a_module_is_named_by_its_path(text, target, named):
     ('assert 1+1==2\nx = "osha.md"', "docs/know/osha.md", False), ('def f(n):\n    return n+1\nx = "osha.md"', "docs/know/osha.md", False),
     ('def f(n):\n    return n/2\nx = "osha.md"', "docs/know/osha.md", False), ('a = [1]+[2]\nx = "osha.md"', "docs/know/osha.md", False),
     ('N = 5\ndef f(n):\n    return n + N\nx = "osha.md"', "docs/know/osha.md", False),
+    # beside a path written out, a number is its digits in an f-string or in str(), and a sum there is a part not known
+    ("LIMIT = 10\nrun(f'python app/core/store.py --minutes {LIMIT}')", "app/core/store.py", True),
+    ("def f(i):\n    return f'app/core/store.py:{i + 1}'", "app/core/store.py", True),
+    ("x = 'app/core/store.py:' + str(12)", "app/core/store.py", True),
+    ("V = 2\nopen(ROOT / 'docs' / f'v{V}.md')", "docs/v2.md", True), ("V = 3\nopen(ROOT / 'docs' / f'v{V}.md')", "docs/v2.md", False),
+    ("open(ROOT / 'docs' / f'v{2}.md')", "docs/v2.md", True), ("def f(n):\n    open(ROOT / 'docs' / f'v{n:02d}.md')\nf(2)", "docs/v2.md", False),
+    ("N = 3\nsetattr(f'app.core.store.f{N}', 1)", "app/core/store.py", True),
+    ("def f(n):\n    return [n + 1, 'app/core/store.py']", "app/core/store.py", True),
+    ("def f(n):\n    return n + len('app/core/store.py')", "app/core/store.py", True),
     # a module written whole, and what is inside it put in later
     ('def f(door):\n    setattr(f"app.core.store.{door}", 1)', "app/core/store.py", True),
     ('def f(door):\n    setattr(f"app.core.store_old.{door}", 1)', "app/core/store.py", False),
