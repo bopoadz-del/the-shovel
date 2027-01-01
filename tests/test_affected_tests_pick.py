@@ -391,8 +391,9 @@ def test_changes_carry_both_sides_of_a_python_file(small, change, expected):
     ({"tests/_shared.py": "ANSWER = 2 - 1\n", "docs/notes.txt": "x\n"}, "chosen", {"other"}),
     ({"tests/test_add.py": None}, "none", set()),
     ({"docs/notes.txt": "still nothing\n"}, "none", set()),
-    # code of the app that no test imports, or a test nothing can read: not known to be safe
+    # a file of the app that no test imports, or a test nothing can read: not known to be safe
     ({"app/fresh.py": "x = 1\n"}, "all", set()),
+    ({"app/fresh.json": "{}\n"}, "all", set()),
     ({"tests/test_add.py": "def (:\n"}, "all", set()),
 ])
 def test_by_import_a_part_runs_the_tests_that_import_it_in_every_suite(small, tmp_path, change, mode, chosen):

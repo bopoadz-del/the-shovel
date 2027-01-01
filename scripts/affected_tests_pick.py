@@ -917,7 +917,7 @@ def plan_by_import(root: Path, base: str, map_file: Path | None) -> Plan:
         sources = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace")
                    for p in sorted((root / "tests").rglob("*.py"))}
         tests = [t for t in tests_for(changed, sources) if is_test(t)]
-        app = [p for p in changed if p.startswith("app/") and p.endswith(".py")]
+        app = [p for p in changed if p.startswith("app/")]
         if app and not tests:
             raise CannotKnow(f"no test imports {', '.join(app[:3])}")
     except CannotKnow as exc:
