@@ -151,3 +151,26 @@ def install_stub() -> None:
         }
 
     runtime.Agent._call_llm = _stub
+
+    # The engine live runs (DRIVER_MODE) reaches the model by its own two
+    # calls, not by ``Agent._call_llm``: the same stand-in answers there, in
+    # the shape those calls return, so the page is clicked through on the
+    # engine a user meets.
+    from app.agents.driver import llm as driver_llm
+
+    async def _driver_call(agent, messages, tools, model="", timeout=120.0):
+        reply = await _stub(agent, messages, "")
+        if reply.get("status") != "success":
+            return {"status": "error", "error": reply.get("error") or "no answer"}
+        return {"status": "success", "message": reply["choice"]["message"], "finish_reason": "stop"}
+
+    async def _driver_stream(agent, messages, tools, model="", timeout=120.0):
+        reply = await _driver_call(agent, messages, tools, model=model, timeout=timeout)
+        if reply.get("status") == "success":
+            text = reply["message"].get("content") or ""
+            for at in range(0, len(text), 24):
+                yield "content", text[at:at + 24]
+        yield "done", reply
+
+    driver_llm.call = _driver_call
+    driver_llm.stream = _driver_stream
