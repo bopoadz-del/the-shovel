@@ -632,6 +632,11 @@ def test_a_time_is_read_on_the_users_clock(web, meta, zone, local):
     assert count(since=before) == count(until=after) == count(since=before, until=after) == 1
     assert count(since=after) == count(until=before) == 0
     assert count(since="2027-01-04T07:29+01:00", until="2027-01-04T07:30+01:00") == 1
+    assert count(until="2027-01-04T06:29:00Z#0") == 1  # none of that second read yet
+    assert count(until="2027-01-04T06:29:00Z#1") == count(until="2027-01-04T06:29:00Z#7") == 0  # never more than it holds
+    assert count(until="2027-01-04T06:29:00Z#one") == count(until="#1") == count(until="9999-12-31T23:59:59Z#1") == "refused"
+    for not_one in ("2027-01-04T06:29:00Z#one", "#1", "2027-01-04T06:29:00Z#" + "1" * 10):  # refused in the tool's own words, which name what to pass
+        assert "is not a `read_earlier_until` as a read gave it. Nothing was read." in _read(project, zone, until=not_one)["result"]["error"]
     assert count(since="last week") == "refused"
     assert count(since="0001-01-01T00:00+14:00") == "refused"
 
@@ -761,3 +766,87 @@ def test_a_turn_is_told_the_day_while_the_site_log_is_on_with_asking_from_the_ph
     monkeypatch.setenv("SITE_LOG_ENABLED", "false")
     assert told and turn_facts.block() == ""
 
+
+def _long(n, length, letter="x"):
+    return f"Update {n:03d}: " + letter * length
+
+
+@pytest.mark.parametrize("length,letter", [(160, "x"), (260, "x"), (160, "°")])
+def test_what_the_model_is_sent_of_a_long_log_is_not_cut_and_holds_the_newest_entries(web, meta, model, length, letter):
+    """site_log_tools._first_that_fits, site_log_tools._size, site_log_tools.handle_read_site_log"""
+    owner = person()
+    project = project_of(owner, "Tower B")
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]), timestamp=_ago(3))
+    for n in range(130):
+        wa.post(web, wa.message(site, text=_long(n, length, letter), timestamp=_ago(2 - n / 100)))
+    work()
+    asker = connected(owner, project)
+    model.replies = [_call("read_site_log"), {"content": "The site log has it."}]
+    wa.post(web, wa.message(asker, text="What came in from site?"))
+    work(looks=3)
+    (sent,) = [m["content"] for turn in model.sent[-1:] for m in turn if m.get("role") == "tool"]
+    got = json.loads(sent)  # as the model is given it: whole, and not an outline of a cut result
+    read = got["result"]
+    assert "truncated" not in got and (read["count"], read["returned"] + read["left_out"]) == (130, 130)
+    assert [e["words"] for e in read["entries"]] == [_long(n, length, letter) for n in range(read["left_out"], 130)]
+    assert 0 < read["left_out"] < 130 and read["read_earlier_until"]
+
+
+def _read(project, zone="", **args):
+    token = turn_facts.set(turn_facts.Facts(zone=zone))
+    try:
+        return asyncio.run(site_log_tools.handle_read_site_log(tool_registry.ToolCall(
+            agent=None, name="read_site_log", args=args, project_id=project)))
+    finally:
+        turn_facts._CURRENT.reset(token)
+
+
+@pytest.mark.parametrize("room,zone,most", [(700, "", 2000), (2500, "", 2000), (700, "America/New_York", 2000), (2500, "", 3)])
+def test_a_long_log_read_in_parts_gives_every_entry_once(monkeypatch, web, meta, room, zone, most):
+    """site_log_tools._first_that_fits, site_log_tools._earlier, site_log.entries"""
+    monkeypatch.setattr(site_log_tools, "ROOM", room)
+    monkeypatch.setattr(site_log_tools, "MOST", most)  # 3: one read looks at less than one second holds
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]), timestamp=_ago(3))
+    for n in range(40):  # four a second: a part may end between two of one second
+        wa.post(web, wa.message(site, text=f"Note {n}.", timestamp=_ago(2 - (n // 4) / 3600)))
+    change(SiteEntry, SiteEntry.project_id == projects.storage_project_id(project), received_at="2027-01-01T00:00:00Z")
+    stored = site_log.entries(projects.storage_project_id(project), limit=40)["entries"]
+    assert [(e["sent_at"], e["id"]) for e in stored] == sorted((e["sent_at"], e["id"]) for e in stored)  # one order
+    whole = [e["words"] for e in stored]
+    parts, until = [], None
+    while True:
+        got = _read(project, zone, **({"until": until} if until else {}))["result"]
+        parts.insert(0, [e["words"] for e in got["entries"]])
+        assert got["count"] == 40 - sum(len(p) for p in parts[1:]) and got["returned"] == len(parts[0])
+        until = got.get("read_earlier_until")
+        if not until:
+            break
+        assert got["left_out"] == 40 - sum(len(p) for p in parts)
+    assert len(parts) > 1 and [w for p in parts for w in p] == whole and sorted(whole) == sorted(f"Note {n}." for n in range(40))
+    assert any(len(p) % 4 for p in parts)  # a part did end inside a second
+
+
+@pytest.mark.parametrize("letter", ["x", "°"])
+def test_an_entry_longer_than_one_read_comes_with_its_first_words_and_says_so(web, meta, letter):
+    """site_log_tools._whole_or_cut"""
+    from app.agents.driver import loop
+
+    owner = person()
+    project = project_of(owner)
+    site = _someone()
+    _join(web, site, _code(_open(web, owner, project)["url"]))
+    wa.post(web, wa.message(site, text="Pour done."))
+    wa.post(web, wa.message(site, text=letter * store.MAX_WORDS))  # the longest message that is taken in
+    got = _read(project)
+    out = json.dumps(got, default=str)  # as a turn writes a tool result out
+    read, (entry,) = got["result"], got["result"]["entries"]
+    assert loop._shown_to_model(out) == out and (read["count"], read["returned"], read["left_out"]) == (2, 1, 1)
+    kept = len(entry["words"])
+    assert 0 < kept < store.MAX_WORDS and entry["words"] == letter * kept
+    assert entry["words_cut"] == f"the first {kept} of {store.MAX_WORDS} characters"
+    (earlier,) = _read(project, until=read["read_earlier_until"])["result"]["entries"]
+    assert earlier["words"] == "Pour done." and "words_cut" not in earlier
