@@ -5,8 +5,7 @@ A project's owner or an admin opens it and gets a link with the project's
 code in it. Whoever opens the link in WhatsApp and sends the message that
 stands there writes to that project from then on: they need no account. A
 phone writes to one project at a time. Nothing is asked of the model when a
-message comes in, and no answer of a project goes back: the phone is told
-that it was logged, and nothing else.
+message comes in, and nothing goes back to the phone: the site log collects.
 
 An entry is a report from site and not verified. It is read through the
 project's own routes (app/routers/site_log.py) and by the model through
@@ -168,17 +167,18 @@ def set_blocked(project_id: str, sender_id: str, blocked: bool, now: Optional[da
 
 
 def entries(project_id: str, since: Optional[str] = None, until: Optional[str] = None,
-            limit: int = 50) -> Dict[str, Any]:
+            limit: int = 50, skip: int = 0) -> Dict[str, Any]:
     """The newest ``limit`` entries sent from ``since`` up to, not including,
     ``until`` (UTC, as stored), oldest first, and how many there are in all in
-    that time."""
+    that time. ``skip`` leaves out so many of the newest first: entries have
+    one order, so what was read is passed over exactly."""
     store.init_db()
     within = [SiteEntry.project_id == project_id,
               *([SiteEntry.sent_at >= since] if since else []), *([SiteEntry.sent_at < until] if until else [])]
     with SessionLocal() as session:
         count = session.execute(select(func.count()).select_from(SiteEntry).where(*within)).scalar_one()
         found = session.execute(select(SiteEntry, SiteSender).join(SiteSender, SiteSender.id == SiteEntry.sender_id).where(
-            *within).order_by(SiteEntry.sent_at.desc(), SiteEntry.received_at.desc()).limit(limit)).all()
+            *within).order_by(SiteEntry.sent_at.desc(), SiteEntry.received_at.desc(), SiteEntry.id.desc()).offset(skip).limit(limit)).all()
         return {"count": count, "entries": [
             {"id": e.id, "sent_at": e.sent_at, "received_at": e.received_at, "words": store.unseal(e.body_enc),
              "from": {k: v for k, v in _sender(s).items() if k in ("id", "name", "phone_ending")}}
