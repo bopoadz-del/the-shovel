@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import delete, or_, select, update
 
+from app.core import turn_facts
 from app.core.db import SessionLocal, engine, get_database_url
 from app.core.models import AgentFact, Conversation, Message
 
@@ -570,14 +571,16 @@ def _clear_chat_scratch(conversation_id: str) -> None:
             "could not clear chat scratch for conversation %s",
             conversation_id, exc_info=True,
         )
-    try:
-        from app.core import confirm
-        confirm.forget_chat(conversation_id)
-    except Exception:
-        logger.warning(
-            "could not cancel what waited in conversation %s; the hourly clean-up closes it",
-            conversation_id, exc_info=True,
-        )
+    from app.core import confirm, deliveries
+    from app.core.whatsapp import store as whatsapp
+    for waits in (confirm, deliveries, whatsapp):  # each by itself: a fault in one keeps nothing waiting in the next
+        try:
+            waits.forget_chat(conversation_id)
+        except Exception:
+            logger.warning(
+                "could not cancel what waited in conversation %s (%s); the hourly clean-up closes it",
+                conversation_id, waits.__name__, exc_info=True,
+            )
 
 
 def delete_conversation(conversation_id: str) -> bool:
@@ -660,7 +663,8 @@ def append_message(
 
     An assistant message stores its provenance record (where each figure and
     fact came from): passed in, else the record of the answer just finished
-    in this task. ``turn_end`` says how its turn ended (``last_answer``).
+    in this task. ``turn_end`` says how its turn ended (``last_answer``); the
+    question it answers is written beside that (``answer_under``).
     """
     _ensure_db()
     mid = str(uuid.uuid4())
@@ -676,6 +680,11 @@ def append_message(
 
         content = answer_exit.check_text_or_fallback(content)
     asked = _QUESTION.get() if role == "user" else None
+    question_id = question_stored(conversation_id) if role == "assistant" else None
+    if question_id:
+        turn_end = {**(turn_end or {}), "answers": question_id}
+    if role == "user" and (channel := turn_facts.unteachable()):
+        turn_end = {"channel": channel}  # ``taught_nothing``
     with _lock:
         with SessionLocal() as session:
             if asked and (conversation_id, content) in asked:
@@ -775,6 +784,38 @@ def get_messages(conversation_id: str, limit: Optional[int] = 40) -> List[Dict[s
             .limit(limit)
         ).all()
     return [_message_as_dict(m) for m in reversed(rows)]
+
+
+def answer_under(conversation_id: str, question_id: str) -> Optional[str]:
+    """The id of the stored answer to this question, the newest when it has
+    several. An answer names its question, so another question asked in the
+    chat meanwhile is not taken for the end of this one. One that names none
+    (a stopped answer) counts when it stands right under the question."""
+    _ensure_db()
+    with SessionLocal() as session:
+        said = session.execute(
+            select(Message.id, Message.role, Message.turn_end).where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at, Message.id)).all()
+    at = next((n for n, m in enumerate(said) if m.id == question_id), None)
+    after = [(m.id, m.role, json.loads(m.turn_end or "{}").get("answers")) for m in said[at + 1:]] if at is not None else []
+    own = [mid for mid, _role, answers in after if answers == question_id]
+    if own:
+        return own[-1]
+    return after[0][0] if after and after[0][1] == "assistant" and after[0][2] is None else None
+
+
+def taught_nothing(conversation_id: Optional[str]) -> str:
+    """The channel of a question in this chat that nothing may be learned from,
+    else "". What the chat holds is given to the model with every later turn,
+    so it counts for those too, wherever they were asked."""
+    if not conversation_id:
+        return ""
+    _ensure_db()
+    with SessionLocal() as session:
+        marks = session.execute(select(Message.turn_end).where(
+            Message.conversation_id == conversation_id, Message.role == "user",
+            Message.turn_end.is_not(None))).scalars().all()
+    return next((c for m in marks if (c := json.loads(m).get("channel"))), "")
 
 
 def last_answer(conversation_id: str) -> Optional[Dict[str, Any]]:

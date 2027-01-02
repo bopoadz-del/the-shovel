@@ -33,7 +33,7 @@
   "search_project_documents",
   "construction_calc"
  ],
- "available_tools": ["bill_rows_aggregate", "bill_rows_read", "bill_section_map", "cancel_timed_action", "construction_advisor", "construction_calc", "delegate_to_agent", "delete_chat_memory", "drawing_measures_read", "drawing_sheet_read", "fetch_document", "list_chat_memory", "list_memory", "list_project_documents", "look_at_page", "programme_file_read", "read_earlier_chat", "read_memory", "remember_fact", "run_code", "save_chat_memory", "search_earlier_chats", "search_general_knowledge", "search_project_documents", "set_project_calendar", "set_timed_action", "table_rows_aggregate", "table_rows_read", "timed_actions", "update_chat_memory", "web_search", "write_memory"],
+ "available_tools": ["bill_rows_aggregate", "bill_rows_read", "bill_section_map", "cancel_timed_action", "construction_advisor", "construction_calc", "delegate_to_agent", "delete_chat_memory", "drawing_measures_read", "drawing_sheet_read", "fetch_document", "list_chat_memory", "list_memory", "list_project_documents", "look_at_page", "programme_file_read", "read_earlier_chat", "read_memory", "read_site_log", "remember_fact", "run_code", "save_chat_memory", "search_earlier_chats", "search_general_knowledge", "search_project_documents", "set_project_calendar", "set_timed_action", "table_rows_aggregate", "table_rows_read", "timed_actions", "update_chat_memory", "web_search", "write_memory"],
  "memory": {
   "save_on_turn_end": [
    "user_intent",

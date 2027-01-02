@@ -548,7 +548,8 @@ class Message(Base):
     read_documents: Mapped[str | None] = mapped_column(Text, nullable=True)
     # How the turn that made an assistant answer ended (JSON text
     # {"complete": bool, "ended": text or null}); NULL = not known. Recorded
-    # for every page turn, never returned by the messages API. Migration 0047.
+    # for every page turn, never returned by the messages API. A question has
+    # {"channel": name} when nothing may be learned from it. Migration 0047.
     turn_end: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -827,6 +828,9 @@ class TimedAction(Base):
     state: Mapped[str] = mapped_column(String, nullable=False)
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
     next_run_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Where each result also goes, as the user agreed to it: a JSON list of
+    #: {kind, target, shown}. Migration 0050.
+    deliver_to: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
     #: Failed runs in a row.
     failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
@@ -865,6 +869,175 @@ class TimedActionRun(Base):
     conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
     message_id: Mapped[str | None] = mapped_column(String, nullable=True)
     seen_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class Delivery(Base):
+    """deliveries table: what was sent off the platform for a user, or is
+    agreed and waits (app/core/deliveries.py). Ids, counts and a state, never
+    contents. Migration 0048."""
+
+    __tablename__ = "deliveries"
+    __table_args__ = (Index("idx_deliveries_state", "state", "kind"), Index("idx_deliveries_chat", "conversation_id"))
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    #: Unique, so one thing agreed is one row whoever writes it.
+    key: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    target: Mapped[str] = mapped_column(String, nullable=False)
+    #: "" is the whole; its parts are "1", "2", ...
+    part: Mapped[str] = mapped_column(String, nullable=False, default="")
+    #: waiting | writing | sent | delivered | read | failed | unknown
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    beat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    outside_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String, nullable=True)
+    counts: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When its chat was cleared or deleted while it had this row: nothing is started for it from then on.
+    gone_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class WhatsAppLink(Base):
+    """whatsapp_links table: the one phone a user has connected, or is
+    connecting (app/core/whatsapp). A new connection is a new row. Migration 0049."""
+
+    __tablename__ = "whatsapp_links"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    #: pending | claimed | active | suspended
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    code_hash: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    code_expires_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Meta's id of the person, never the phone number.
+    wa_user_id: Mapped[str | None] = mapped_column(String, nullable=True, unique=True)
+    phone_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shown_tail: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: ``users.password_fingerprint`` when the phone was connected.
+    password_mark: Mapped[str] = mapped_column(String, nullable=False)
+    #: The zone of the browser it was connected in; "" when not known.
+    time_zone: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    last_inbound_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: The process that answers this user now, and until when it holds that.
+    turn_owner: Mapped[str | None] = mapped_column(String, nullable=True)
+    turn_lease_until: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class WhatsAppProject(Base):
+    """whatsapp_projects table: the projects whose content may go over
+    WhatsApp. No row: it may not. Migration 0049."""
+
+    __tablename__ = "whatsapp_projects"
+
+    project_id: Mapped[str] = mapped_column(String, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    allowed_by: Mapped[str] = mapped_column(String, nullable=False)
+    allowed_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class WhatsAppInbound(Base):
+    """whatsapp_inbound table: one row for each message that came in, by
+    Meta's id of it, hashed with a key. The words are cleared once they are stored in the chat;
+    those of an unknown sender are never kept. Migration 0049."""
+
+    __tablename__ = "whatsapp_inbound"
+    __table_args__ = (Index("idx_whatsapp_inbound_open", "state", "received_at"),)
+
+    message_id: Mapped[str] = mapped_column(String, primary_key=True)
+    link_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("whatsapp_links.id", ondelete="CASCADE"), nullable=True, index=True)
+    #: Where it is asked: the project and the chat the phone was in when it came.
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: text | button | connect | stranger | other
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    body_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Where the one fixed reply goes; cleared once it went or was refused.
+    reply_to_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    received_at: Mapped[str] = mapped_column(String, nullable=False)
+    #: By Meta's clock: a message can come days after it was sent.
+    sent_at: Mapped[str] = mapped_column(String, nullable=False)
+    #: new | held | running | interrupted | done
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    #: The stored question.
+    said_id: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class WhatsAppStranger(Base):
+    """whatsapp_strangers table: that an unknown sender got the fixed reply on
+    a day. Meta's id, hashed with a key, and nothing else. Migration 0049."""
+
+    __tablename__ = "whatsapp_strangers"
+
+    sender_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    replied_on: Mapped[str] = mapped_column(String, nullable=False, index=True)
+
+
+class SiteLog(Base):
+    """site_logs table: a project whose site log takes messages over WhatsApp
+    (app/core/whatsapp/site_log.py). No row: it takes none. Migration 0051."""
+
+    __tablename__ = "site_logs"
+
+    project_id: Mapped[str] = mapped_column(String, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    #: The code in the project's link: its keyed hash to find it by, and
+    #: itself, encrypted, to show the link again.
+    code_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    code_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    opened_by: Mapped[str] = mapped_column(String, nullable=False)
+    opened_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class SiteSender(Base):
+    """site_senders table: a phone that writes, or wrote, to a project's site
+    log. It needs no account. Migration 0051."""
+
+    __tablename__ = "site_senders"
+    __table_args__ = (UniqueConstraint("project_id", "wa_user_id", name="uq_site_senders_project_person"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    #: Meta's id of the person.
+    wa_user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    name_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shown_tail: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: active | left | blocked. A person is active in one project at a time.
+    state: Mapped[str] = mapped_column(String, nullable=False)
+    #: When the phone sent the message that brought it in, and the one after
+    #: which it wrote here no more. A message that comes late is placed by
+    #: when it was sent: it belongs to the log its phone wrote to then.
+    joined_at: Mapped[str] = mapped_column(String, nullable=False)
+    left_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class SiteEntry(Base):
+    """site_entries table: one message a person on site sent to a project's
+    site log, encrypted, as they wrote it. Migration 0051."""
+
+    __tablename__ = "site_entries"
+    __table_args__ = (Index("idx_site_entries_project", "project_id", "received_at"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    sender_id: Mapped[str] = mapped_column(String, ForeignKey("site_senders.id", ondelete="CASCADE"), nullable=False)
+    #: Meta's id of the message: the same one never makes two entries.
+    message_id: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    body_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    sent_at: Mapped[str] = mapped_column(String, nullable=False)
+    received_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
 class IngestionJob(Base):

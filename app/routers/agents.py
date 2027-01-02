@@ -295,9 +295,10 @@ async def agent_chat(name: str, req: AgentChatRequest, request: Request, auth: d
     # create/write a victim's private ws-{pid} conversation.
     if req.conversation_id is not None:
         (await _off_loop(_enforce_conversation_access, req.conversation_id, auth))
-    from app.core import projects as _scope_store
+    from app.core import projects as _scope_store, turn_facts
     # Only this session's files (and the project's own) are in scope.
     _scope_store.bind_session_scope(req.conversation_id, auth.get("user_id"))
+    turn_facts.of_chat(await _off_loop(agent_memory.taught_nothing, req.conversation_id))
 
     # Pilot: resolve the master-corpus alias to its backing source corpus so
     # retrieval and storage use the existing full-drive index without
@@ -408,9 +409,10 @@ async def agent_chat_stream(name: str, request: Request, auth: dict = Depends(re
     # attacker cannot create/write a victim's private ws-{pid} conversation.
     if conversation_id is not None:
         (await _off_loop(_enforce_conversation_access, conversation_id, auth))
-    from app.core import projects as _scope_store
+    from app.core import projects as _scope_store, turn_facts
     # Only this session's files (and the project's own) are in scope.
     _scope_store.bind_session_scope(conversation_id, auth.get("user_id"))
+    turn_facts.of_chat(await _off_loop(agent_memory.taught_nothing, conversation_id))
     from app.core.privileges import raise_if_inaccessible_document_ids
     raise_if_inaccessible_document_ids(auth, {"document_ids": body.get("document_ids") or []})
 

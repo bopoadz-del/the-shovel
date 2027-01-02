@@ -12,20 +12,22 @@ app/core/timed_runner.py is what runs them.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
 from sqlalchemy import func, or_, select, text as sql_text, update
 from sqlalchemy.exc import IntegrityError
 
-from app.core import features, turn_facts
-from app.core.db import SessionLocal, engine, get_database_url
-from app.core.models import TimedAction, TimedActionRun
+from app.core import deliveries, features, turn_facts
+from app.core.db import SessionLocal, add_missing_columns, engine, get_database_url
+from app.core.models import Delivery, TimedAction, TimedActionRun
 
 FEATURE = features.register(features.Feature("scheduler", "SCHEDULER_ENABLED"))
 turn_facts.dated_by(FEATURE.name)
@@ -54,6 +56,7 @@ MAX_FAILURES = 3
 MISSED_LISTED = 20
 
 _initialized_for_url: Optional[str] = None
+_init_lock = threading.Lock()
 
 
 class NotPossible(ValueError):
@@ -68,10 +71,13 @@ def init_db() -> None:
         return
     from app.core.users import init_db as init_users
 
-    init_users()
-    TimedAction.__table__.create(bind=engine, checkfirst=True)
-    TimedActionRun.__table__.create(bind=engine, checkfirst=True)
-    _initialized_for_url = url
+    with _init_lock:  # two first calls at once must not both create them
+        init_users()
+        deliveries.init_db()
+        TimedAction.__table__.create(bind=engine, checkfirst=True)
+        add_missing_columns("timed_actions", deliver_to="TEXT NOT NULL DEFAULT '[]'")  # Alembic 0050
+        TimedActionRun.__table__.create(bind=engine, checkfirst=True)
+        _initialized_for_url = url
 
 
 def utc(moment: datetime) -> str:
@@ -185,9 +191,9 @@ def _parts(rule: str) -> Dict[str, str]:
         until = _UNTIL.fullmatch(parts["UNTIL"])
         if not until:
             raise NotPossible("UNTIL is in the user's own clock time: YYYYMMDD or YYYYMMDDTHHMMSS, with no Z.")
-        if int(until[1]) + _SHIFT > 9999:  # past every year there is; the day must still be one
+        if int(until[1]) + _SHIFT > 9999:  # past every year there is; it must still be a time
             try:
-                datetime.strptime(until[1] + until[2], "%Y%m%d")
+                datetime.strptime(until[1] + until[2] + (until[3] or "000000"), "%Y%m%d%H%M%S")
             except ValueError as exc:
                 raise NotPossible(_NOT_READ) from exc
             del parts["UNTIL"]
@@ -300,10 +306,46 @@ def checked(fields: Dict[str, Any], now: Optional[datetime] = None,
             "time_zone": zone, "next": upcoming}
 
 
+def places_for(user_id: str, kinds: Any, before: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
+    """The places a result is to go to, of the kinds the user named: which
+    phone it is, and how the card says it. None named (``kinds`` None) is the
+    item's own when it is being changed, those that are still connected, and
+    nowhere otherwise."""
+    connected = {p.kind: {"kind": p.kind, "target": p.target, "shown": p.shown} for p in deliveries.places(user_id)}
+    if kinds is None:
+        return [p for p in (before or {}).get("deliver_to", [])
+                if connected.get(p["kind"], {}).get("target") == p["target"]]
+    if not isinstance(kinds, list) or any(k not in connected for k in kinds):
+        raise NotPossible("That place is not connected. " + (
+            f"Connected: {', '.join(sorted(connected))}." if connected else "None is connected."))
+    return [connected[k] for k in dict.fromkeys(kinds)]
+
+
+def still_goes_to(run_id: str, kind: str, target: str) -> bool:
+    """The run's item is still there, on or done, and still sends there."""
+    init_db()
+    with SessionLocal() as session:
+        run = session.get(TimedActionRun, run_id)
+        item = session.get(TimedAction, run.action_id) if run is not None else None
+        return item is not None and item.state in (ON, OVER) and any(
+            (p["kind"], p["target"]) == (kind, target) for p in json.loads(item.deliver_to))
+
+
 # -- a user's items ------------------------------------------------------
 
 def _dict(row: Any) -> Dict[str, Any]:
-    return {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    out = {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    if "deliver_to" in out:
+        places = _of_blocks_on(out.pop("deliver_to"))
+        if deliveries.any_on():
+            out["deliver_to"] = places
+    return out
+
+
+def _of_blocks_on(deliver_to: Optional[str], on: bool = True) -> List[Dict[str, str]]:
+    """An item's places of the blocks that are on, or of those that are off:
+    a place of a block that is off is kept and neither told nor used."""
+    return [p for p in json.loads(deliver_to or "[]") if deliveries.on(p["kind"]) is on]
 
 
 def _one_at_a_time(session, user_id: str) -> None:
@@ -335,9 +377,11 @@ def get(item_id: str, user_id: str) -> Optional[Dict[str, Any]]:
 
 
 def save(user_id: str, project_id: str, fields: Dict[str, Any], item_id: Optional[str] = None,
-         now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+         now: Optional[datetime] = None, deliver_to: Optional[List[Dict[str, str]]] = None,
+         dropped: Sequence[Dict[str, str]] = ()) -> Optional[Dict[str, Any]]:
     """Save a new item, or change the user's item ``item_id``, and turn it on.
-    None when there is no such item of this user."""
+    ``deliver_to`` is ``places_for``'s; None keeps what the item has, without
+    those ``dropped``. None when there is no such item of this user."""
     init_db()
     now = _now(now)
     with SessionLocal() as session:
@@ -354,6 +398,12 @@ def save(user_id: str, project_id: str, fields: Dict[str, Any], item_id: Optiona
         for name, value in {**good, "state": ON, "reason": None, "failures": 0,
                             "next_run_at": utc(upcoming[0]), "updated_at": utc(now)}.items():
             setattr(row, name, value)
+        if deliver_to is not None:
+            row.deliver_to = json.dumps([*deliver_to, *_of_blocks_on(row.deliver_to, on=False)], ensure_ascii=False)
+        elif dropped:
+            gone = {(p["kind"], p["target"]) for p in dropped}
+            row.deliver_to = json.dumps([p for p in json.loads(row.deliver_to or "[]")
+                                         if (p["kind"], p["target"]) not in gone], ensure_ascii=False)
         session.commit()
         return _dict(row)
 
@@ -468,7 +518,14 @@ def runs(item_id: str, user_id: str, limit: int = 50) -> Optional[List[Dict[str,
         rows = session.execute(select(TimedActionRun).where(
             TimedActionRun.action_id == item_id, TimedActionRun.user_id == user_id).order_by(
                 TimedActionRun.due_at.desc()).limit(limit)).scalars().all()
-        return [{**shown_run(_dict(r)), "due_shown": in_zone(moment(r.due_at), item["time_zone"])} for r in rows]
+        found = [_dict(r) for r in rows]
+    answers = [r["message_id"] for r in found if r["message_id"]]
+    sent: Dict[str, List[Dict[str, Any]]] = {}
+    for row in deliveries.of_answers(user_id, Delivery.message_id.in_(answers)) if answers else []:
+        sent.setdefault(row["message_id"], []).append(
+            {k: v for k, v in deliveries.shown(row).items() if k in ("id", "kind", "state", "reason", "again")})
+    return [{**shown_run(r), "due_shown": in_zone(moment(r["due_at"]), item["time_zone"]),
+             **({"deliveries": sent.get(r["message_id"], [])} if deliveries.any_on() else {})} for r in found]
 
 
 def listing(user_id: str, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -667,6 +724,14 @@ def finish(run: Dict[str, Any], state: str, reason: Optional[str] = None, messag
                 update(TimedActionRun).where(*_held(run)).values(**values)).rowcount:
             session.rollback()
             return False
+        if state == DONE and message_id and item.state in (ON, OVER):
+            # In the transaction that ends the run: one row for each place the
+            # user chose for this item, which its sender takes from there.
+            for place in _of_blocks_on(item.deliver_to):
+                session.add(deliveries.row_of(
+                    f"{run['id']}:{place['kind']}:{place['target']}", place["kind"], item.user_id,
+                    project_id=item.project_id, conversation_id=run["conversation_id"], message_id=message_id,
+                    target=place["target"], now=now))
         if state in (DONE, NEEDS_YOU):
             item.failures = 0
         elif state == FAILED:
@@ -683,7 +748,7 @@ def outcome(turn_end: Optional[Dict[str, Any]]) -> str:
     """How a run ended, from how its turn ended: the one rule, for a turn that
     just ended and for one found after a crash. An answer stored with no
     ending was stopped, or its ending is not known."""
-    if turn_end is None:
+    if turn_end is None or "complete" not in turn_end:
         return STOPPED
     if turn_end.get("ended") == "asked_input":
         return NEEDS_YOU

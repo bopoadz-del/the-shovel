@@ -13,7 +13,7 @@ from typing import Any, Dict
 from fastapi import HTTPException
 
 from app.agents.core.tool_registry import ToolCall, tool
-from app.core import confirm, features, llm_memory, projects, timed_actions as store, turn_facts
+from app.core import confirm, deliveries, features, llm_memory, projects, timed_actions as store, turn_facts
 from app.core.offload import off_loop
 from app.core.privileges import caller_user
 from app.core.users import SYSTEM_USER_ID
@@ -32,6 +32,12 @@ def _open_project(project_id: str, user_id: str) -> None:
         raise HTTPException(403, "You can no longer open this project.")
 
 
+def _promised(payload: Dict[str, Any]) -> list:
+    """Where the card says its results also go: the places the user named, or
+    those the item had. A card from before there were places says none."""
+    return payload.get("deliver_to") or payload.get("kept") or []
+
+
 def _check(payload: Dict[str, Any], auth: Dict[str, Any]) -> None:
     """It may still be saved now: the project, the item it replaces, the time."""
     _open_project(payload["project_id"], auth["user_id"])
@@ -42,6 +48,13 @@ def _check(payload: Dict[str, Any], auth: Dict[str, Any]) -> None:
             raise HTTPException(409, "The item this was to replace is gone. Prepare it again.")
     try:
         store.checked(payload["fields"], before=before)
+        now_there = {(p.kind, p.target) for p in deliveries.places(auth["user_id"])}
+        promised = {(p["kind"], p["target"]) for p in _promised(payload)}
+        if promised - now_there:
+            raise store.NotPossible("The phone or place it was to send to is no longer connected.")
+        if payload.get("deliver_to") is None and promised - {
+                (p["kind"], p["target"]) for p in (before or {}).get("deliver_to", [])}:
+            raise store.NotPossible("Where its results go was changed since.")
     except store.NotPossible as exc:
         raise HTTPException(409, f"{exc} Prepare it again.") from exc
 
@@ -50,7 +63,7 @@ async def _do(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
     payload = row["payload"]
     try:
         item = await off_loop(store.save, auth["user_id"], payload["project_id"], payload["fields"],
-                              payload["replaces"])
+                              payload["replaces"], None, payload.get("deliver_to"), payload.get("dropped") or ())
     except store.NotPossible as exc:
         raise confirm.NotDone(str(exc)) from exc
     if item is None:
@@ -63,16 +76,21 @@ async def _do(row: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
 confirm.register(confirm.Kind(CARD_KIND, store.FEATURE.name, _check, _do))
 
 
-def card_for(fields: Dict[str, Any], upcoming: list, replaces: str) -> Dict[str, Any]:
-    """The card, from what will be saved. The question is shown whole."""
+def card_for(fields: Dict[str, Any], upcoming: list, replaces: str, deliver_to: list = (),
+             no_more: list = (), named: bool = False) -> Dict[str, Any]:
+    """The card, from what will be saved. The question is shown whole, and so
+    is a place the item had and will not have any more. Its form has the places
+    only when the user ``named`` them: else it shows the item's as they are then."""
     zone = fields["time_zone"]
     rows = [["Question", fields["question"]],
             ["Repeats", store.repeat_words(fields["repeat_rule"])],
             ["Time zone", zone],
-            *[["Next" if nth == 0 else "Then", store.in_zone(t, zone)] for nth, t in enumerate(upcoming)]]
+            *[["Next" if nth == 0 else "Then", store.in_zone(t, zone)] for nth, t in enumerate(upcoming)],
+            *[["Also goes to", f"{p['shown']}, after every run"] for p in deliver_to],
+            *[["No longer goes to", p["shown"]] for p in no_more]]
     return {"title": fields["title"], "rows": rows, "button": "Start",
             "note": "This replaces the item you have now." if replaces else "",
-            "edit": {**fields, "replaces": replaces}}
+            "edit": {**fields, "replaces": replaces, **({"deliver_to": list(deliver_to)} if named else {})}}
 
 
 def _fn(name: str, description: str, properties: Dict[str, Any], required: list) -> Dict[str, Any]:
@@ -118,6 +136,9 @@ SET_SCHEMA = _fn(
                      "the user's own. The shortest gap is 60 minutes."},
      "time_zone": {"type": "string", "description":
                    "The IANA name of the user's zone when they named another one than this turn's; otherwise left out."},
+     "deliver_to": {"type": "array", "items": {"type": "string"}, "description":
+                    "Where each result also goes, by the kinds that timed_actions lists as connected (the places the "
+                    "user connected): only when the user asked for it there. Otherwise left out; the result is in the Scheduler either way."},
      "replaces": {"type": "string", "description": "The id of the item this changes, which runs until Start is pressed."}},
     ["title", "question", "first_local"])
 
@@ -137,8 +158,11 @@ async def handle_timed_actions(call: ToolCall) -> dict:
     except store.NotPossible as exc:
         return _refused(call, str(exc))
     items = await off_loop(store.listing, user_id, projects.ui_project_id(call.project_id))
-    return {"name": call.name, "ok": True, "result": {"status": "success", "items": [
+    connected = await off_loop(deliveries.places, user_id)
+    return {"name": call.name, "ok": True, "result": {"status": "success", **({"connected": [
+        {"kind": p.kind, "name": p.name} for p in connected]} if connected else {}), "items": [
         {**{k: i[k] for k in ("id", *_FIELDS, "state", "reason", "next_run_at")},
+         **({"deliver_to": [p["kind"] for p in i["deliver_to"]]} if "deliver_to" in i else {}),
          "last_run": {k: i["last_run"][k] for k in ("due_at", "state", "reason")} if i["last_run"] else None}
         for i in items]}}
 
@@ -149,6 +173,8 @@ async def handle_timed_actions(call: ToolCall) -> dict:
               "first_local": Param(label="first time, on the user's clock", kind="text", required=True),
               "repeat_rule": Param(label="repeat rule", kind="text", required=False),
               "time_zone": Param(label="time zone", kind="text", required=False),
+              "deliver_to": Param(label="where each result also goes", kind="list", required=False,
+                                  available=deliveries.any_on),
               "replaces": Param(label="id of the item it replaces", kind="text", required=False)},
       available=_available, opens_no_document=True,
       when_to_use="The user wants a question asked again later, at a time or on a repeat they state.",
@@ -177,10 +203,16 @@ async def handle_set_timed_action(call: ToolCall) -> dict:
             raise store.NotPossible(
                 f"The user did not write {', '.join(written_in_full(f) for f in untold)}. Leave it out, or ask the user.")
         upcoming = good.pop("next")
+        # None named says nothing of places: the item keeps what it has when Start is pressed.
+        named = args.get("deliver_to") is not None
+        deliver_to = await off_loop(store.places_for, user_id, args.get("deliver_to"), before)
+        goes = {(p["kind"], p["target"]) for p in deliver_to}
+        no_more = [p for p in (before or {}).get("deliver_to", []) if (p["kind"], p["target"]) not in goes]
         await off_loop(_open_project, project_id, user_id)
         row = await off_loop(confirm.propose, CARD_KIND, user_id, project_id, call.conversation_id,
-                             {"project_id": project_id, "fields": good, "replaces": replaces},
-                             card_for(good, upcoming, replaces))
+                             {"project_id": project_id, "fields": good, "replaces": replaces,
+                              **({"deliver_to": deliver_to} if named else {"deliver_to": None, "kept": deliver_to, "dropped": no_more})},
+                             card_for(good, upcoming, replaces, deliver_to, no_more, named))
     except store.NotPossible as exc:
         return _refused(call, f"{exc} Nothing was prepared.")
     except HTTPException as exc:

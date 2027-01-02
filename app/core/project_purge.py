@@ -19,10 +19,10 @@ import os
 import shutil
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from sqlalchemy import column, delete, inspect, table
+from sqlalchemy import column, delete, inspect, or_, table, update
 
 from app.core import byte_store, jsonl_events, projects
-from app.core.models import AuditEvent, Conversation
+from app.core.models import AuditEvent, Conversation, WhatsAppInbound, WhatsAppLink
 
 logger = logging.getLogger(__name__)
 
@@ -192,9 +192,18 @@ def delete_project_rows(session: Any, project_id: str, conversation_ids: List[st
     removed = int(session.execute(
         delete(Conversation).where(Conversation.id.in_(conversation_ids))).rowcount or 0)
     for (_schema, name), columns in inspect(session.connection()).get_multi_columns().items():
+        if name in (WhatsAppLink.__tablename__, WhatsAppInbound.__tablename__):
+            continue
         if name == AuditEvent.__tablename__ or not any(c["name"] == "project_id" for c in columns):
             continue
-        rows = table(name, column("project_id"))
+        rows = table(name, column("project_id"), column("conversation_id"))
         removed += int(session.execute(
             delete(rows).where(rows.c.project_id == project_id)).rowcount or 0)
+    # A person's phone only asks in this project, so it stays. It is moved first: a message that is being
+    # stored holds it, and is seen by the next statement. No word of the project's chats is left.
+    session.execute(update(WhatsAppLink).where(WhatsAppLink.project_id == project_id).values(
+        project_id=None, conversation_id=None))
+    session.execute(update(WhatsAppInbound).where(or_(
+        WhatsAppInbound.project_id == project_id, WhatsAppInbound.conversation_id.in_(conversation_ids))).values(
+            body_enc=None, state="done", project_id=None, conversation_id=None))
     return removed

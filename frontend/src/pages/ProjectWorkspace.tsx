@@ -10,15 +10,22 @@ import AppHeader from '../components/AppHeader'
 import { type Project } from './ProjectCard'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, ApiError } from '../lib/api'
 import { getToken } from '../lib/token'
-import { fetchBlocksOn, hasCards, isOn, SCHEDULER, zoneToSend } from '../chat/blocks'
+import { fetchBlocksOn, hasCards, isOn, SCHEDULER, sendsOut, SITE_LOG, WHATSAPP, zoneToSend } from '../chat/blocks'
 import ConfirmCards from '../chat/ConfirmCard'
 import type { WaitingCard } from '../chat/confirmations.js'
 import { useConfirmations } from '../chat/useConfirmations'
+import Deliveries from '../chat/Deliveries'
+import { deliveriesOf } from '../chat/deliveries.js'
+import { useDeliveries } from '../chat/useDeliveries'
 import { exportEndpointForWorkspace } from '../lib/exportEndpoint'
 import { ReconnectGaveUp, sendWithReconnect } from '../lib/reconnect'
 import WorkspaceShell from '../layout/WorkspaceShell'
 import LeftPanel from '../layout/LeftPanel'
 import CalendarPanel from '../project/CalendarPanel'
+import Modal from '../components/Modal'
+import WhatsAppAllowance from '../project/WhatsAppAllowance'
+import SiteLogPanel from '../project/SiteLogPanel'
+import WhatsAppPanel from '../account/WhatsAppPanel'
 import TimedActionsPanel from '../project/TimedActionsPanel'
 import { useTimedActions } from '../project/useTimedActions'
 import RightPanel from '../layout/RightPanel'
@@ -1047,6 +1054,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
   const [rightExpanded, setRightExpanded] = useState(false)
   const [driveModalOpen, setDriveModalOpen] = useState(false)
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [whatsappOpen, setWhatsappOpen] = useState(false)
   // The Scheduler, open on the list or on a card of the chat being edited.
   const [scheduler, setScheduler] = useState<{ card: WaitingCard | null } | null>(null)
   const [previewRequest, setPreviewRequest] = useState<{ docId: string; nonce: number } | null>(null)
@@ -1276,6 +1284,8 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     return turn && turn.convId === convId ? turn : null
   }, [])
 
+  // How many answers came to the page from the server's store, not streamed.
+  const [landed, setLanded] = useState(0)
   const waitForStoredAnswerOf = useCallback((convId: string, minUserRows: number) => {
     const generation = ++storedAnswerWaitRef.current
     void waitForStoredAnswer({
@@ -1300,7 +1310,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
         return
       }
       const kept = historyBelongsToSession(convId, activeIdRef.current, rows)
-      if (kept) setMessages(kept)
+      if (kept) {
+        setMessages(kept)
+        setLanded((n) => n + 1)
+      }
     })
   }, [fetchSessionRows, turnInFlight])
 
@@ -1393,6 +1406,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
     }
   }, [])
   const confirmations = useConfirmations(conversationId, hasCards(blocksOn), streaming)
+  const deliveries = useDeliveries(conversationId, sendsOut(blocksOn), streaming, landed)
   const timed = useTimedActions(id, isOn(blocksOn, SCHEDULER))
 
   const openConversation = useCallback((convId: string) => {
@@ -2171,6 +2185,7 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           activeProjectName={projectName}
           onOpenCalendar={() => setCalendarOpen(true)}
           onOpenScheduler={isOn(blocksOn, SCHEDULER) ? () => setScheduler({ card: null }) : undefined}
+          onOpenWhatsApp={isOn(blocksOn, WHATSAPP) ? () => setWhatsappOpen(true) : undefined}
           newResults={timed.newResults}
           messageCount={messages.length}
           onExportConversation={exportConversation}
@@ -2251,6 +2266,10 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
                 onEdit={(card) => setScheduler({ card })}
               />
             ) : undefined}
+            deliveriesOf={(storedId) => {
+              const rows = deliveriesOf(deliveries.rows, storedId)
+              return rows.length ? <Deliveries rows={rows} onChanged={deliveries.changed} /> : null
+            }}
             onExport={(descriptor) => {
               // Data-backed download offer (e.g. cost BOQ / A1–A9 Word). The
               // descriptor's endpoint is server-relative; generation happens
@@ -2382,52 +2401,33 @@ function ProjectWorkspaceInner({ id }: { id: string | undefined }) {
           </div>
           <div className="ws-modal__body">
             <CalendarPanel projectId={id ?? ''} />
+            {isOn(blocksOn, WHATSAPP) && <WhatsAppAllowance projectId={id ?? ''} />}
+            {isOn(blocksOn, SITE_LOG) && <SiteLogPanel projectId={id ?? ''} />}
           </div>
         </div>
       </div>
     )}
     {scheduler && (
-      <div
-        className="ws-modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Scheduler"
-        onClick={(ev) => {
-          if (ev.target === ev.currentTarget) setScheduler(null)
-        }}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Escape') setScheduler(null)
-        }}
-      >
-        <div className="ws-modal">
-          <div className="ws-modal__head">
-            <span className="ws-modal__title">Scheduler</span>
-            <button
-              type="button"
-              className="ws-modal__close"
-              onClick={() => setScheduler(null)}
-              aria-label="Close"
-            >
-              ×
-            </button>
-          </div>
-          <div className="ws-modal__body">
-            <TimedActionsPanel
-              projectId={id ?? ''}
-              held={timed}
-              start={scheduler.card?.card?.edit}
-              onSaved={() => {
-                // Saved here, so the card it came from has nothing left to start.
-                if (scheduler.card) void confirmations.remove(scheduler.card)
-              }}
-              onOpenChat={(chat) => {
-                setScheduler(null)
-                handleSelectConversation(chat)
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      <Modal title="Scheduler" onClose={() => setScheduler(null)}>
+        <TimedActionsPanel
+          projectId={id ?? ''}
+          held={timed}
+          start={scheduler.card?.card?.edit}
+          onSaved={() => {
+            // Saved here, so the card it came from has nothing left to start.
+            if (scheduler.card) void confirmations.remove(scheduler.card)
+          }}
+          onOpenChat={(chat) => {
+            setScheduler(null)
+            handleSelectConversation(chat)
+          }}
+        />
+      </Modal>
+    )}
+    {whatsappOpen && (
+      <Modal title="WhatsApp" onClose={() => setWhatsappOpen(false)}>
+        <WhatsAppPanel onChanged={() => void timed.reload()} />
+      </Modal>
     )}
     {driveModalOpen && (
       <div

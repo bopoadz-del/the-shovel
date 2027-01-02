@@ -1,4 +1,5 @@
-"""One pass that removes what is over: cards past their date and their files.
+"""One pass that removes what is over: cards past their date and their
+files, and what waited too long to be sent.
 The hourly loop in app/main.py calls it. It asks no switch: what a card holds
 must not stay because a block was turned off. Each part is on its own, so a fault in one never stops the next."""
 from __future__ import annotations
@@ -6,12 +7,15 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, List, Tuple
 
-from app.core import confirm
+from app.core import confirm, deliveries
+from app.core.whatsapp import store as whatsapp
 
 logger = logging.getLogger(__name__)
 
 _PARTS: List[Tuple[str, Callable[[], Any]]] = [
     ("confirmations", confirm.clean_up),
+    ("deliveries", deliveries.clean_up),
+    ("whatsapp", whatsapp.clean_up),
 ]
 
 

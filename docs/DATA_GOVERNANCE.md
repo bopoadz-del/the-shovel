@@ -19,6 +19,32 @@ host; uploaded document **files** still live under `DATA_DIR` unless you mount
 object storage separately. There is no third-party data processor for chat
 inference beyond the LLM providers you configure.
 
+What a block sends off the platform for a user is recorded in the `deliveries`
+table: ids, counts, a state and a reason code, never contents. A row goes with
+its user or its project.
+
+WhatsApp keeps, and the hourly clean-up removes the old rows of whether it is
+on or off:
+
+| Table | What it holds | How long |
+|-------|---------------|----------|
+| `whatsapp_links` | The one phone a user connected: Meta's id of the person, the number encrypted, its last four digits, the project and chat it asks in | Until it is disconnected; one that was not finished, until the next hourly clean-up after its code ran out |
+| `whatsapp_projects` | Which projects may go there, who allowed it and when | Until it is withdrawn |
+| `whatsapp_inbound` | One row for each message, by Meta's id of it hashed with a key: the id itself can be read back to the number. A connected user's words are encrypted and cleared once they are stored in the chat; an unknown sender's words are never stored, and the address for the fixed reply goes once the reply went or was refused | 30 days |
+| `whatsapp_strangers` | That an unknown sender got the fixed reply that day: Meta's id, hashed with a key | 30 days |
+| `site_logs` | Which projects take messages from site, who opened it and when, and the code of the project's link, encrypted | Until it is closed |
+| `site_senders` | A phone that writes or wrote to a project's site log, with no account: Meta's id of the person, their WhatsApp name and number encrypted, the number's last four digits. The project's owner and admins see the number | With the project |
+| `site_entries` | What that person sent, encrypted, with when it was sent. Read by everyone who can open the project, and by the model in that project's chats | With the project |
+
+The hourly clean-up removes the old rows whether the block is on or off.
+Questions from WhatsApp are kept out of the answer dataset, the learning
+records and the training rows.
+
+A site log (`SITE_LOG_ENABLED`) takes in what people who are not users of the
+platform send. Nothing is sent back to them: no reply, and nothing of the
+project. That their name and number are kept with each message is for the
+project to say where it shares the link.
+
 ## Encryption at rest
 
 Uploaded document files in `DATA_DIR` can be encrypted at rest with symmetric

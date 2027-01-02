@@ -180,6 +180,9 @@ class ToolSpec:
     #: A turn nobody is present at (app.core.turn_facts) may use it; any other
     #: storing tool is held back from such a turn.
     stores_in_chat: bool = False
+    #: It reads and does not calculate: what it returns is credited in the
+    #: answer's own words, and no line is added under the answer for it.
+    reads: bool = False
 
 
 _TOOLS: Dict[str, ToolSpec] = {}
@@ -197,7 +200,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
          own_working: bool = False,
          available: Optional[Callable[[], bool]] = None,
          private: bool = False, opens_no_document: bool = False,
-         stores_in_chat: bool = False) -> Callable[[Handler], Handler]:
+         stores_in_chat: bool = False, reads: bool = False) -> Callable[[Handler], Handler]:
     from app.lib.formula_registry import declared_examples
 
     if owner not in OWNERS:
@@ -218,6 +221,8 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
         raise ValueError(f"tool {name!r}: only a tool that stores can say that it stores in its chat alone")
     if stores and params is None:
         raise ValueError(f"tool {name!r} stores, so it declares its parameters and which are required")
+    if reads and (kind or stores):
+        raise ValueError(f"tool {name!r}: a tool that only reads has no result kind of its own and stores nothing")
     codes = _reason_codes("tool", name, reason_codes)
     if error_language:
         from app.agents.core import computed_answer
@@ -238,7 +243,7 @@ def tool(name: str, *, owner: str, display_name: str, stores: bool,
                                 bool(driver), (driver_instead or "").strip(),
                                 (error_language or "").strip(), stores, own_working,
                                 available, bool(private), bool(opens_no_document),
-                                bool(stores_in_chat))
+                                bool(stores_in_chat), bool(reads))
         return fn
     return register
 
@@ -486,6 +491,29 @@ def is_available(spec: Optional[ToolSpec]) -> bool:
     """Whether the tool's block is switched on now (``ToolSpec.available``).
     A tool that declares nothing is always there."""
     return spec is None or spec.available is None or bool(spec.available())
+
+
+def params_of(spec: Optional[ToolSpec]) -> Dict[str, Any]:
+    """The tool's parameters without those of a block that is off."""
+    return {name: p for name, p in ((spec.params if spec else None) or {}).items()
+            if getattr(p, "available", None) is None or p.available()}
+
+
+def schema_of(spec: Optional[ToolSpec]) -> Optional[Dict[str, Any]]:
+    """The tool's declared schema as it is offered now (``params_of``)."""
+    schema = spec.schema if spec else None
+    off = set(((spec.params if spec else None) or {})) - set(params_of(spec))
+    if not schema or not off:
+        return schema
+    function = schema["function"]
+    kept = {n: p for n, p in function["parameters"]["properties"].items() if n not in off}
+    return {**schema, "function": {**function, "parameters": {**function["parameters"], "properties": kept}}}
+
+
+def params_off() -> List[str]:
+    """The parameters that are not offered now, each as ``tool:parameter``."""
+    load()
+    return sorted(f"{n}:{p}" for n, s in _TOOLS.items() for p in set(s.params or {}) - set(params_of(s)))
 
 
 def held_back(spec: Optional[ToolSpec]) -> bool:

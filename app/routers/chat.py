@@ -1553,13 +1553,14 @@ async def open_turn(auth: Dict[str, Any], body: Any, *, headers: Mapping[str, st
     if conversation_id is not None:
         (await _off_loop(_enforce_conversation_access, conversation_id, auth))
     # The turn may be started twice below; its question is stored once.
-    from app.core import agent_memory
+    from app.core import agent_memory, turn_facts
     agent_memory.one_question()
     # The turn's chat session: only its files (and the project's own) are
     # listed or searched while it runs, the attachment lookup below included
     # (projects.document_in_scope). Set in the request's context, which the
     # stream inherits.
     projects_store.bind_session_scope(conversation_id, user_id)
+    turn_facts.of_chat(await _off_loop(agent_memory.taught_nothing, conversation_id))
 
     # ── S4: resolve the composer's `[attached: X]` marker(s) server-side.
     # Gated on project OWNERSHIP first — marker resolution lists the project's

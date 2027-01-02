@@ -5,12 +5,12 @@ route answers 404 while the block is off, and for another user's item.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app.core import features, projects, timed_actions as store
+from app.core import deliveries, features, projects, timed_actions as store
 from app.core.offload import off_loop
 from app.dependencies import require_user
 
@@ -32,6 +32,8 @@ class Item(BaseModel):
     first_local: str = ""
     repeat_rule: str = ""
     time_zone: str = ""
+    #: The kinds of places each result also goes to; left out, an item keeps its own.
+    deliver_to: Optional[List[str]] = None
 
 
 class NewItem(Item):
@@ -58,22 +60,34 @@ async def _open(project_id: str, user_id: str) -> None:
         raise HTTPException(404, "Not found")
 
 
+async def _save(user_id: str, project_id: str, item: Item, item_id: Optional[str]) -> Dict[str, Any]:
+    def save() -> Optional[Dict[str, Any]]:
+        # None named leaves the item's own as they are, also one not connected now.
+        places = None if item.deliver_to is None else store.places_for(user_id, item.deliver_to)
+        return store.save(user_id, project_id, item.model_dump(exclude={"project_id", "deliver_to"}), item_id,
+                          None, places)
+
+    return await _done(save)
+
+
 @router.get("")
 async def list_items(project_id: Optional[str] = Query(None), auth: dict = Depends(_person)):
-    return {"items": await off_loop(store.listing, auth["user_id"], project_id)}
+    places = await off_loop(deliveries.places, auth["user_id"])
+    return {"items": await off_loop(store.listing, auth["user_id"], project_id),
+            **({"places": [{"kind": p.kind, "target": p.target, "shown": p.shown} for p in places]} if places else {})}
 
 
 @router.post("")
 async def add_item(item: NewItem, auth: dict = Depends(_person)):
     await _open(item.project_id, auth["user_id"])
-    return await _done(store.save, auth["user_id"], item.project_id, item.model_dump(exclude={"project_id"}))
+    return await _save(auth["user_id"], item.project_id, item, None)
 
 
 @router.post("/preview")
 async def preview(item: Preview, auth: dict = Depends(_person)):
     """The next three times, as the panel shows them before Save."""
     before = await _done(store.get, item.id, auth["user_id"]) if item.id else None
-    fields = item.model_dump(exclude={"id"})
+    fields = item.model_dump(exclude={"id", "deliver_to"})
     fields.update(title=fields["title"] or "-", question=fields["question"] or "-")
     good = await _done(store.checked, fields, None, before)
     return {"next": [store.utc(t) for t in good["next"]],
@@ -84,7 +98,7 @@ async def preview(item: Preview, auth: dict = Depends(_person)):
 async def change_item(item_id: str, item: Item, auth: dict = Depends(_person)):
     held = await _done(store.get, item_id, auth["user_id"])
     await _open(held["project_id"], auth["user_id"])
-    return await _done(store.save, auth["user_id"], held["project_id"], item.model_dump(), item_id)
+    return await _save(auth["user_id"], held["project_id"], item, item_id)
 
 
 @router.delete("/{item_id}")
@@ -120,4 +134,7 @@ async def list_runs(item_id: str, auth: dict = Depends(_person)):
     runs = await off_loop(store.runs, item_id, auth["user_id"])
     if runs is None:
         raise HTTPException(404, "Not found")
+    for sent in (d for run in runs for d in run.get("deliveries", []) if d["again"]):
+        row = await off_loop(deliveries.get, sent["id"], auth["user_id"])
+        sent["again"] = row is not None and (await deliveries.shown_to(row, auth))["again"]
     return {"runs": runs}

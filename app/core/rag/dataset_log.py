@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.core import turn_facts
+
 #: Default data-dir, mirroring the app-wide ``DATA_DIR`` convention.
 _DEFAULT_DATA_DIR = "./data"
 
@@ -152,11 +154,14 @@ def append_dataset_record(
     project_id: str,
     record: DatasetRecord,
     base: Path | None = None,
-) -> Path:
+) -> Path | None:
     """Append one record as a JSON line; creates the file's parents.
 
-    Thread-safe within a process via a module lock. Returns the path written.
+    Thread-safe within a process via a module lock. Returns the path written;
+    None for a turn nothing may be learned from.
     """
+    if not turn_facts.may_teach():
+        return None
     stamped = record if record.logged_at else record.with_timestamp()
     path = dataset_log_path(project_id, base=base)
     path.parent.mkdir(parents=True, exist_ok=True)

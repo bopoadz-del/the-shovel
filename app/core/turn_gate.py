@@ -14,6 +14,7 @@ end (``hold_until_done``).
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import logging
 import os
@@ -82,6 +83,23 @@ class Door:
     writing: Any = field(default_factory=threading.Lock, repr=False)
 
 
+@dataclass(eq=False)
+class Mine:
+    """One turn in the hand of who asks it with no page there. A chat can hold
+    another turn of the same user beside it: ``stop`` ends this one alone."""
+    door: Optional[Door] = None
+    task: Optional["asyncio.Task"] = None
+    #: Also before the turn reached the server: it does not run then.
+    stopped: bool = False
+
+    def stop(self) -> None:
+        self.stopped = True
+        _end(self.door, self.task)
+
+
+#: Set by who asks, in the context the turn is opened in.
+MINE: "contextvars.ContextVar[Optional[Mine]]" = contextvars.ContextVar("turn_gate_mine", default=None)
+
 _AT_DOOR: Dict[object, Door] = {}
 
 
@@ -109,6 +127,9 @@ def arrive(key: object, question: str) -> Callable[[], None]:
         return lambda: None
     door = Door(question)
     _AT_DOOR[key] = door
+    mine = MINE.get()
+    if mine is not None:
+        mine.door, door.stopped = door, mine.stopped
 
     def leave() -> None:
         if _AT_DOOR.get(key) is door:
@@ -265,6 +286,9 @@ def hold_until_done(stream: AsyncIterator, release: Callable[[], None],
     _RUNNING.add(task)
     task.add_done_callback(_RUNNING.discard)
     task.add_done_callback(functools.partial(_turn_over, release, leave, queue))
+    mine = MINE.get()
+    if mine is not None:
+        mine.task = task
     if key is not None:
         _BY_KEY[key] = task
         task.add_done_callback(functools.partial(_forget, key))
@@ -280,10 +304,12 @@ def stop(key: object) -> bool:
     not run when it gets one. Pressed again, it does not cut short the work of
     ending the turn.
     """
-    door = at_door(key)
+    return _end(at_door(key), _BY_KEY.get(key))
+
+
+def _end(door: Optional[Door], task: "Optional[asyncio.Task]") -> bool:
     if door is not None:
         door.stopped = True
-    task = _BY_KEY.get(key)
     if task is None or task.done():
         return door is not None
     if not task.cancelling():

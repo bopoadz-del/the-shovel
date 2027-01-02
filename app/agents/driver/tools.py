@@ -57,7 +57,7 @@ def offered(agent: Any, project_id: Optional[str], hat: Optional[str], disciplin
     for name in sorted(names - have):
         spec = tool_registry.get(name)
         if spec is not None and spec.schema:
-            tools.append(spec.schema)
+            tools.append(tool_registry.schema_of(spec))
     from app.agents.driver import catalogue, routes
 
     # What the packs switch off is not offered: one source for the teaching

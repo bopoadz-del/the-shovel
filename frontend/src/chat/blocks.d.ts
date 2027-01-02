@@ -1,5 +1,8 @@
 export declare const EARLIER_CHATS: string
 export declare const SCHEDULER: string
+export declare const WHATSAPP: string
+export declare const SITE_LOG: string
+export declare function sendsOut(blocksOn: readonly string[] | null | undefined): boolean
 export declare function hasCards(blocksOn: readonly string[] | null | undefined): boolean
 export declare const DELETE_ALSO: string
 export declare function fetchBlocksOn(

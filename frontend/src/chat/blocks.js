@@ -8,6 +8,12 @@ export const EARLIER_CHATS = 'earlier_chats'
 /** The block that asks the user's own questions again at set times. */
 export const SCHEDULER = 'scheduler'
 
+/** The block that takes questions and sends results on the user's phone. */
+export const WHATSAPP = 'whatsapp'
+
+/** The block that takes what people on site send to a project's site log. */
+export const SITE_LOG = 'site_log'
+
 /** Blocks whose cards wait for the user's press (GET /v1/confirmations). */
 const HAVE_CARDS = [SCHEDULER]
 
@@ -16,9 +22,17 @@ export function hasCards(blocksOn) {
   return HAVE_CARDS.some((name) => isOn(blocksOn, name))
 }
 
+/** Blocks that send answers out, each recorded (GET /v1/deliveries). */
+const SEND_OUT = [WHATSAPP]
+
+/** True when a block that sends answers out is on: only then is it read. */
+export function sendsOut(blocksOn) {
+  return SEND_OUT.some((name) => isOn(blocksOn, name))
+}
+
 /** Blocks that need the user's time zone on a turn: a date said in the
  *  user's own day, or a time on the user's own clock. */
-const NEED_ZONE = [EARLIER_CHATS, SCHEDULER]
+const NEED_ZONE = [EARLIER_CHATS, SCHEDULER, WHATSAPP, SITE_LOG]
 
 /** The names the server lists as on; [] on any failure, so a block the page
  *  could not confirm stays off. */

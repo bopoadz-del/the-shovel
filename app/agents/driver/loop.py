@@ -19,7 +19,7 @@ from app.agents.core.tool_registry import is_notes
 from app.agents.driver import (
     catalogue, context, llm, render, routes, sheet, sources, step_lines, tools, trace_record, trace_store,
 )
-from app.core import earlier_chats, turn_gate, turn_progress
+from app.core import earlier_chats, turn_facts, turn_gate, turn_progress
 from app.core.llm_memory import nested_deeper_than
 from app.core.offload import off_loop
 
@@ -484,12 +484,12 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     work: Optional[Dict[str, Any]] = None  # the working sheet (sheet_mode only)
     sheet_msg: Dict[str, Any] = {"role": "system", "content": ""}
     question_set = trace_record.UNSET
+    from app.core import agent_memory
+
     if conversation_id and not sheet_mode:
         # A turn off the sheet is stored as the default path stores it: the
         # session list and a reopened session read these rows, and the UI
         # sends every signed-in turn here.
-        from app.core import agent_memory
-
         await off_loop(agent_memory.get_or_create_conversation, conversation_id,
                        getattr(agent, "name", "") or "driver", project_id, owner_id=user_id)
         await off_loop(turn_gate.store_question, door, agent_memory.append_message,
@@ -502,8 +502,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # Stored as the default path stores it at a turn's start (after the
             # door's access check), so the next turn's carry finds the row.
             # Read above first: a row this turn creates carries nothing now.
-            from app.core import agent_memory
-
             await off_loop(agent_memory.get_or_create_conversation, conversation_id,
                            getattr(agent, "name", "") or "driver", project_id, owner_id=user_id)
             # The question is stored up front, as the default path does, so
@@ -1230,7 +1228,8 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
             # user's recent chats, are not kept in any form of the record.
             private_tools=[c["tool"] for c in turn_calls if tool_registry.is_private(c["tool"])],
             private_messages=[m["content"] for m in msgs[1:] if m.get("role") == "system"
-                              and earlier_chats.is_recent_block(m.get("content"))])
+                              and earlier_chats.is_recent_block(m.get("content"))],
+            channel=turn_facts.unteachable() or await off_loop(agent_memory.taught_nothing, conversation_id))
         # The system message is kept once, under its hash; the record carries
         # only the reference (record["full"]["system"]).
         await off_loop(trace_store.put_system, record["full"]["system"],
@@ -1260,8 +1259,6 @@ async def stream(agent: Any, user_message: str, history: Optional[list] = None,
     if conversation_id:
         # The words the user got, stored under the session: a reopened
         # session shows this turn, and the session list has its name.
-        from app.core import agent_memory
-
         # Stored with where each figure came from, the record the end event
         # carries: a reopened chat shows "Why this answer" as the live one did.
         # Through the door: a Stop that came first has stored what was shown.

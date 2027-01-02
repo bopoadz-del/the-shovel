@@ -53,6 +53,30 @@ def current() -> Facts:
     return _CURRENT.get()
 
 
+#: The channel of an earlier question in this turn's chat that nothing may be
+#: learned from; "" when there is none.
+_CHAT: contextvars.ContextVar[str] = contextvars.ContextVar("turn_facts_chat", default="")
+
+
+def of_chat(channel: str) -> contextvars.Token:
+    """Each door of a turn says here what its chat holds
+    (``agent_memory.taught_nothing``): the whole chat goes to the model with
+    every turn. What the turn starts, a specialist's turn too, inherits it."""
+    return _CHAT.set(channel)
+
+
+def unteachable() -> str:
+    """The channel for which nothing of this turn may be kept to learn from,
+    its own or its chat's: what came over WhatsApp. Else "". What a user
+    presses on the page about an answer (a verdict, a corrected route) is a
+    request of its own, and is kept as their own word."""
+    return WHATSAPP if current().channel == WHATSAPP else _CHAT.get()
+
+
+def may_teach() -> bool:
+    return not unteachable()
+
+
 def dated_by(feature: str) -> None:
     """While ``feature`` is on, a page turn carries the date and time."""
     _DATED_BY.add(feature)
