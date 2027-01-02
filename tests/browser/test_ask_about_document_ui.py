@@ -18,7 +18,7 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Page, expect  # noqa: E402
 
-from tests.browser.test_ui_phys_nightly import _create_project, _login
+from tests.browser.test_ui_phys_nightly import _create_project, _login, _show_documents
 
 pytestmark = pytest.mark.browser
 
@@ -39,6 +39,7 @@ def _upload_own(page: Page, tmp_path, docs: dict[str, str]) -> dict[str, str]:
     """Add the test's own two files to the project; return name -> document id.
     "+ Upload file" attaches to the open chat (W2), and a chat's file is never
     in the project's list (#451); "+ Add to project" is the project path."""
+    _show_documents(page)
     picker = page.locator("#doc-project-file-input")
     ids: dict[str, str] = {}
     for name, body in docs.items():

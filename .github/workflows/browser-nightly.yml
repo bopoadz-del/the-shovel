@@ -67,6 +67,10 @@ jobs:
           CEREBRUM_VIRGIN: "false"
           CEREBRUM_DOMAIN_KITS: construction
           CEREBRUM_UI_PHYS_STUB: "1"
+          # As live runs: every turn takes the new engine. Without this the
+          # suite would click through the old answer loop, which live no
+          # longer uses.
+          DRIVER_MODE: request
           PUBLIC_BASE_URL: https://theshovel.ai
           PYTHONIOENCODING: utf-8
 
