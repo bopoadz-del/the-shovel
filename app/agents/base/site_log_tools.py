@@ -105,7 +105,8 @@ READ_SCHEMA = {"type": "function", "function": {
         "What people on site sent to this project's site log over WhatsApp: each entry with the time it was sent, "
         "the sender's WhatsApp name and the last digits of their number, and their words as they wrote them. "
         "An entry is a report by that person and is not verified: an answer that uses one says who reported it "
-        "and when, and where it differs from a project document the answer gives both and says which is which. "
+        "and when and that it is a report from site, not verified, and where it differs from a project document "
+        "the answer gives both and says which is which. "
         "With no time given it returns the log up to now, oldest first: the updates bear on each other, so read "
         "all of it. `count` says how many entries there are in the time asked for. A long log comes in parts, "
         "the newest first: `left_out`, when it is there, says how many earlier entries this read did not "
@@ -126,7 +127,7 @@ def _available() -> bool:
 @tool("read_site_log", stores=False, owner="base", display_name="Site log", schema=READ_SCHEMA,
       params={"since": Param(label="from, on the user's clock", kind="text", required=False),
               "until": Param(label="until, on the user's clock", kind="text", required=False)},
-      available=_available, credit="Reported from site, not verified",
+      available=_available, reads=True,
       when_to_use="The user asks what was reported from site, or a question turns on what was done, started, delivered "
                   "or found wrong on site. Where the project's reports and documents say nothing on it, the log answers.",
       when_not="What a project document says: a site log entry is a person's report, not a record of the project.")

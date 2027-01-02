@@ -585,7 +585,8 @@ def test_the_model_reads_the_log_and_its_answer_keeps_the_reported_figure(web, m
     held = store.link_of(owner["id"])
     said = [m for m in agent_memory.get_messages(held["conversation_id"], limit=None) if m["role"] == "assistant"][-1]
     assert figure in said["content"] and "Ali Hassan" in said["content"]
-    assert said["content"].endswith("Reported from site, not verified: Site log") and "Calculated with" not in said["content"]
+    assert said["content"].endswith(report)  # no line is added under it: the answer credits the report in its own words
+    assert "Reported from site" not in said["content"] and "Calculated with" not in said["content"]
 
 
 @pytest.mark.parametrize("answer", ["The specification limits a free fall to 1.8 m.", "Fresh concrete is placed at no more than 32 degrees."])
@@ -850,3 +851,12 @@ def test_an_entry_longer_than_one_read_comes_with_its_first_words_and_says_so(we
     assert entry["words_cut"] == f"the first {kept} of {store.MAX_WORDS} characters"
     (earlier,) = _read(project, until=read["read_earlier_until"])["result"]["entries"]
     assert earlier["words"] == "Pour done." and "words_cut" not in earlier
+
+
+@pytest.mark.parametrize("said", ["The site log has this from Ali Hassan: 185 m3.", "The site-log entry of 2 January says 185 m3.",
+                                  "The composite log of borehole 3 says 4.", "Ali Hassan reported from site: 185 m3."])
+def test_no_line_is_added_for_a_read_of_the_site_log_however_the_answer_is_worded(switched_on, said):
+    """sources.tool_credit_lines"""
+    from app.agents.driver import sources
+
+    assert sources.tool_credit_lines([("read_site_log", {})], said) == ""
