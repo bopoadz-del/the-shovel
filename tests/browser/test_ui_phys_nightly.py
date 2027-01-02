@@ -56,9 +56,20 @@ def _create_project(page: Page, name: str) -> None:
     page.wait_for_url("**/projects/**", timeout=20_000)
 
 
+def _show_documents(page: Page) -> None:
+    """Open the project's document list in the sidebar: it is folded until the
+    user opens it, and a folded list is on the page but not to be seen."""
+    toggle = page.locator(".left-panel__docs-toggle")
+    expect(toggle).to_be_visible(timeout=15_000)
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+
+
 def _upload(page: Page, *rel_names: str) -> None:
     """Add fixture files to the project, searchable from every chat. The
     session picker (#doc-file-input) keeps a file out of the project (#451)."""
+    _show_documents(page)
     picker = page.locator("#doc-project-file-input")
     for name in rel_names:
         picker.set_input_files(str(FIXTURE_DIR / name))
